@@ -101,7 +101,11 @@ The upload excludes local VPN and local sudo keys; remote sudo and repository/ap
 
 Open [Jenkins](https://engagement.chula.ac.th/jenkins/) and select `netzero-prod`. The default `check` action checks the live site and containers. `deploy-frontend` builds from published `main` in a disposable checkout, then uses the existing staged publication, previous-build backup and verification for `/netzero/`. `deploy-backend` and `deploy-all` use the existing production checkout and refuse local changes while holding the deployment lock.
 
-The [Jenkinsfile](../../Jenkinsfile) calls the [NetZero host runner](../../scripts/jenkins-on-host.sh). See the [controller installation record](../../../asemlll-platform/docs/server/architecture-logs/code-changes/2026-11-12-jenkins-pipelines.md) for installation and verification.
+The [manual production pipeline](../../deploy/Jenkinsfile.production) calls the [NetZero host runner](../../scripts/jenkins-on-host.sh). See the [controller installation record](../../../asemlll-platform/docs/server/architecture-logs/code-changes/2026-11-12-jenkins-pipelines.md) for installation and verification.
+
+## Continuous integration
+
+GitHub pushes to `main` trigger [`netzero-main`](https://engagement.chula.ac.th/jenkins-ci/job/netzero-main/) on the separate CI controller. Jenkins loads the [Jenkinsfile](../../Jenkinsfile) from the pushed commit and runs the [build and test script](../../scripts/jenkins-ci.sh). CI uses isolated build settings. Start production releases from the manual job above.
 
 ## On-premises backups
 
