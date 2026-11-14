@@ -1,0 +1,5 @@
+CREATE TABLE `auth_admission` (
+  `scope` VARBINARY(64) NOT NULL,
+  `next_run_at` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (`scope`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

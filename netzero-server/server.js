@@ -3,6 +3,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
 const config = require('./src/config/env');
+const { noStore } = require('./src/middleware/authTransport');
 
 // Import configuration and middleware
 const { errorHandler, notFound } = require('./src/middleware/errorHandler');
@@ -33,6 +34,7 @@ const app = express();
 const port = config.port;
 const apiPrefix = config.apiPrefix;
 const apiVersion = config.apiVersion;
+app.use([`${apiPrefix}/${apiVersion}/auth`, `${apiPrefix}/${apiVersion}/users/:id/password`], noStore);
 
 // Trust proxy for rate limiting behind reverse proxy
 app.set('trust proxy', 1);
@@ -62,11 +64,13 @@ app.use(cors(corsOptions));
 app.options('*', cors(corsOptions));
 
 // Rate limiting
-app.use(apiLimiter);
+app.use(require('./src/middleware/apiAdmission').createApiAdmission({
+  apiLimiter, runtime: () => require('./src/config/federation').getFederationRuntime(), base: `${apiPrefix}/${apiVersion}`
+}));
 
 // Request logging
 if (config.isDevelopment) {
-  app.use(morgan('dev'));
+  app.use(morgan('dev', { skip: req => req.sensitiveAuth === true }));
 }
 app.use(requestLogger);
 
@@ -99,6 +103,7 @@ app.use(errorHandler);
 // Graceful shutdown
 process.on('SIGTERM', () => {
   console.log('🛑 SIGTERM received, shutting down gracefully');
+  if (!server) return process.exit(0);
   server.close(() => {
     console.log('💀 Process terminated');
     process.exit(0);
@@ -107,38 +112,64 @@ process.on('SIGTERM', () => {
 
 process.on('SIGINT', () => {
   console.log('🛑 SIGINT received, shutting down gracefully');
+  if (!server) return process.exit(0);
   server.close(() => {
     console.log('💀 Process terminated');
     process.exit(0);
   });
 });
 
-// Start server
-const server = app.listen(port, '0.0.0.0', () => {
-  console.log('🚀 NetZero API Server Starting...');
-  console.log('═══════════════════════════════════════');
-  console.log(`📍 Environment: ${config.env}`);
-  console.log(`🌐 Server: http://0.0.0.0:${port}`);
-  console.log(`🌐 Server (localhost): http://localhost:${port}`);
-  console.log(`🔗 Health Check: http://localhost:${port}/health`);
-  console.log(`🗄️  Database Test: http://localhost:${port}/db-test`);
-  console.log(`📚 API Base: http://localhost:${port}${apiPrefix}/${apiVersion}`);
-  console.log(`📋 Events API: http://localhost:${port}${apiPrefix}/${apiVersion}/events`);
-  console.log(`🔐 Auth API: http://localhost:${port}${apiPrefix}/${apiVersion}/auth`);
-  console.log(`👤 Users API: http://localhost:${port}${apiPrefix}/${apiVersion}/users`);
-  console.log(`🛍️  Products API: http://localhost:${port}${apiPrefix}/${apiVersion}/products`);
-  console.log(`📝 Reservations API: http://localhost:${port}${apiPrefix}/${apiVersion}/reservations`);
-  console.log('═══════════════════════════════════════');
-  console.log('🎉 NetZero API Server is ready!');
-});
-
-// Error handling for server startup
-server.on('error', (error) => {
-  console.error('❌ Server startup error:', error.message);
-  if (error.code === 'EADDRINUSE') {
-    console.error(`💥 Port ${port} is already in use. Please try a different port or stop the process using this port.`);
+let server;
+async function startServer() {
+  const profiles = require('./src/config/authProfiles').getAuthProfiles();
+  const { featureFlags, getFederationRuntime } = require('./src/config/federation');
+  await require('./src/config/authReadiness').verifyAuthReadiness({
+    database: require('./src/config/database').pool,
+    features: featureFlags()
+  });
+  const federation = getFederationRuntime();
+  if (federation) await federation.verify();
+  if (federation || profiles.localRefreshEnabled) {
+    const cleanup = setInterval(async () => {
+      try {
+        const local = profiles.localRefreshEnabled
+          ? await require('./src/services/SessionCleanup').cleanupLocalSessions(require('./src/config/database').pool) : 0;
+        const removed = local + (federation ? await federation.cleanup() : 0);
+        if (removed) console.log('Expired sign-in records cleaned:', removed);
+      } catch { console.warn('Sign-in cleanup deferred'); }
+    }, 60000);
+    cleanup.unref();
   }
-  process.exit(1);
+  server = app.listen(port, process.env.HTTP_HOST || '0.0.0.0', () => {
+    console.log('🚀 NetZero API Server Starting...');
+    console.log('═══════════════════════════════════════');
+    console.log(`📍 Environment: ${config.env}`);
+    console.log(`🌐 Server: http://0.0.0.0:${port}`);
+    console.log(`🌐 Server (localhost): http://localhost:${port}`);
+    console.log(`🔗 Health Check: http://localhost:${port}/health`);
+    console.log(`🗄️  Database Test: http://localhost:${port}/db-test`);
+    console.log(`📚 API Base: http://localhost:${port}${apiPrefix}/${apiVersion}`);
+    console.log(`📋 Events API: http://localhost:${port}${apiPrefix}/${apiVersion}/events`);
+    console.log(`🔐 Auth API: http://localhost:${port}${apiPrefix}/${apiVersion}/auth`);
+    console.log(`👤 Users API: http://localhost:${port}${apiPrefix}/${apiVersion}/users`);
+    console.log(`🛍️  Products API: http://localhost:${port}${apiPrefix}/${apiVersion}/products`);
+    console.log(`📝 Reservations API: http://localhost:${port}${apiPrefix}/${apiVersion}/reservations`);
+    console.log('═══════════════════════════════════════');
+    console.log('🎉 NetZero API Server is ready!');
+  });
+
+  // Error handling for server startup
+  server.on('error', (error) => {
+    console.error('❌ Server startup error:', error.message);
+    if (error.code === 'EADDRINUSE') {
+      console.error(`💥 Port ${port} is already in use. Please try a different port or stop the process using this port.`);
+    }
+    process.exit(1);
+  });
+}
+startServer().catch(async error => {
+  console.error('Authentication readiness failed:', error.code || 'STARTUP_FAILED');
+  try { await require('./src/config/database').closePool(); } finally { process.exitCode = 1; }
 });
 
 module.exports = app;

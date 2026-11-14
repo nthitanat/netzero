@@ -1,68 +1,61 @@
 const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const config = require('../config/env');
+const { withTransaction: defaultTransaction } = require('../config/database');
+const { getSessionService } = require('./SessionService');
 const { applicationError } = require('../errors/applicationError');
 
 const DEFAULT_ROLE = 'user';
 
-function signToken(user) {
-  return jwt.sign({
-    userId: user.userId,
-    email: user.email,
-    role: user.role
-  }, config.jwt.secret, { expiresIn: config.jwt.expiresIn });
-}
-
-async function requireActiveUser(userId) {
-  const user = await User.findById(userId);
-  if (!user) throw applicationError('UNAUTHORIZED', 'User not found');
-  return user;
-}
-
-async function register({ data }) {
-  if (await User.emailExists(data.email)) {
-    throw applicationError('CONFLICT', 'User with this email already exists');
+function createAuthService({ users = User, sessions, withTransaction = defaultTransaction,
+  passwordHasher = bcrypt, bcryptSaltRounds = config.auth.bcryptSaltRounds,
+  isEnabled = () => config.auth.localRefreshEnabled } = {}) {
+  function requireEnabled() {
+    if (!isEnabled()) throw applicationError('AUTH_NOT_READY', 'Local authentication is not ready');
   }
-  const passwordHash = await bcrypt.hash(data.password, config.auth.bcryptSaltRounds);
-  let userId;
-  try {
-    userId = await User.insert({
-      ...data,
-      passwordHash,
-      role: DEFAULT_ROLE
-    });
-  } catch (error) {
-    if (error.code === 'ER_DUP_ENTRY') {
-      throw applicationError('CONFLICT', 'User with this email already exists', { cause: error });
+  const sessionService = () => sessions || getSessionService();
+  async function register({ data }) {
+    requireEnabled();
+    if (await users.emailExists(data.email, null, { includeInactive: true })) {
+      throw applicationError('CONFLICT', 'User with this email already exists');
     }
-    throw error;
+    const passwordHash = await passwordHasher.hash(data.password, bcryptSaltRounds);
+    return withTransaction(async tx => {
+      let userId;
+      try { userId = await users.insert({ ...data, passwordHash, role: DEFAULT_ROLE }, { tx }); }
+      catch (error) {
+        if (error.code === 'ER_DUP_ENTRY') throw applicationError('CONFLICT', 'User with this email already exists', { cause: error });
+        throw error;
+      }
+      return sessionService().issue({ user: { userId }, expectedCredentialGeneration: 0, clientId: 'netzero-public', tx });
+    });
   }
-  const user = await requireActiveUser(userId);
-  return { token: signToken(user), user };
-}
-
-async function login({ email, password }) {
-  const userWithPassword = await User.findByEmail(email);
-  if (!userWithPassword || !await bcrypt.compare(password, userWithPassword.passwordHash)) {
-    throw applicationError('UNAUTHORIZED', 'Invalid email or password');
+  async function login({ email, password }) {
+    requireEnabled();
+    const user = await users.findByEmail(email, { authState: true });
+    if (!user || !await passwordHasher.compare(password, user.passwordHash)) {
+      throw applicationError('UNAUTHORIZED', 'Invalid email or password');
+    }
+    return withTransaction(async tx => {
+      const pair = await sessionService().issue({ user, clientId: 'netzero-public',
+        expectedCredentialGeneration: user.credentialGeneration, tx });
+      await users.updateLastLogin(user.userId, { tx });
+      return pair;
+    });
   }
-  await User.updateLastLogin(userWithPassword.userId);
-  const { passwordHash, ...user } = userWithPassword;
-  return { token: signToken(user), user };
+  async function verifyToken({ actor }) {
+    const user = await users.findById(actor.userId ?? actor.id);
+    if (!user) throw applicationError('UNAUTHORIZED', 'User not found');
+    return user;
+  }
+  async function refreshToken({ refreshToken, clientProof }) {
+    requireEnabled();
+    return sessionService().rotate({ refreshToken, clientProof });
+  }
+  async function logout({ refreshToken, clientProof, actor } = {}) {
+    requireEnabled();
+    return sessionService().revoke({ refreshToken, clientProof, actor });
+  }
+  return { register, login, verifyToken, refreshToken, logout };
 }
-
-async function verifyToken({ actor }) {
-  return requireActiveUser(actor.userId ?? actor.id);
-}
-
-async function refreshToken({ actor }) {
-  const user = await requireActiveUser(actor.userId ?? actor.id);
-  return { token: signToken(user), user };
-}
-
-function logout() {
-  return true;
-}
-
-module.exports = { register, login, verifyToken, refreshToken, logout };
+module.exports = { ...createAuthService(), createAuthService };

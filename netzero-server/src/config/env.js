@@ -3,9 +3,13 @@
  * Reads variables injected by the selected Compose environment file.
  */
 
+const { readFileSync } = require('node:fs');
+const { resolve } = require('node:path');
+
 const DEPLOYMENT_MODE = process.env.NODE_ENV || 'development';
 const isProduction = DEPLOYMENT_MODE === 'production';
 const isDevelopment = DEPLOYMENT_MODE === 'development';
+const databasePasswordFile = isDevelopment && process.env.DB_PASSWORD_FILE;
 
 console.log(`🌍 Environment Mode: ${DEPLOYMENT_MODE.toUpperCase()}`);
 
@@ -51,21 +55,21 @@ const config = {
     host: getEnvVar('DB_HOST', 'localhost'),
     port: parseInt(getEnvVar('DB_PORT', '3306')),
     user: getEnvVar('DB_USER', 'netzeroadmin'),
-    password: getEnvVar('DB_PASSWORD'),
+    password: databasePasswordFile
+      ? readFileSync(resolve(__dirname, '../../..', databasePasswordFile), 'utf8').replace(/\r?\n$/, '')
+      : getEnvVar('DB_PASSWORD'),
     database: getEnvVar('DB_NAME', 'netzero'),
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0
   },
   
-  // JWT configuration
-  jwt: {
-    secret: getEnvVar('JWT_SECRET'),
-    expiresIn: getEnvVar('JWT_EXPIRES_IN', '7d')
-  },
 
   auth: {
-    bcryptSaltRounds: Number(getEnvVar('BCRYPT_SALT_ROUNDS', '12'))
+    bcryptSaltRounds: Number(getEnvVar('BCRYPT_SALT_ROUNDS', '12')),
+    localRefreshEnabled: getEnvVar('LOCAL_REFRESH_ENABLED', 'false') === 'true',
+    localHandoffEnabled: getEnvVar('GLOCAL_LOCAL_AUTH_ENABLED', 'false') === 'true',
+    asemSsoEnabled: getEnvVar('ASEM_SSO_ENABLED', 'false') === 'true'
   },
 
   rateLimit: {
@@ -83,7 +87,7 @@ const config = {
   
   // File upload configuration
   upload: {
-    dir: process.env.UPLOAD_DIR || './files',
+    dir: process.env.UPLOAD_DIR || (isProduction ? '/srv/netzero' : './files'),
     maxSize: Number(getEnvVar('MAX_FILE_SIZE', '104857600')),
     maxFiles: Number(getEnvVar('MAX_UPLOAD_FILES', '10'))
   },
@@ -110,8 +114,7 @@ const config = {
 // Validate required configuration
 function validateConfig() {
   const required = [
-    'database.password',
-    'jwt.secret'
+    'database.password'
   ];
   
   const missing = [];
@@ -153,10 +156,6 @@ console.log('📋 Configuration loaded:', {
     user: config.database.user,
     database: config.database.database,
     password: config.database.password ? '***' : 'NOT SET'
-  },
-  jwt: {
-    secret: config.jwt.secret ? '***' : 'NOT SET',
-    expiresIn: config.jwt.expiresIn
   },
   cors: config.cors.origin
 });

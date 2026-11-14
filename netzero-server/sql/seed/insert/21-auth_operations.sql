@@ -1,0 +1,1 @@
+-- Authentication operations have no seed rows.

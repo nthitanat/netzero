@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { ApiResponse, ApiError, API_ERROR_TYPES, API_STATUS, apiCache } from './types.js';
-import { storageService } from '../utils/storage';
+import { attachSessionTransport } from './sessionTransport';
 
 // Create a separate axios instance for chat server (where survey APIs are hosted)
 const chatServerInstance = axios.create({
@@ -11,40 +11,8 @@ const chatServerInstance = axios.create({
   },
 });
 
-// Add auth token interceptor
-chatServerInstance.interceptors.request.use(
-  (config) => {
-    const token = storageService.getAuthToken();
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
+attachSessionTransport(chatServerInstance);
 
-    console.log(`🚀 Chat API Request: ${config.method?.toUpperCase()} ${config.url}`);
-    return config;
-  },
-  (error) => {
-    console.error('❌ Chat API Request Error:', error);
-    return Promise.reject(error);
-  }
-);
-
-// Response interceptor
-chatServerInstance.interceptors.response.use(
-  (response) => {
-    console.log(`✅ Chat API Response: ${response.config.method?.toUpperCase()} ${response.config.url}`, response.data);
-    return response;
-  },
-  (error) => {
-    console.error(`❌ Chat API Error: ${error.config?.method?.toUpperCase()} ${error.config?.url}`, error);
-    return Promise.reject(error);
-  }
-);
-
-/**
- * Product Survey Service
- * Handles Thai Net-Zero Survey API (28 questions)
- * Base URL: http://localhost:3004/api/v1
- */
 class ProductSurveyService {
   constructor() {
     this.baseUrl = '/products';
@@ -87,7 +55,7 @@ class ProductSurveyService {
         response.data.message || 'Failed to retrieve questions'
       );
     } catch (error) {
-      console.error('❌ Error fetching survey questions:', error);
+      console.error('❌ Error fetching survey questions:', error.code || 'REQUEST_FAILED');
       console.error('❌ Error type:', error.constructor.name);
       console.error('❌ Error message:', error.message);
       throw new ApiError(
@@ -158,7 +126,7 @@ class ProductSurveyService {
         response.data.message || 'Failed to submit survey'
       );
     } catch (error) {
-      console.error('❌ Error submitting survey:', error);
+      console.error('❌ Error submitting survey:', error.code || 'REQUEST_FAILED');
 
       // Handle specific error cases
       if (error.response?.status === 400) {
@@ -231,7 +199,7 @@ class ProductSurveyService {
         response.data.message || 'Failed to retrieve survey details'
       );
     } catch (error) {
-      console.error('❌ Error fetching survey details:', error);
+      console.error('❌ Error fetching survey details:', error.code || 'REQUEST_FAILED');
 
       if (error.response?.status === 404) {
         throw new ApiError(
@@ -278,7 +246,7 @@ class ProductSurveyService {
         response.data.message || 'Failed to retrieve survey history'
       );
     } catch (error) {
-      console.error('❌ Error fetching survey history:', error);
+      console.error('❌ Error fetching survey history:', error.code || 'REQUEST_FAILED');
 
       throw new ApiError(
         API_ERROR_TYPES.NETWORK_ERROR,

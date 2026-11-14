@@ -1,0 +1,31 @@
+# NetZero shared architecture and Superpowers bridge adoption
+
+**Date:** 2026-11-10 Asia/Bangkok  
+**Scope:** Documentation and task routing only; server-owned canonical NetZero rule record, linked by both sides.  
+**Authority:** User explicitly requested shared-skill adoption for NetZero, superseding the active non-adoption instruction after the historical repository-skill retirement. [Root coordination record](../../../../../docs/server/architecture-logs/rule-updates/2026-11-10-superpowers-bridge-adoption.md) owns cross-project coordination; this record owns NetZero compatibility and retained exceptions.
+
+## Adopted source and workflow
+
+Adopt general-architecture revision `277e2a31b8eda973a435f0fc618344d2d4fee8f82c335bdbdb8fde3118f4843c`. The trusted obtainable package is `/Users/thitanatnasongkhla/.codex/skill-releases/general-architecture/277e2a31b8eda973a435f0fc618344d2d4fee8f82c335bdbdb8fde3118f4843c/`, resolved through its `SKILL.md` and `RELEASE.json`, never the mutable default. [Pinned bridge](/Users/thitanatnasongkhla/.codex/skill-releases/general-architecture/277e2a31b8eda973a435f0fc618344d2d4fee8f82c335bdbdb8fde3118f4843c/references/SUPERPOWERS-BRIDGE.md).
+
+Superpowers **7.0.1** is the reviewed workflow dependency, resolved by registered identity from the session skill catalog. The early [repository contract](../../../../AGENTS.md) routes coding work through `superpowers:using-superpowers` before exploration and requires the pinned architecture and relevant project rules before design/decomposition/implementation decisions. Superpowers owns applicable workflow stages, including TDD. General-architecture and NetZero guides own technical and documentation authority. Review-only, documentation-only and deployment-only work follow the adopted entry point's applicable routes. Workers receive revision, boundaries, contracts, exceptions, checks and destinations directly; specific-task workers do not restart the controller workflow. Missing required dependencies block dependent coding work, not adequately covered preparation. User authorization and repository permissions remain effective for worktrees, commits, integration and deployment.
+
+Designs/specifications and implementation plans use the owning `docs/client/implementation-plans/` or `docs/server/implementation-plans/`, replacing Superpowers default destinations. Outcomes and approved rules use corresponding `architecture-logs/code-changes/` and `architecture-logs/rule-updates/`. Compact `CURRENT.md` indexes link one canonical cross-stack owner. Preserve material decisions, blockers and verification limits before temporary execution-workspace cleanup. The fixed layout already exists; no document moves or historical migration are needed for this bounded adoption.
+
+## Bounded first-adoption compatibility review
+
+Inspected `AGENTS.md`, `docs/GENERAL_ARCHITECTURE.md` in full, client/server plan and architecture `CURRENT.md` indexes, the Markdown path inventory, client deployment note, relevant deployment-guide ownership/environment/operator context, all three application package manifests and representative main-API product route/controller/service boundaries. The seed README was checked for canonical CREATE/INSERT ownership and pending live-workflow status. Current sibling Glocal instructions and architecture establish standalone frontend ownership. Shared package entry, bridge, Adoption, Maintenance and relevant backend defaults were read; this is a scoped compatibility review, not a comprehensive code, client, database or deployment audit.
+
+- The existing route → middleware/validator → controller → service → model/adapter target aligns with shared ownership. The sampled product path composes validation/async handling and delegates controller operations to `ProductService`; this does not establish all-endpoint compliance.
+- Preserve NetZero's function/factory exports, per-layer filename conventions and incremental treatment of existing classes. Preserve mixed legacy `/api/v1` fields, response envelopes and public routes until authorized coordinated migration.
+- Preserve validated decimal-string mysql2 `LIMIT`/`OFFSET` bindings; this is a NetZero driver convention, not a shared universal rule.
+- Preserve per-table canonical CREATE/INSERT files, development fixtures, empty-storage-only initialization and persistent development data. Existing historical SQL and unapplied migrations remain retained under NetZero's pending live-transition workflow; no SQL cleanup or live migration is authorized here.
+- Preserve production `/srv/netzero`, development `./files`, image-ID compatibility and explicit backfill/read/upload cutover gates. The existing deployment guide retains operator authority, backup/recovery requirements and release decisions.
+- The active entry route now points Glocal frontend guidance to sibling `glocal-client`; NetZero retains its own authentication/check-in APIs, sessions, data and SurveyMonkey ownership. Historical transfer narratives remain historical. Broader deployment-note/pointer cleanup is outside this adoption.
+- Root shared-identity work remains root-owned and proposed; this does not change SSO readiness or existing application ownership.
+
+No conflicting technical decision requires application changes. Existing target/migration status and accepted exceptions take precedence over shared defaults. The retired local skill is not restored. The current immutable shared release is newly adopted; prior retirement records remain historical.
+
+## Verification and limits
+
+Verified: focused before/after snapshot review; 59 local Markdown targets across all five adoption files (including the completed root coordination record); `git diff --check` for the five-file scope; and the immutable package's `scripts/release.py verify`, which returned `VERIFIED package: 277e2a31b8eda973a435f0fc618344d2d4fee8f82c335bdbdb8fde3118f4843c`. Existing unrelated work was retained. No application, environment, credential, schema, provider or production changes were made; no build/runtime/database/deployment acceptance is claimed. Restore the pre-adoption entry contract, guide and index text to withdraw adoption without changing application behavior; retain this record as history.

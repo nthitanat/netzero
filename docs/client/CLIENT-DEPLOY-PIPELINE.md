@@ -1,5 +1,5 @@
-# Shared frontend deployment
+# NetZero frontend deployment
 
-NetZero and Glocal now use one checkout, one root production environment, and one deployment entry point. Use [the Docker and deployment guide](../server/DOCKER-AND-DEPLOYMENT-GUIDE.md) for target selection, publication, rollback, and verification.
+NetZero's static frontend publishes to `/netzero/` through `scripts/remote-deploy.sh`. Use [the server deployment guide](../server/DOCKER-AND-DEPLOYMENT-GUIDE.md) for selection, publication, rollback and checks. Credentials remain in the private NetZero root environment.
 
-Both React builds are static files served by the existing host web server. `netzero-client` publishes to `/netzero/`; `glocal-client` publishes to `/glocal/` and retains hash routing. The backend remains `netzero-server` and `netzero-chat-server` in production Compose. Credentials belong only in the private root `.env.production`.
+Glocal frontend and its client guides have moved to `asemlll-platform`. ASEM Compose and `deploy/deploy.sh` own its build and nginx container; use [the ASEM deployment guide](../../../../ASEM/asemlll-platform/docs/server/DOCKER-AND-DEPLOYMENT-GUIDE.md). NetZero's Glocal authentication/check-in APIs remain here, and the public `/glocal/` URL stays stable. Historical records describe prior ownership and do not authorize old deployment commands.

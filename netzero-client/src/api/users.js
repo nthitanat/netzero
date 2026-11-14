@@ -1,6 +1,5 @@
 import { axiosInstance } from './client';
 import { authService } from './auth';
-import { storageService } from '../utils/storage';
 
 class UserService {
   constructor() {
@@ -15,7 +14,6 @@ class UserService {
     };
     
     // Keep for backward compatibility
-    this.userDataKey = storageService.authKeys.USER_DATA;
   }
 
   // Get current user profile
@@ -26,12 +24,12 @@ class UserService {
       
       if (response.data.success && response.data.data.user) {
         // Update stored user data using centralized storage
-        storageService.setUserData(response.data.data.user);
+        await authService.saveUser(response.data.data.user, response.config.authSession);
       }
       
       return response.data;
     } catch (error) {
-      console.error('Get current user error:', error);
+      console.error('Get current user error:', error.code || 'REQUEST_FAILED');
       throw this.handleUserError(error);
     }
   }
@@ -47,7 +45,7 @@ class UserService {
       
       return response.data;
     } catch (error) {
-      console.error('Get all users error:', error);
+      console.error('Get all users error:', error.code || 'REQUEST_FAILED');
       throw this.handleUserError(error);
     }
   }
@@ -60,7 +58,7 @@ class UserService {
       
       return response.data;
     } catch (error) {
-      console.error('Get user by ID error:', error);
+      console.error('Get user by ID error:', error.code || 'REQUEST_FAILED');
       throw this.handleUserError(error);
     }
   }
@@ -74,12 +72,12 @@ class UserService {
       // If updating current user, update stored data using centralized storage
       const currentUser = authService.getUserData();
       if (currentUser && currentUser.id === parseInt(userId)) {
-        storageService.setUserData(response.data.data.user);
+        await authService.saveUser(response.data.data.user, response.config.authSession);
       }
       
       return response.data;
     } catch (error) {
-      console.error('Update user error:', error);
+      console.error('Update user error:', error.code || 'REQUEST_FAILED');
       throw this.handleUserError(error);
     }
   }
@@ -96,7 +94,7 @@ class UserService {
       
       return response.data;
     } catch (error) {
-      console.error('Update password error:', error);
+      console.error('Update password error:', error.code || 'REQUEST_FAILED');
       throw this.handleUserError(error);
     }
   }
@@ -105,17 +103,18 @@ class UserService {
   async deleteUser(userId) {
     try {
       const headers = authService.getAuthHeaders();
-      const response = await axiosInstance.delete(this.endpoints.DELETE_USER(userId), { headers });
+      const expected = authService.readSession();
+      const response = await axiosInstance.delete(this.endpoints.DELETE_USER(userId), { headers, expectedAuthGeneration: expected.generation });
       
       // If deleting current user, clear auth data
-      const currentUser = authService.getUserData();
-      if (currentUser && currentUser.id === parseInt(userId)) {
-        authService.clearAuthData();
+      const currentUser = expected.user;
+      if (currentUser && currentUser.id === parseInt(userId, 10)) {
+        await authService.clearAuthData(response.config.authSession);
       }
       
       return response.data;
     } catch (error) {
-      console.error('Delete user error:', error);
+      console.error('Delete user error:', error.code || 'REQUEST_FAILED');
       throw this.handleUserError(error);
     }
   }
@@ -238,11 +237,6 @@ class UserService {
     if (error.response) {
       // Server responded with error status
       const { status, data } = error.response;
-      
-      if (status === 401) {
-        // Unauthorized - clear auth data
-        authService.clearAuthData();
-      }
       
       return {
         message: data.message || 'User service error',

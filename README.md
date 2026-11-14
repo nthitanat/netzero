@@ -1,9 +1,9 @@
-# NetZero and Glocal
+# NetZero
 
-This repository contains the NetZero frontend (`netzero-client`), Glocal frontend (`glocal-client`), main API (`netzero-server`), and chat API (`netzero-chat-server`). Both clients use NetZero root configuration and remain independently deployable. Glocal catalogs remain local JSON.
+This repository contains the NetZero frontend (`netzero-client`), main API (`netzero-server`), and chat API (`netzero-chat-server`). Glocal frontend source and deployment now belong to `asemlll-platform`; NetZero continues serving its authentication and survey check-in APIs. User data, SurveyMonkey integration and NetZero storage remain here.
 
-Copy `.env.development.example` to `.env.development`, fill in placeholders, then run `bash scripts/start.sh` for both clients. Use `netzero`, `glocal`, or `none` as its argument to choose a frontend selection. NetZero opens at `http://localhost:3000`; Glocal at `http://localhost:3002/glocal/`.
+Copy `.env.development.example` to `.env.development`, fill in placeholders, then run `bash scripts/start.sh` for NetZero and its backend. Use `none` for backend-only startup. Retired `glocal`/`both` selections direct operators to ASEM before any container action.
 
-Run `bash scripts/remote-deploy.sh` for independent frontend/backend deployment choices. Use `--frontend glocal --backend skip --dry-run` to preview a selection. Full configuration, development profiles, native commands, rollback, and checks are in [the deployment guide](docs/server/DOCKER-AND-DEPLOYMENT-GUIDE.md).
+Run `bash scripts/remote-deploy.sh` for NetZero frontend/backend deployment choices. Preview with `--frontend netzero --backend skip --dry-run`. Native commands, deployment, rollback and checks are in [the deployment guide](docs/server/DOCKER-AND-DEPLOYMENT-GUIDE.md). NetZero deployment never publishes or removes `/glocal/`.
 
-KnowledgeHub history was imported without squashing. Its frontend is now `glocal-client`; its client guides are under `docs/client/glocal/`. Retired standalone deployment scripts and sanitized local examples are preserved under `archive/glocal-deployment/`. Future application work belongs in NetZero.
+Glocal remains public at `https://engagement.chula.ac.th/glocal/`; the existing NetZero `/courses` link is preserved. Its current source is `asemlll-platform/glocal-client`, managed by ASEM `deploy/deploy.sh`; use [the ASEM deployment guide](../../ASEM/asemlll-platform/docs/server/DOCKER-AND-DEPLOYMENT-GUIDE.md). Historical KnowledgeHub import/deployment records and inert scripts remain for recovery; they are not active deployment entry points.

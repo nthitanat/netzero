@@ -116,10 +116,9 @@ const FloatingNavBarHandler = (stateFloatingNavBar, setFloatingNavBar, onNavigat
       try {
         if (logout) {
           await logout();
-          console.log('User logged out successfully');
         }
-      } catch (error) {
-        console.error('Logout error:', error);
+      } catch {
+        console.error('Logout could not be completed');
       }
     },
 

@@ -118,3 +118,6 @@ Thumbs.db
 netzero-server/files/**
 !netzero-server/files/.gitkeep
 !netzero-server/files/*/.gitkeep
+
+# Operator-managed authentication keys
+/secrets/auth/

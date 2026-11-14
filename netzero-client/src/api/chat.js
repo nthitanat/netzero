@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { axiosInstance } from './client';
 import { ApiResponse, ApiError, API_ERROR_TYPES, API_STATUS } from './types';
-import { storageService } from '../utils/storage';
+import { attachSessionTransport } from './sessionTransport';
 
 // Create a separate axios instance for chat server
 const chatServerInstance = axios.create({
@@ -12,34 +12,7 @@ const chatServerInstance = axios.create({
   },
 });
 
-// Add auth token interceptor for chat server
-chatServerInstance.interceptors.request.use(
-  (config) => {
-    const token = storageService.getAuthToken();
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
-    }
-    
-    console.log(`🚀 Chat Server Request: ${config.method?.toUpperCase()} ${config.url}`);
-    return config;
-  },
-  (error) => {
-    console.error('❌ Chat Server Request Error:', error);
-    return Promise.reject(error);
-  }
-);
-
-// Response interceptor for chat server
-chatServerInstance.interceptors.response.use(
-  (response) => {
-    console.log(`✅ Chat Server Response: ${response.config.method?.toUpperCase()} ${response.config.url}`, response.data);
-    return response;
-  },
-  (error) => {
-    console.error(`❌ Chat Server Error: ${error.config?.method?.toUpperCase()} ${error.config?.url}`, error);
-    return Promise.reject(error);
-  }
-);
+attachSessionTransport(chatServerInstance);
 
 class ChatService {
   constructor() {
@@ -74,7 +47,7 @@ class ChatService {
       return apiResponse;
 
     } catch (error) {
-      console.error('❌ Error getting chat applications:', error);
+      console.error('❌ Error getting chat applications:', error.code || 'REQUEST_FAILED');
       throw new ApiError(
         'Failed to retrieve chat applications',
         API_ERROR_TYPES.SERVER_ERROR,
@@ -99,7 +72,7 @@ class ChatService {
       return apiResponse;
 
     } catch (error) {
-      console.error('❌ Error getting user chat applications:', error);
+      console.error('❌ Error getting user chat applications:', error.code || 'REQUEST_FAILED');
       throw new ApiError(
         'Failed to retrieve your chat applications',
         API_ERROR_TYPES.SERVER_ERROR,
@@ -124,7 +97,7 @@ class ChatService {
       return apiResponse;
 
     } catch (error) {
-      console.error('❌ Error getting chat application by ID:', error);
+      console.error('❌ Error getting chat application by ID:', error.code || 'REQUEST_FAILED');
       throw new ApiError(
         'Failed to retrieve chat application',
         API_ERROR_TYPES.SERVER_ERROR,
@@ -149,7 +122,7 @@ class ChatService {
       return apiResponse;
 
     } catch (error) {
-      console.error('❌ Error creating chat application:', error);
+      console.error('❌ Error creating chat application:', error.code || 'REQUEST_FAILED');
       throw new ApiError(
         'Failed to create chat application',
         API_ERROR_TYPES.SERVER_ERROR,
@@ -174,7 +147,7 @@ class ChatService {
       return apiResponse;
 
     } catch (error) {
-      console.error('❌ Error updating chat application:', error);
+      console.error('❌ Error updating chat application:', error.code || 'REQUEST_FAILED');
       throw new ApiError(
         'Failed to update chat application',
         API_ERROR_TYPES.SERVER_ERROR,
@@ -199,7 +172,7 @@ class ChatService {
       return apiResponse;
 
     } catch (error) {
-      console.error('❌ Error deleting chat application:', error);
+      console.error('❌ Error deleting chat application:', error.code || 'REQUEST_FAILED');
       throw new ApiError(
         'Failed to delete chat application',
         API_ERROR_TYPES.SERVER_ERROR,
@@ -224,7 +197,7 @@ class ChatService {
       return apiResponse;
 
     } catch (error) {
-      console.error('❌ Error getting chat statistics:', error);
+      console.error('❌ Error getting chat statistics:', error.code || 'REQUEST_FAILED');
       throw new ApiError(
         'Failed to retrieve chat statistics',
         API_ERROR_TYPES.SERVER_ERROR,
@@ -253,7 +226,7 @@ class ChatService {
       return apiResponse;
 
     } catch (error) {
-      console.error('❌ Error getting chat welcome:', error);
+      console.error('❌ Error getting chat welcome:', error.code || 'REQUEST_FAILED');
       throw new ApiError(
         'Failed to get chat welcome message',
         API_ERROR_TYPES.SERVER_ERROR,
@@ -280,7 +253,7 @@ class ChatService {
       return apiResponse;
 
     } catch (error) {
-      console.error('❌ Error sending message:', error);
+      console.error('❌ Error sending message:', error.code || 'REQUEST_FAILED');
       throw new ApiError(
         'Failed to send message',
         API_ERROR_TYPES.SERVER_ERROR,
@@ -307,7 +280,7 @@ class ChatService {
       return apiResponse;
 
     } catch (error) {
-      console.error('❌ Chat server health check failed:', error);
+      console.error('❌ Chat server health check failed:', error.code || 'REQUEST_FAILED');
       throw new ApiError(
         'Chat server is not available',
         API_ERROR_TYPES.SERVER_ERROR,

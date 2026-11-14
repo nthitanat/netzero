@@ -1,104 +1,118 @@
 # Docker and deployment guide
 
-This guide owns Docker, shared frontend configuration, deployment selection, publication, and operator checks. [The general architecture guide](../GENERAL_ARCHITECTURE.md) owns backend contracts and database boundaries. Commands run from the repository root.
+This guide owns Docker, NetZero frontend configuration, deployment selection, publication, and operator checks. [The general architecture guide](../GENERAL_ARCHITECTURE.md) owns backend contracts and database boundaries. Commands run from the repository root.
 
 ## Environment layout
 
 | Environment | Compose file | Root environment file | Services |
 | --- | --- | --- | --- |
-| Development | `docker-compose.dev.yml` | `.env.development` | MySQL, main API, chat API, selected React clients |
+| Development | `docker-compose.dev.yml` | `.env.development` | Main API, chat API, NetZero client by default |
 | Production | `docker-compose.prod.yml` | `.env.production` | Main API and chat API |
 
-`netzero-client` and `glocal-client` keep separate packages, lockfiles, dependencies, and UI architecture. Both consume the root `REACT_APP_API_BASE_URL`; their service paths include `/api/v1`, so the base must exclude that suffix. Development uses `http://localhost:3001`; production uses `https://engagement.chula.ac.th/netzero-api/`. Glocal retains `/glocal` public assets and hash routing. Its catalogs remain local JSON; authentication and check-in use NetZero APIs.
+`netzero-client` consumes the root `REACT_APP_API_BASE_URL`; its service paths include `/api/v1`, so the base must exclude that suffix. Example development uses `http://localhost:3001`; production uses `https://engagement.chula.ac.th/netzero-api/`. Glocal frontend source, Compose, native commands, and deployment now belong to the separate `asemlll-platform` repository; use [the ASEM deployment guide](../../../../ASEM/asemlll-platform/docs/server/DOCKER-AND-DEPLOYMENT-GUIDE.md). NetZero still owns its authentication, check-in APIs, SurveyMonkey integration and database. Glocal's public `/glocal/` URL and the NetZero `/courses` bridge remain unchanged.
 
 Copy `.env.development.example` or `.env.production.example` to its private matching file and fill in placeholders. API/provider/database credentials remain server inputs. Only explicit public build inputs reach the frontends. Client-local `.env` files are rejected by native build/start and deployment helpers; Compose supplies public inputs directly from its selected root file. Never place secrets in `REACT_APP_*` values.
 
 ## Development
 
-Set both API database hosts to `netzero-db` and match the MySQL user, password, and database name. Set a separate `MYSQL_ROOT_PASSWORD`.
+Start the workspace MySQL service before launching NetZero. Both development API containers connect to `shared-dev-mysql:3306` with the `netzero_dev_app` account and its mounted password file. Native development uses `127.0.0.1:3307` and the `DB_PASSWORD_FILE` / `CHAT_DB_PASSWORD_FILE` settings in root `.env.development`. [Shared database startup](../../../docs/server/LOCAL-DEVELOPMENT-DATABASE.md).
 
 ```sh
 cp .env.development.example .env.development # new checkout only
-bash scripts/start.sh               # both clients
+bash scripts/start.sh               # NetZero and existing backend
 bash scripts/start.sh netzero       # NetZero and shared backend
-bash scripts/start.sh glocal        # Glocal and shared backend
 bash scripts/start.sh none          # shared backend only
 bash scripts/stop.sh
 ```
 
-The wrapper defaults to the `both` frontend profile. Direct Compose usage must specify `--profile both`, `--profile netzero`, or `--profile glocal`; without profiles, only the backend starts. Starting a selection does not stop already running clients. `scripts/stop.sh` enables all profiles to stop the complete development stack without removing volumes.
+Development Compose and the wrapper start NetZero and its existing backend by default. The wrapper's `netzero` and `none` choices select explicit services. Retired `glocal`/`both` selections fail before calling Docker and direct operators to ASEM. Starting a selection does not stop existing clients. `scripts/stop.sh` stops this development stack without removing volumes; it no longer controls ASEM Glocal.
 
 ```sh
-docker compose --env-file .env.development -f docker-compose.dev.yml --profile both up -d --build
-docker compose --env-file .env.development -f docker-compose.dev.yml --profile both logs -f
+docker compose --env-file .env.development -f docker-compose.dev.yml up -d --build
+docker compose --env-file .env.development -f docker-compose.dev.yml logs -f
 ```
 
-Default addresses are NetZero `http://localhost:3000`, Glocal `http://localhost:3002/glocal/`, main API `http://localhost:3001/api/v1`, and chat API `http://localhost:3004/api/v1`. `GLOCAL_CLIENT_PORT` changes Glocal's port; add that browser origin to `CORS_ORIGIN` when changing it. Source mounts, polling, and separate dependency volumes support live reload.
+Example default addresses are NetZero `http://localhost:3000`, main API `http://localhost:3001/api/v1`, and chat API `http://localhost:3004/api/v1`; private environment files can override them. ASEM Glocal's development example uses `http://localhost:3022/glocal/`. Keep its exact browser origin in NetZero `CORS_ORIGIN`; example origins retain legacy `3002` and add `localhost`/`127.0.0.1:3022`. NetZero's permissive development CORS can mask allowlist drift, so the focused CORS test exercises the restrictive branch. Source mounts, polling, and separate dependency volumes support live reload.
 
-For a native frontend, install dependencies in its own folder, then start it through the root helper:
+For native NetZero, install dependencies in its own folder, then use the root helper:
 
 ```sh
-(cd glocal-client && npm ci)
-bash scripts/client-command.sh development glocal start
-bash scripts/client-command.sh production glocal build
+(cd netzero-client && npm ci)
 bash scripts/client-command.sh development netzero start
+bash scripts/client-command.sh production netzero build
 ```
 
-Glocal's existing CRA lockfile resolves TypeScript 6, which conflicts with CRA's optional TypeScript peer constraint. A clean install without legacy peer resolution failed. `glocal-client/.npmrc` retains `legacy-peer-deps=true`, including inside its development Docker image; `npm ci` remains reproducible without modifying the imported lockfile. NetZero keeps its existing install mode.
-
-The development database persists in `netzero-dev-mysql-data`; first creation applies canonical CREATE/INSERT files and the development users fixture. Rebuild/restart does not replay seeds. [The seed README](../../netzero-server/sql/seed/README.md) owns fixture details. `scripts/reset-dev-database.sh` discards only that development database after its exact-name prompt; avoid `down -v`, which also deletes dependency volumes. Production database and uploaded-image procedures are unchanged.
+The shared volume holds `netzero_dev` with the canonical CREATE/INSERT files and development users fixture loaded on first initialization. App rebuilds reuse its records. The previous `netzero-dev-mysql-data` volume is available for recovery. `scripts/reset-dev-database.sh` directs database maintenance to the workspace workflow. [Fixture details](../../netzero-server/sql/seed/README.md).
 
 ## Production preparation
 
-Frontend-only deployment requires `NODE_ENV=production`, repository/SSH/sudo settings, and the selected frontend's public inputs. Glocal requires `REACT_APP_API_BASE_URL`; NetZero additionally requires its chat URL and tree mode. Backend deployment requires the full production Compose settings, including `OPENAI_API_KEY` and `CHAT_VECTOR_STORE_ID`. An omitted backend does not require its configuration or invoke Docker.
+Frontend-only deployment requires `NODE_ENV=production`, repository/SSH/sudo settings, and NetZero's public API/chat/tree inputs. `REACT_APP_NETZERO_ASEM_LOGIN_ENABLED` defaults to `false`. Backend deployment requires the full production Compose settings, including `JWT_ISSUER`, `OPENAI_API_KEY` and `CHAT_VECTOR_STORE_ID`. An omitted backend does not require its configuration or invoke Docker.
 
 ```sh
 docker compose --env-file .env.production -f docker-compose.prod.yml config --quiet # backend configuration
-bash scripts/remote-deploy.sh --frontend both --backend skip --dry-run
+bash scripts/remote-deploy.sh --frontend netzero --backend skip --dry-run
 ```
 
-Production Compose retains `netzero-deploy`, host MySQL, and `netzero-server/files`. It contains no frontend or database service. Ordinary deployment never seeds/resets a database. Keep image-metadata flags false until the existing backfill, audit, backup, and rollout requirements pass.
+Production Compose retains `netzero-deploy` and host MySQL. Production uploads use `UPLOAD_DIR=/srv/netzero`, with the host directory bound at the same absolute path inside the main API. Create and populate the host directory before starting the service: Compose refuses to create an absent source directory, preventing an accidental empty image mount. Development retains `UPLOAD_DIR=./files` under `netzero-server`. Production contains no frontend or database service. Ordinary deployment never seeds/resets a database. Keep image-metadata flags false until the existing backfill, audit, backup, and rollout requirements pass.
+
+### Production image storage and indexing
+
+For an existing installation using `netzero-server/files`, first verify private database and complete image-tree recovery copies on a separate filesystem or machine. Pause the main API for the final copy and metadata import. Copy the **contents** of the old upload directory to `/srv/netzero` while preserving relative paths, ownership, modification times, and all subdirectories; verify file checksums and the complete tree. Set the private root production environment to `UPLOAD_DIR=/srv/netzero` and use the matching production Compose mount. Development configuration is unchanged.
+
+The canonical image tables and `products.next_gallery_image_number` must exist before importing. An older live database may need the reviewed additive gallery-counter column from the canonical products definition; never replay the full seed against production. Run the importer with the new production configuration:
+
+```sh
+docker compose --env-file .env.production -f docker-compose.prod.yml run --rm -T --no-deps netzero-server node scripts/backfillImageMetadata.js
+docker compose --env-file .env.production -f docker-compose.prod.yml run --rm -T --no-deps netzero-server node scripts/backfillImageMetadata.js --audit
+docker compose --env-file .env.production -f docker-compose.prod.yml up -d --no-build --no-deps netzero-server
+```
+
+Import selects readable legacy files whose parent product/event still exists, preserves gallery numbers, and detects MIME type from bytes. An audit exits nonzero for missing references or unreferenced files; account for each finding before a metadata-only read cutover. Retain files belonging to removed parents for operator review. Do not run `--prune` as part of the storage move. Verify health, all indexed binary-image routes, galleries, list responses, and host/container checksums before retiring the old active directory. Keep the old tree and previous Compose/environment configuration in the private recovery snapshot until the rollout is accepted. A directory/index migration alone does not enable the read/upload switches.
 
 ## Remote deployment
 
-`bash scripts/remote-deploy.sh` opens the menu. Option 1 asks independently for frontend (NetZero, Glocal, both, none) and backend (deploy, skip). Option 2 updates the backend only. Options 3–7 start, stop, restart, follow logs, or show API status. The same choices are available noninteractively:
+`bash scripts/remote-deploy.sh` opens the menu. Option 1 asks independently for frontend (NetZero or none) and backend (deploy, skip). Option 2 updates the backend only. Options 3–7 start, stop, restart, follow logs, or show API status. The same choices are available noninteractively:
 
 ```sh
 bash scripts/remote-deploy.sh --frontend netzero --backend skip
-bash scripts/remote-deploy.sh --frontend glocal --backend skip
-bash scripts/remote-deploy.sh --frontend both --backend deploy
+bash scripts/remote-deploy.sh --frontend netzero --backend deploy
 bash scripts/remote-deploy.sh --frontend none --backend deploy
 bash scripts/remote-deploy.sh --action status
 ```
 
 Every valid frontend/backend combination works; `none` + `skip` is rejected. `--dry-run` prints selections without reading credentials, connecting, or modifying anything. `--skip-vpn` uses an already available network route. `--env-file PATH` selects a private production root file, including for the VPN helper.
 
-The shared pipeline connects once over SSH, refreshes one NetZero repository, and installs one filtered root `.env.production`. The default checkout is `/www/netzero-deploy`; `DEPLOY_PATH` can override it. Existing checkouts fetch `main` from `REPO_URL` and reset to that revision. Keep remote-only changes outside the checkout. Uploaded images remain in their existing bind mount; deployment does not recursively change their ownership. Git credentials use a temporary askpass helper rather than a token-bearing remote URL.
+The shared pipeline connects once over SSH, refreshes one NetZero repository, and installs one filtered root `.env.production`. The default checkout is `/www/netzero-deploy`; `DEPLOY_PATH` can override it. Existing checkouts fetch `main` from `REPO_URL` and reset to that revision. Keep remote-only changes outside the checkout. Uploaded images persist in `/srv/netzero`, outside the checkout; deployment does not recursively change their ownership. Git credentials use a temporary askpass helper rather than a token-bearing remote URL.
 
 | Target | Source | Default publication destination |
 | --- | --- | --- |
 | NetZero | `netzero-client` | `/www/wwwroot/engagement.chula.ac.th/netzero` |
-| Glocal | `glocal-client` | `/www/wwwroot/engagement.chula.ac.th/glocal` |
 | Backend | Existing server folders | Existing main/chat production Compose services |
 
 All selected frontends install and build successfully before any service update or publication. Backend selection builds and starts only the main/chat services and checks their local health URLs. Selected frontend builds then stage beside the web root, make the staged public files readable despite the SSH wrapper's private umask, move existing builds to `.netzero-releases/<release>/`, and publish. Private environment files remain mode 600. Unselected frontend directories and backend services are untouched. The host must provide `flock`; a checkout-specific lock prevents concurrent deployments.
 
-`WEB_ROOT` overrides the static root and `PUBLIC_SITE_URL` overrides the public host. Each selected `/netzero/` or `/glocal/` URL is fetched with a release query and its HTML compared with the built index. A failed publication or URL/content check exits unsuccessfully and restores the previous selected frontends. Failed backend rollout does not automatically restore API images or data; inspect backend health/logs before retrying. Frontend build failures leave running APIs unchanged. Retained previous builds are never automatically pruned.
+`WEB_ROOT` overrides the static root and `PUBLIC_SITE_URL` overrides the public host. The selected `/netzero/` URL is fetched with a release query and its HTML compared with the built index. A failed publication or URL/content check exits unsuccessfully and restores the previous selected frontends. Failed backend rollout does not automatically restore API images or data; inspect backend health/logs before retrying. Frontend build failures leave running APIs unchanged. Retained previous builds are never automatically pruned.
 
 For a manual frontend rollback, use the path printed by deployment, take the failed current target aside, move that release's previous target back to `WEB_ROOT/<target>`, then check its public URL. Keep the other frontend directory intact. For API management, the script uses the existing remote root configuration and does not replace it with the upload.
 
-The upload excludes local VPN and local sudo keys; remote sudo and repository/application settings remain private in a mode-600 file. The script retains the existing password SSH and host-key policy. Old Glocal scripts and sanitized examples are inert references under `archive/glocal-deployment/`; new releases must use this shared entry point. The old GitHub repository should be made read-only only after a verified live rollout and redirected to NetZero.
+The upload excludes local VPN and local sudo keys; remote sudo and repository/application settings remain private in a mode-600 file. The script retains the existing password SSH and host-key policy. Old Glocal scripts and sanitized examples are inert references under `archive/glocal-deployment/`; NetZero releases use this shared entry point. Glocal releases must use ASEM `deploy/deploy.sh`; NetZero rejects old Glocal/both selections and never publishes or rolls back `/glocal/`. Keep the previous static Glocal directory and retained static releases for the first ASEM nginx-container cutover; do not prune them in NetZero deployment.
+
+## Jenkins production job
+
+Open [Jenkins](https://engagement.chula.ac.th/jenkins/) and select `netzero-prod`. The default `check` action checks the live site and containers. `deploy-frontend` builds from published `main` in a disposable checkout, then uses the existing staged publication, previous-build backup and verification for `/netzero/`. `deploy-backend` and `deploy-all` use the existing production checkout and refuse local changes while holding the deployment lock.
+
+The [Jenkinsfile](../../Jenkinsfile) calls the [NetZero host runner](../../scripts/jenkins-on-host.sh). See the [controller installation record](../../../asemlll-platform/docs/server/architecture-logs/code-changes/2026-11-12-jenkins-pipelines.md) for installation and verification.
 
 ## On-premises backups
 
-Before a production image or schema cutover, configure `NETZERO_BACKUP_DIR` in `.env.production` to an existing mounted disk or NAS on a separate filesystem from `netzero-server/files`. [`scripts/backup-onprem.sh`](../../scripts/backup-onprem.sh) refuses a same-filesystem destination by default. On the on-premises host, provide `mysqldump`, `mysql`, `tar`, `openssl`, and Docker; `NETZERO_BACKUP_DB_HOST` and `NETZERO_BACKUP_DB_PORT` can override the host-side connection target.
+For regular on-premises backups, configure `NETZERO_BACKUP_DIR` in `.env.production` to an existing mounted disk or NAS on a separate filesystem from `/srv/netzero`. [`scripts/backup-onprem.sh`](../../scripts/backup-onprem.sh) resolves the image source from `UPLOAD_DIR` and refuses a same-filesystem destination by default. Before a production image or schema cutover, verify database and image recovery copies on that filesystem or a separate machine; a same-disk snapshot alone is insufficient. On the on-premises host, provide `mysqldump`, `mysql`, `tar`, `openssl`, and Docker; `NETZERO_BACKUP_DB_HOST` and `NETZERO_BACKUP_DB_PORT` can override the host-side connection target.
 
 ```sh
 bash scripts/backup-onprem.sh backup
 bash scripts/backup-onprem.sh verify
 ```
 
-A completed backup contains `database.sql`, `files.tar.gz`, and `SHA256SUMS`. Verification checks the archive and checksum, extracts files, and restores the SQL into a disposable MySQL container. It does not write to the live database or image directory. [`scripts/install-backup-cron.sh`](../../scripts/install-backup-cron.sh) first runs one backup and restore check, then installs a daily 02:00 backup and monthly 04:00 restore check in the current user's crontab. Review `netzero-backup.log` and available disk space; the scripts do not prune old backups.
+A completed backup contains `database.sql`, `files.tar.gz`, `files-layout.txt`, and `SHA256SUMS`. The image archive is relative to the configured upload root; verification also accepts older archives containing a `files/` directory. Verification checks the archive and checksum, extracts files, and restores the SQL into a disposable MySQL container. It does not write to the live database or image directory. [`scripts/install-backup-cron.sh`](../../scripts/install-backup-cron.sh) first runs one backup and restore check, then installs a daily 02:00 backup and monthly 04:00 restore check in the current user's crontab. Review `netzero-backup.log` and available disk space; the scripts do not prune old backups.
 
 The architecture handoff still records the production backup destination and some production migration steps as pending. A script existing in the repository does not establish that a backup has been configured or verified on the server.
 
@@ -112,3 +126,13 @@ The architecture handoff still records the production backup destination and som
 - For database reset, seed replay, and live schema migration status, use the [database seeding plan](implementation-plans/database-seeding-plan.md) and [architecture handoff](architecture-logs/CURRENT.md).
 
 Check both Compose files, the environment examples, and the scripts in `scripts/` when updating this guide. This guide is the active operator reference.
+
+## Local sessions and optional ASEM sign-in
+
+The `LOCAL_REFRESH_ENABLED` flag needs the local session and refresh schema, plus separate access and refresh key files. Chat receives the access verification file only. The [auth upgrade candidates](../../netzero-server/sql/upgrades/) are explicit operator steps.
+
+For a rollout from the legacy auth release, prepare protected key files, verify a recovery copy, apply the local-auth upgrade with issuance disabled and check the resulting schema before activating `LOCAL_REFRESH_ENABLED=true`. Coordinate the main API, chat API and frontend because they share the new access-token contract. Existing users keep their accounts and passwords and sign in again to establish a session under the new profile. With `LOCAL_REFRESH_ENABLED=false`, the new API declines local login and registration.
+
+Enable `GLOCAL_LOCAL_AUTH_ENABLED` after the common handoff storage and confidential client registration pass readiness. This serves hosted NetZero login and registration during ASEM outages. `ASEM_SSO_ENABLED` separately enables the provider adapter and its attempt and breaker tables. Put the provider proof and verifier key in the protected files from the owner environment example. Enable the standalone ASEM sign-in button only in a compatible client build after the exact destination is registered.
+
+The [auth proxy candidate](../../deploy/nginx/netzero-auth-locations.conf) keeps auth responses out of public caches and query-bearing logs. Review the upstream, port and mount before public activation. Production Compose publishes the main backend on loopback by default. Verified confidential backchannels and Glocal-bound resource requests use the application's auth checks and shared admission rather than a single public-IP budget for every user behind the service.

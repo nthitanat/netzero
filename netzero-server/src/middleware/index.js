@@ -3,9 +3,10 @@ const config = require('../config/env');
 
 function requestLogger(req, res, next) {
   const startedAt = Date.now();
-  console.log(`${req.method} ${req.originalUrl} requestId=${req.id}`);
+  const path = req.sensitiveAuth ? '[authentication]' : req.originalUrl;
+  console.log(`${req.method} ${path} requestId=${req.id}`);
   res.on('finish', () => {
-    console.log(`${req.method} ${req.originalUrl} status=${res.statusCode} durationMs=${Date.now() - startedAt} requestId=${req.id}`);
+    console.log(`${req.method} ${path} status=${res.statusCode} durationMs=${Date.now() - startedAt} requestId=${req.id}`);
   });
   next();
 }

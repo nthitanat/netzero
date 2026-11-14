@@ -8,6 +8,22 @@ services:
     init: true
     restart: unless-stopped
     environment:
+      JWT_ISSUER: ${JWT_ISSUER:?Set JWT_ISSUER}
+      JWT_ACCESS_KID: ${JWT_ACCESS_KID:-access-1}
+      JWT_ACCESS_PRIVATE_KEY_FILE: /run/secrets/netzero-access-private.pem
+      JWT_ACCESS_VERIFY_KEYS_FILE: /run/secrets/netzero-access-verify.json
+      JWT_REFRESH_KID: ${JWT_REFRESH_KID:-refresh-1}
+      JWT_REFRESH_PRIVATE_KEY_FILE: /run/secrets/netzero-refresh-private.pem
+      JWT_REFRESH_VERIFY_KEYS_FILE: /run/secrets/netzero-refresh-verify.json
+      LOCAL_REFRESH_ENABLED: ${LOCAL_REFRESH_ENABLED:-false}
+      GLOCAL_LOCAL_AUTH_ENABLED: ${GLOCAL_LOCAL_AUTH_ENABLED:-false}
+      ASEM_SSO_ENABLED: ${ASEM_SSO_ENABLED:-false}
+      NETZERO_AUTH_EXTERNAL_BASE_URL: ${NETZERO_AUTH_EXTERNAL_BASE_URL:-}
+      NETZERO_AUTH_OPERATION_KEY_FILE: ${NETZERO_AUTH_OPERATION_KEY_FILE:-}
+      NETZERO_SSO_VERIFIER_KEY_FILE: ${NETZERO_SSO_VERIFIER_KEY_FILE:-}
+      ASEM_SSO_CLIENT_SECRET_FILE: ${ASEM_SSO_CLIENT_SECRET_FILE:-}
+      ASEM_SSO_EXTERNAL_BASE_URL: ${ASEM_SSO_EXTERNAL_BASE_URL:-}
+      NETZERO_STANDALONE_APP_URL: ${NETZERO_STANDALONE_APP_URL:-}
       NODE_ENV: ${NODE_ENV:?Set NODE_ENV in .env.production}
       PORT: ${PORT:?Set PORT in .env.production}
       API_PREFIX: ${API_PREFIX:?Set API_PREFIX in .env.production}
@@ -17,8 +33,6 @@ services:
       DB_USER: ${DB_USER:?Set DB_USER in .env.production}
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env.production}
       DB_NAME: ${DB_NAME:?Set DB_NAME in .env.production}
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.production}
-      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:?Set JWT_EXPIRES_IN in .env.production}
       CORS_ORIGIN: ${CORS_ORIGIN:?Set CORS_ORIGIN in .env.production}
       UPLOAD_DIR: ${UPLOAD_DIR:?Set UPLOAD_DIR in .env.production}
       IMAGE_METADATA_READS_ENABLED: ${IMAGE_METADATA_READS_ENABLED:-false}
@@ -31,9 +45,19 @@ services:
       SURVEYMONKEY_SURVEY_REDIRECT_URL: ${SURVEYMONKEY_SURVEY_REDIRECT_URL:-}
       SURVEYMONKEY_WEBHOOK_SECRET: ${SURVEYMONKEY_WEBHOOK_SECRET:-}
     ports:
-      - "${PORT:?Set PORT in .env.production}:${PORT:?Set PORT in .env.production}"
+      - "${NETZERO_API_BIND_HOST:-127.0.0.1}:${PORT:?Set PORT in .env.production}:${PORT:?Set PORT in .env.production}"
     volumes:
-      - ./netzero-server/files:/app/files
+      - type: bind
+        source: ${NETZERO_AUTH_KEYS_DIR:-./secrets/auth}
+        target: /run/secrets
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /srv/netzero
+        target: /srv/netzero
+        bind:
+          create_host_path: false
     extra_hosts:
       - host.docker.internal:host-gateway
     networks:
@@ -51,6 +75,8 @@ services:
     init: true
     restart: unless-stopped
     environment:
+      CHAT_JWT_ISSUER: ${JWT_ISSUER:?Set JWT_ISSUER}
+      CHAT_JWT_ACCESS_VERIFY_KEYS_FILE: /run/secrets/netzero-access-verify.json
       NODE_ENV: ${NODE_ENV:?Set NODE_ENV in .env.production}
       CHAT_PORT: ${CHAT_PORT:?Set CHAT_PORT in .env.production}
       API_PREFIX: ${API_PREFIX:?Set API_PREFIX in .env.production}
@@ -60,13 +86,18 @@ services:
       CHAT_DB_USER: ${CHAT_DB_USER:?Set CHAT_DB_USER in .env.production}
       CHAT_DB_PASSWORD: ${CHAT_DB_PASSWORD:?Set CHAT_DB_PASSWORD in .env.production}
       CHAT_DB_NAME: ${CHAT_DB_NAME:?Set CHAT_DB_NAME in .env.production}
-      CHAT_JWT_SECRET: ${CHAT_JWT_SECRET:?Set CHAT_JWT_SECRET in .env.production}
-      CHAT_JWT_EXPIRES_IN: ${CHAT_JWT_EXPIRES_IN:?Set CHAT_JWT_EXPIRES_IN in .env.production}
       OPENAI_API_KEY: ${OPENAI_API_KEY:?Set OPENAI_API_KEY in .env.production}
       CHAT_VECTOR_STORE_ID: ${CHAT_VECTOR_STORE_ID:?Set CHAT_VECTOR_STORE_ID in .env.production}
       CHAT_CORS_ORIGINS: ${CHAT_CORS_ORIGINS:?Set CHAT_CORS_ORIGINS in .env.production}
     ports:
       - "${CHAT_PORT:?Set CHAT_PORT in .env.production}:${CHAT_PORT:?Set CHAT_PORT in .env.production}"
+    volumes:
+      - type: bind
+        source: ${NETZERO_AUTH_KEYS_DIR:-./secrets/auth}/netzero-access-verify.json
+        target: /run/secrets/netzero-access-verify.json
+        read_only: true
+        bind:
+          create_host_path: false
     extra_hosts:
       - host.docker.internal:host-gateway
     networks:

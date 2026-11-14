@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One deployment entry point for NetZero, Glocal, and their shared APIs.
+# Deployment entry point for NetZero frontend and its main/chat APIs.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -7,7 +7,7 @@ source "$SCRIPT_DIR/deploy-targets.sh"
 ACTION=deploy FRONTEND=none BACKEND=skip DRY_RUN=false SKIP_VPN=false CLI=false
 ENV_FILE="$PROJECT_ROOT/.env.production"
 usage() {
-  echo 'Usage: bash scripts/remote-deploy.sh [--frontend netzero|glocal|both|none] [--backend deploy|skip] [--dry-run] [--skip-vpn]'
+  echo 'Usage: bash scripts/remote-deploy.sh [--frontend netzero|none] [--backend deploy|skip] [--dry-run] [--skip-vpn]'
   echo '       [--action deploy|start|stop|restart|logs|status] [--env-file PATH]'
   echo 'With no target/action flags, the interactive menu opens.'
 }
@@ -39,9 +39,9 @@ if [[ "$CLI" == false ]]; then
   read -r -p 'Choose [1-7]: ' choice
   case "$choice" in
     1)
-      echo 'Frontend: 1) NetZero  2) Glocal  3) Both  4) None'
-      read -r -p 'Choose frontend [1-4]: ' choice
-      case "$choice" in 1) FRONTEND=netzero ;; 2) FRONTEND=glocal ;; 3) FRONTEND=both ;; 4) FRONTEND=none ;; *) deployment_error 'Invalid frontend choice'; exit 1 ;; esac
+      echo 'Frontend: 1) NetZero  2) None (Glocal uses the ASEM deployment)'
+      read -r -p 'Choose frontend [1-2]: ' choice
+      case "$choice" in 1) FRONTEND=netzero ;; 2) FRONTEND=none ;; *) deployment_error 'Invalid frontend choice'; exit 1 ;; esac
       read -r -p 'Deploy shared backend (main and chat APIs)? [y/N]: ' choice
       case "$choice" in y|Y|yes) BACKEND=deploy ;; n|N|no|'') BACKEND=skip ;; *) deployment_error 'Invalid backend choice'; exit 1 ;; esac ;;
     2) BACKEND=deploy ;;
@@ -66,6 +66,7 @@ if [[ "$DRY_RUN" == true ]]; then
   exit 0
 fi
 [[ -f "$ENV_FILE" ]] || { deployment_error "Missing $ENV_FILE"; exit 1; }
+readonly ACTION FRONTEND BACKEND
 source "$ENV_FILE"
 if [[ "$ACTION" == deploy ]]; then validate_deploy_config "$FRONTEND" "$BACKEND"; fi
 require_settings REMOTE_HOST REMOTE_USER REMOTE_PASSWORD

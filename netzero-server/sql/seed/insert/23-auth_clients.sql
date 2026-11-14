@@ -1,0 +1,1 @@
+-- This authentication table has no seed records.

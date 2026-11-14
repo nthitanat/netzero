@@ -3,9 +3,13 @@
  * Reads variables injected by the selected Compose environment file.
  */
 
+const { readFileSync } = require('node:fs');
+const { resolve } = require('node:path');
+
 const DEPLOYMENT_MODE = process.env.NODE_ENV || 'development';
 const isProduction = DEPLOYMENT_MODE === 'production';
 const isDevelopment = DEPLOYMENT_MODE === 'development';
+const databasePasswordFile = isDevelopment && process.env.CHAT_DB_PASSWORD_FILE;
 
 console.log(`🌍 Chat Server Environment Mode: ${DEPLOYMENT_MODE.toUpperCase()}`);
 
@@ -37,18 +41,15 @@ const config = {
     host: getEnvVar('CHAT_DB_HOST', 'localhost'),
     port: parseInt(getEnvVar('CHAT_DB_PORT', '3306')),
     user: getEnvVar('CHAT_DB_USER', 'netzeroadmin'),
-    password: getEnvVar('CHAT_DB_PASSWORD'),
+    password: databasePasswordFile
+      ? readFileSync(resolve(__dirname, '../../..', databasePasswordFile), 'utf8').replace(/\r?\n$/, '')
+      : getEnvVar('CHAT_DB_PASSWORD'),
     database: getEnvVar('CHAT_DB_NAME', 'netzero'),
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0
   },
   
-  // JWT configuration
-  jwt: {
-    secret: getEnvVar('CHAT_JWT_SECRET', getEnvVar('JWT_SECRET')),
-    expiresIn: getEnvVar('CHAT_JWT_EXPIRES_IN', '24h')
-  },
 
   cors: {
     origins: getEnvVar('CHAT_CORS_ORIGINS', 'http://localhost:3000').split(',').map(origin => origin.trim())
@@ -79,7 +80,6 @@ const config = {
 function validateConfig() {
   const required = [
     'database.password',
-    'jwt.secret',
     'openai.apiKey',
     'welcomeChat.vectorStoreId'
   ];
@@ -123,10 +123,6 @@ console.log('📋 Chat Server Configuration loaded:', {
     user: config.database.user,
     database: config.database.database,
     password: config.database.password ? '***' : 'NOT SET'
-  },
-  jwt: {
-    secret: config.jwt.secret ? '***' : 'NOT SET',
-    expiresIn: config.jwt.expiresIn
   },
   openai: {
     apiKey: config.openai.apiKey ? '***' : 'NOT SET'

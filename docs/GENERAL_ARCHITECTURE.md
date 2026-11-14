@@ -1,12 +1,12 @@
 # NetZero General Architecture
 
 **Status:** Target architecture and migration guide. It is not a claim that every current endpoint already follows these rules.
-**Last reviewed:** September 30, 2026 (guide ownership updated; not a full implementation audit)
+**Last reviewed:** October 1, 2026 (production image root updated; not a full implementation audit)
 **Scope:** `netzero-server` and the equivalent backend boundaries in `netzero-chat-server`. The React client has its own component architecture; its API contract is part of this guide.
 
 ## 1. Purpose and system map
 
-NetZero has two independent React clients (`netzero-client` and `glocal-client`), a main Express API, a separate Express chat and product-survey API, and MySQL databases. The main API serves users, events, event participation, products, event products, reservations, surveys, chat applications, and Glocal check-ins. The chat API serves conversations and AI product-survey evaluation. NetZero calls both APIs; Glocal authentication/check-in calls the main API and its catalogs remain local JSON. Both clients share root public environment inputs. Glocal retains its own [client architecture](client/glocal/client-react-architecture.md).
+NetZero contains its React client (`netzero-client`), a main Express API, a separate Express chat and product-survey API, and MySQL databases. Glocal's frontend source, build and static deployment belong to the sibling `glocal-client` repository; its public URL remains `/glocal/`. The main API serves users, events, event participation, products, event products, reservations, surveys, chat applications, and Glocal check-ins. The chat API serves conversations and AI product-survey evaluation. NetZero calls both APIs; the separately deployed Glocal frontend still calls the main API for authentication/check-in and retains local JSON catalogs. Frontend ownership does not move NetZero's users, database, SurveyMonkey integration, or API contracts.
 
 ```
 netzero-client/src/api/*
@@ -50,9 +50,17 @@ An external API client or file-storage adapter is another dependency of a **serv
 9. **No hidden implementation claim:** examples in this document are target patterns. Check the migration status below before assuming a named file or helper exists.
 10. **Pagination contract:** validate `limit` as a positive integer and `offset` as a nonnegative integer, and enforce the endpoint's maximum page size. In the current mysql2/MySQL setup, keep `LIMIT ? OFFSET ?` parameterized but bind those validated values as decimal strings (`String(limit)`, `String(offset)`); binding JavaScript numbers causes `ER_WRONG_ARGUMENTS`. Clients that need a full collection must request successive pages within the limit, not send an oversized `limit`.
 
+### Shared-skill adoption and workflow authority
+
+NetZero adopts general-architecture revision `277e2a31b8eda973a435f0fc618344d2d4fee8f82c335bdbdb8fde3118f4843c` from the immutable [installed package](/Users/thitanatnasongkhla/.codex/skill-releases/general-architecture/277e2a31b8eda973a435f0fc618344d2d4fee8f82c335bdbdb8fde3118f4843c/SKILL.md), with the Superpowers 7.0.1 session-catalog dependency and early coding contract in [AGENTS.md](../AGENTS.md). Superpowers owns applicable coding workflow stages, including TDD; this guide and adopted NetZero rules retain technical authority, target boundaries and accepted exceptions. The pinned [bridge](/Users/thitanatnasongkhla/.codex/skill-releases/general-architecture/277e2a31b8eda973a435f0fc618344d2d4fee8f82c335bdbdb8fde3118f4843c/references/SUPERPOWERS-BRIDGE.md) governs handoff constraints, dependency failures, permissions and durable completion evidence.
+
+Specifications, designs and plans use the owning `docs/client/implementation-plans/` or `docs/server/implementation-plans/`; outcomes and approved rules use corresponding `architecture-logs/` folders and compact indexes. Cross-stack work has one canonical owner linked from both sides. This first shared-skill adoption preserves `/api/v1` compatibility, function/factory and filename conventions, decimal-string mysql2 pagination bindings, per-table canonical CREATE/INSERT files, retained historical/unapplied SQL while the live workflow remains pending, image cutover gates and the deployment guide's operator procedures. It does not certify whole-codebase conformance. See the [bounded adoption review](server/architecture-logs/rule-updates/2026-11-10-superpowers-bridge-adoption.md).
+
 ### Maintaining this guide
 
-This guide owns shared NetZero architecture boundaries, contracts, naming, and migration decisions. [Glocal client architecture](client/glocal/client-react-architecture.md) owns its UI conventions, and the [server deployment guide](server/DOCKER-AND-DEPLOYMENT-GUIDE.md) owns Compose, deployment, backup, and operator procedures. Project instructions in `AGENTS.md` own task routing, records, and rule-promotion authorization. Keep client records under `docs/client/` and server records under `docs/server/`; use one primary owner with links from both sides for cross-stack work. Rewrite superseded guidance in place and keep rationale/history in the project records.
+Cross-project shared identity proposals and coordination records are owned by [the workspace-root shared architecture](../../docs/GENERAL_ARCHITECTURE.md) and its [canonical direct SSO plan](../../docs/server/implementation-plans/2026-10-27-shared-identity-federation.md). NetZero-specific architecture, schema, deployment and business records remain here. The shared plan is proposed; NetZero's application authority and existing migration status remain unchanged.
+
+This guide owns shared NetZero architecture boundaries, contracts, naming, and migration decisions. Glocal's client conventions are maintained in [its owning client guide](../../glocal-client/docs/client/glocal/client-react-architecture.md). The [server deployment guide](server/DOCKER-AND-DEPLOYMENT-GUIDE.md) owns NetZero Compose, deployment, backup, and operator procedures. Project instructions in `AGENTS.md` own task routing, records, and rule-promotion authorization. Keep client records under `docs/client/` and server records under `docs/server/`; use one primary owner with links from both sides for cross-stack work. Rewrite superseded guidance in place and keep rationale/history in the project records.
 
 ## 2. Responsibilities and allowed dependencies
 
@@ -289,7 +297,7 @@ Use versioned, reviewable SQL migrations for live schema changes until the canon
 
 Maintain the shared database's canonical seed in a dedicated SQL location with one `CREATE TABLE` file and one matching `INSERT` file for each table. Use a comment-only INSERT file when that table has no approved operator-managed preset rows. Name and order CREATE files so foreign-key parents precede dependents, and run every CREATE file before any INSERT file. Derive the seed from the effective schema and approved presets while preserving historical SQL files. Update the owning table's CREATE file for schema changes and its INSERT file for preset changes. Do not accumulate separate `ALTER` or `UPDATE` files as permanent definitions. Keep development sample users, products, and their image metadata in separate development fixture INSERT files, outside production presets. Static seed edits do not change a live database; use the reviewed live transition path. See the [database seeding plan](server/implementation-plans/database-seeding-plan.md) and [server architecture status](server/architecture-logs/CURRENT.md) for the workflow design and implementation status.
 
-Initialize the development MySQL database from the canonical seed only when its database storage is new and empty. Existing data persists across restarts. The deployment guide owns the Docker volume layout and reset procedure.
+The workspace MySQL instance initializes NetZero's own development schema from the canonical seed on fresh storage. Both NetZero APIs use that schema and its scoped account. Existing data persists across app restarts. The deployment guide owns the connection workflow. [NetZero development](server/DOCKER-AND-DEPLOYMENT-GUIDE.md#development).
 
 ## 6. Data contracts and naming
 
@@ -340,7 +348,7 @@ A transaction helper that takes a fixed list of SQL operations is useful for sim
 
 ### Product and event images
 
-The current API accepts images through Multer and stores files under `netzero-server/files/`. Routes apply authentication and upload parsing. The target service checks resource ownership, decides storage/metadata changes, and delegates file operations to a storage adapter and SQL to models. Handle a database failure after file upload by cleaning the staged file or recording a recoverable state. Preserve existing image URLs while migrating. If the API later runs on multiple hosts, move files to shared storage rather than relying on each host's local directory. The deployment guide describes how the current host persists these files.
+The current API accepts images through Multer. Production uses the host upload root `/srv/netzero`, bound at the same path inside the API container; development retains `./files` under `netzero-server`. Routes apply authentication and upload parsing. The target service checks resource ownership, decides storage/metadata changes, and delegates file operations to a storage adapter and SQL to models. Handle a database failure after file upload by cleaning the staged file or recording a recoverable state. Preserve existing image URLs while migrating. If the API later runs on multiple hosts, move files to shared storage rather than relying on each host's local directory. The deployment guide describes how the current host persists these files.
 
 When migrating files or another external resource to indexed metadata, deploy schema and writers first, then backfill legacy resources, update clients for the new contract, and only then enable metadata-only reads. Guard new public identifier allocation until legacy identifiers are indexed. Before cutover, compare metadata rows with the underlying resources, audit missing and unreferenced resources, and provide a safe recovery path for interrupted writes. Preserve existing public identifiers throughout the migration.
 

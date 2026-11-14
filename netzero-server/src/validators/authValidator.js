@@ -14,4 +14,6 @@ const loginBody = Joi.object({
   password: Joi.string().required()
 });
 
-module.exports = { registerBody, loginBody };
+const refreshProofBody = Joi.object({ refreshToken: Joi.string().max(16384).required() }).required();
+
+module.exports = { registerBody, loginBody, refreshProofBody };

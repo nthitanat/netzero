@@ -1,0 +1,9 @@
+CREATE TABLE asem_provider_health (
+  provider VARBINARY(64) NOT NULL,
+  failures JSON NOT NULL,
+  open_until BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  probe_until BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  probe VARBINARY(43) NULL,
+  epoch INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (provider)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

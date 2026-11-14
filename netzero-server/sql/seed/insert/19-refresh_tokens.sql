@@ -1,0 +1,1 @@
+-- Runtime-owned refresh-token digests; no preset rows.

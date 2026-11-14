@@ -104,7 +104,7 @@ class RegistrationHandler {
         password: state.registrationData.password,
         firstName: state.registrationData.firstName.trim(),
         lastName: state.registrationData.lastName.trim(),
-        phone_number: state.registrationData.phoneNumber.trim() || undefined,
+        phoneNumber: state.registrationData.phoneNumber.trim() || undefined,
       };
 
       // Call registration function from AuthContext
@@ -113,9 +113,8 @@ class RegistrationHandler {
       if (response.success) {
         // User is now automatically authenticated via AuthContext
         // Store user ID for survey submission
-        if (response.user && response.user.user_id) {
-          state.updateUserId(response.user.user_id);
-        }
+        const userId = response.user?.id ?? response.user?.user_id;
+        if (userId) state.updateUserId(userId);
 
         // Move to step 2 (Survey)
         state.goToStep(2);

@@ -1,4 +1,4 @@
-FROM node:18-alpine AS development
+FROM node:24-alpine@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8 AS development
 
 WORKDIR /app
 COPY package*.json ./
@@ -7,7 +7,7 @@ COPY . .
 EXPOSE 3004
 CMD ["npm", "run", "dev"]
 
-FROM node:18-alpine AS production
+FROM node:24-alpine@sha256:a34ab6d7f6f4813f4d0c5469d74685604b962fbdbf5793a7bc7b4998ecb867c8 AS production
 
 # Set working directory
 WORKDIR /app

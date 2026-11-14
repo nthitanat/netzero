@@ -3,6 +3,13 @@ set -euo pipefail
 
 project_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$project_root"
+source "$project_root/scripts/deploy-targets.sh"
+
+[[ $# -le 1 ]] || { deployment_error 'Usage: bash scripts/start.sh [netzero|none]'; exit 1; }
+frontend="${1:-netzero}"
+select_frontends "$frontend" skip
+services=(netzero-server netzero-chat-server)
+if [[ "$frontend" == netzero ]]; then services+=(netzero-client); fi
 
 if [[ ! -f .env.development ]]; then
   echo 'Missing .env.development' >&2
@@ -13,23 +20,14 @@ if ! grep -qx 'NODE_ENV=development' .env.development; then
   exit 1
 fi
 
-frontend="${1:-both}"
-case "$frontend" in
-  netzero|glocal|both) profiles=(--profile "$frontend") ;;
-  none) profiles=() ;;
-  *) echo 'Usage: bash scripts/start.sh [netzero|glocal|both|none]' >&2; exit 1 ;;
-esac
-docker compose --env-file .env.development -f docker-compose.dev.yml ${profiles[@]+"${profiles[@]}"} up -d --build
-docker compose --env-file .env.development -f docker-compose.dev.yml ${profiles[@]+"${profiles[@]}"} ps
+docker compose --env-file .env.development -f docker-compose.dev.yml up -d --build "${services[@]}"
+docker compose --env-file .env.development -f docker-compose.dev.yml ps
 
 set -a
 source .env.development
 set +a
-if [[ "$frontend" == netzero || "$frontend" == both ]]; then
+if [[ "$frontend" == netzero ]]; then
   echo "NetZero: http://localhost:${CLIENT_PORT:-3000}"
-fi
-if [[ "$frontend" == glocal || "$frontend" == both ]]; then
-  echo "Glocal: http://localhost:${GLOCAL_CLIENT_PORT:-3002}/glocal/"
 fi
 echo "API: http://localhost:${PORT:-3001}${API_PREFIX:-/api}/${API_VERSION:-v1}"
 echo "Chat API: http://localhost:${CHAT_PORT:-3004}${API_PREFIX:-/api}/${API_VERSION:-v1}"

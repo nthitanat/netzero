@@ -1,0 +1,20 @@
+CREATE TABLE handoff_grants (
+  id VARBINARY(43) NOT NULL,
+  code_hash VARBINARY(64) NOT NULL,
+  code_cipher VARBINARY(256) NULL,
+  attempt_id VARBINARY(43) NOT NULL,
+  client_id VARBINARY(64) NOT NULL,
+  purpose ENUM('netzero_local_session','netzero_asem_session') NOT NULL,
+  user_id INT NOT NULL,
+  credential_generation INT UNSIGNED NOT NULL,
+  identity_digest VARBINARY(64) NOT NULL,
+  authenticated_at BIGINT UNSIGNED NOT NULL,
+  expires_at BIGINT UNSIGNED NOT NULL,
+  used_at BIGINT UNSIGNED NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_handoff_code (code_hash),
+  UNIQUE KEY uq_handoff_grant_attempt (attempt_id),
+  KEY idx_handoff_grant_expiry (expires_at),
+  FOREIGN KEY (attempt_id) REFERENCES handoff_attempts (id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

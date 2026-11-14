@@ -1,5 +1,6 @@
 const mysql = require('mysql2/promise');
 const config = require('./env');
+const { createTransactionRunner } = require('./withTransaction');
 
 const pool = mysql.createPool(config.database);
 
@@ -14,20 +15,7 @@ async function testConnection() {
   }
 }
 
-async function withTransaction(operation) {
-  const connection = await pool.getConnection();
-  try {
-    await connection.beginTransaction();
-    const value = await operation(connection);
-    await connection.commit();
-    return value;
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
-  }
-}
+const withTransaction = createTransactionRunner(pool);
 
 async function closePool() {
   await pool.end();

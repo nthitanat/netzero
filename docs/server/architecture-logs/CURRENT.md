@@ -1,20 +1,44 @@
 # NetZero server architecture handoff
 
-**Updated:** 2026-10-01 Asia/Bangkok
+**Updated:** 2026-11-14 Asia/Bangkok
+
+- [Jenkins auth deployment contract](code-changes/2026-11-14-jenkins-auth-deploy-contract.md): the helper accepts the revised production environment and preserves the optional frontend flag. The deployment suite passed locally.
+
+- NetZero's local handoff accepts direct Glocal JSON submissions with the existing browser proof and confidential exchange. [Shared implementation outcome](../../../../docs/server/architecture-logs/code-changes/2026-11-13-glocal-netzero-react-forms.md).
+
+- The NetZero API, chat and frontend build from this workspace checkout for local federation. [Shared integration outcome](../../../../docs/server/architecture-logs/code-changes/2026-11-12-federation-main-checkout-integration.md).
+
+- [Production Jenkins installation](../../../../asemlll-platform/docs/server/architecture-logs/code-changes/2026-11-12-jenkins-pipelines.md): frontend and API actions installed. The production checkout must be reconciled before backend releases.
+
+- Both local NetZero APIs use workspace MySQL by default. Docker and native connections verified. [Workspace cutover outcome](../../../../docs/server/architecture-logs/code-changes/2026-11-12-default-shared-local-database.md).
+
+- Shared identity Phase 0: Audit/baseline/design-check evidence only; no runtime or production acceptance. [Root canonical record](../../../../docs/server/architecture-logs/code-changes/2026-11-10-federation-phase0.md).
+
+- Shared general-architecture `277e2a31b8eda973a435f0fc618344d2d4fee8f82c335bdbdb8fde3118f4843c` and Superpowers 7.0.1 bridge adopted; NetZero technical rules and exceptions retained. [Canonical NetZero adoption](rule-updates/2026-11-10-superpowers-bridge-adoption.md). Glocal frontend ownership is now [the sibling repository](../../../../glocal-client/docs/GENERAL_ARCHITECTURE.md); historical ASEM transfer evidence remains historical.
+
+- Historical Glocal frontend retirement to ASEM: 19 isolated deployment tests, strict HTTP CORS checks and Compose/syntax checks pass. That historical record does not describe the current standalone Glocal deployment. [NetZero outcome](code-changes/2026-10-07-glocal-from-netzero.md), [ASEM canonical outcome](../../../../asemlll-platform/docs/server/architecture-logs/code-changes/2026-10-07-glocal-from-netzero.md).
+
+- Historical development Docker defaults: both clients originally started without profiles; Glocal ownership and that default were superseded by the 2026-10-07 ASEM migration. [Result](code-changes/2026-10-01-development-default-clients.md), [requested rule](rule-updates/2026-10-01-development-default-clients.md).
+
+- Production images copied into development: 32 source files verified, five unrelated local files preserved (37 total); all 26 production metadata rows copied exactly into the canonical seed and running development database. Local image APIs and canonical/optional fixture replays pass. [Result](code-changes/2026-10-01-production-images-to-development.md).
+
+- Production image root/backfill: live `/srv/netzero` bind verified, 26 product photos indexed, zero event photos available, six files for deleted products retained. All indexed public images and API health pass. Source edits must be committed/pushed before another deployment. [Result](code-changes/2026-10-01-production-image-root-and-backfill.md), [requested storage rule](rule-updates/2026-10-01-production-image-root.md).
 
 - Frontend deploy 403: private build-file permissions were corrected in the staged public builds. Both frontends deployed successfully; public pages/assets and backend health returned 200. [Result](code-changes/2026-10-01-deployment-public-permissions.md).
 - Production image table recovery: `product_images` and `event_images` were created from the canonical seed; existing parent schemas stayed unchanged and affected event/product reads returned 200. The user waived a backup for this limited operation. [Result](code-changes/2026-09-30-production-image-table-recovery.md).
 - Client/server documentation split completed; root workflow folders retired. [Result](code-changes/2026-09-30-client-server-doc-layout.md), [rule update](rule-updates/2026-09-30-client-server-doc-layout.md).
 
-- Repository architecture skill retired at the user's request; `docs/GENERAL_ARCHITECTURE.md` is now the sole NetZero architecture guide. [Result](code-changes/2026-09-30-retire-general-architecture-skill.md), [rule update](rule-updates/2026-09-30-retire-general-architecture-skill.md).
+- Historical repository architecture skill retired at the user's request; the current shared-skill adoption above supersedes non-adoption routing while retaining NetZero's guide authority. [Result](code-changes/2026-09-30-retire-general-architecture-skill.md), [rule update](rule-updates/2026-09-30-retire-general-architecture-skill.md).
 
-- Glocal monorepo migration: local migration and fresh-checkout verification complete; production rollout pending. [Result](code-changes/2026-09-30-glocal-monorepo-migration.md).
+- Historical Glocal import into NetZero: original local/fresh-checkout verification is retained; current frontend ownership is the sibling Glocal repository. [Result](code-changes/2026-09-30-glocal-monorepo-migration.md).
 
 - Production seed refresh: blocked on VPN; requested live emails/names, events, and other populated tables remain unexported. [Checkpoint](code-changes/2026-09-28-full-production-seed-checkpoint.md).
 - Development seeds: disposable-MySQL replay tested; initializer and targeted reset exist, but restart/reset verification and synchronization remain pending. Canonical users are disabled/anonymized placeholders, not production logins. [Seed result](code-changes/2026-09-28-production-derived-seeds.md), [active dev-only accounts](code-changes/2026-09-28-development-role-accounts.md), [seeding plan](../implementation-plans/database-seeding-plan.md).
-- Image metadata: locally tested; production cutover blocked on verified MySQL/image backup on separate disk/NAS and restoration/rewrite of the missing rollout runbook. [Image result](code-changes/2026-09-25-image-metadata.md).
+- Image metadata: live storage/backfill and off-host restore verification completed; read/upload switches remain false. Operator steps now live in the existing deployment guide; broader switch cutover remains pending. [Live result](code-changes/2026-10-01-production-image-root-and-backfill.md), [original implementation](code-changes/2026-09-25-image-metadata.md).
 - Production backup destination: still pending. [Backup hardening](code-changes/2026-09-24-image-backup-hardening.md).
 - Deployment guide refresh: completed static/Compose checks. [Result](code-changes/2026-09-28-docker-deployment-guide-refresh.md).
 - Prior completed work and rule history: [archived index](2026-09-29-index-history.md); load relevant records only.
 
 Follow repository instructions for resume and records. Existing uncommitted work may predate these logs; verify the actual files.
+
+[Canonical implementation record](../../../../docs/server/architecture-logs/code-changes/2026-11-10-federation-implementation.md)

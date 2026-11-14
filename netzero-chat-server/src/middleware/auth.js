@@ -1,4 +1,5 @@
-const jwt = require('jsonwebtoken');
+const { verifyAccessToken } = require('../security/jwtProfile');
+const { getAuthProfiles } = require('../config/authProfiles');
 const rateLimit = require('express-rate-limit');
 const config = require('../config/env');
 
@@ -13,11 +14,10 @@ function authenticateToken(req, res, next) {
     return res.status(401).json({ success: false, message: 'Access token required', timestamp: new Date().toISOString() });
   }
   try {
-    const payload = jwt.verify(token, config.jwt.secret);
-    req.user = { ...payload, userId: payload.userId ?? payload.id };
+    req.user = verifyAccessToken({ token, profile: getAuthProfiles().access });
     next();
   } catch {
-    return res.status(403).json({ success: false, message: 'Invalid or expired token', timestamp: new Date().toISOString() });
+    return res.status(403).json({ success: false, message: 'Invalid or expired token', code: 'REAUTHENTICATION_REQUIRED', timestamp: new Date().toISOString() });
   }
 }
 
@@ -37,8 +37,7 @@ function optionalAuth(req, res, next) {
   const token = readBearerToken(req);
   if (token) {
     try {
-      const payload = jwt.verify(token, config.jwt.secret);
-      req.user = { ...payload, userId: payload.userId ?? payload.id };
+      req.user = verifyAccessToken({ token, profile: getAuthProfiles().access });
     } catch {
       // Optional authentication allows anonymous requests.
     }

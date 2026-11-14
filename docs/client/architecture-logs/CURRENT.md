@@ -1,11 +1,27 @@
 # NetZero client architecture handoff
 
-**Updated:** 2026-10-01 Asia/Bangkok
+**Updated:** 2026-11-12 Asia/Bangkok
+
+- The NetZero frontend builds from this workspace checkout for local federation. [Shared integration outcome](../../../../docs/server/architecture-logs/code-changes/2026-11-12-federation-main-checkout-integration.md).
+
+- Shared identity Phase 0: Audit/baseline/design-check evidence only; no runtime or production acceptance. [Root canonical record](../../../../docs/server/architecture-logs/code-changes/2026-11-10-federation-phase0.md).
+
+- Shared general-architecture `277e2a31b8eda973a435f0fc618344d2d4fee8f82c335bdbdb8fde3118f4843c` and Superpowers 7.0.1 bridge adopted; NetZero technical rules and exceptions retained. [Canonical NetZero adoption](../../server/architecture-logs/rule-updates/2026-11-10-superpowers-bridge-adoption.md). Glocal frontend ownership is now [the sibling repository](../../../../glocal-client/docs/GENERAL_ARCHITECTURE.md); historical ASEM transfer evidence remains historical.
+
+- Historical Glocal frontend transfer to ASEM; NetZero retains authentication/check-in APIs and its `/courses` bridge. [NetZero retirement outcome](../../server/architecture-logs/code-changes/2026-10-07-glocal-from-netzero.md), [ASEM canonical outcome](../../../../asemlll-platform/docs/server/architecture-logs/code-changes/2026-10-07-glocal-from-netzero.md).
+
+- Historical development Docker defaults: the former both-client startup has been superseded; NetZero now starts only its frontend plus backend. [Canonical server-owned result](../../server/architecture-logs/code-changes/2026-10-01-development-default-clients.md), [requested rule](../../server/architecture-logs/rule-updates/2026-10-01-development-default-clients.md).
+
+- Shared image-storage rule: production uses `/srv/netzero`, development keeps `./files`; existing public image URLs and gallery IDs are preserved. [Canonical server-owned rule](../../server/architecture-logs/rule-updates/2026-10-01-production-image-root.md).
 
 - NetZero and Glocal production frontend publication: both public pages and main assets returned 200 after the server-owned staging-permission fix. [Canonical deployment result](../../server/architecture-logs/code-changes/2026-10-01-deployment-public-permissions.md).
 - Glocal course entry point: NetZero client `/courses` route and navigation bridge added; client build passed. [Result](code-changes/2026-09-30-glocal-courses-link.md).
-- Glocal monorepo migration: both React clients build locally; production rollout pending. [Canonical cross-stack result](../../server/architecture-logs/code-changes/2026-09-30-glocal-monorepo-migration.md).
+- Historical Glocal import into NetZero: prior client build evidence is retained; current frontend source/deployment belongs to the sibling Glocal repository. [Canonical cross-stack result](../../server/architecture-logs/code-changes/2026-09-30-glocal-monorepo-migration.md).
 - Pagination contract: client collection paging and server decimal-string bindings tested. [Canonical cross-stack result](../../server/architecture-logs/code-changes/2026-09-24-pagination-fix.md), [rule](../../server/architecture-logs/rule-updates/2026-09-24-pagination-contract.md).
 - Client/server docs layout: migration complete. [Canonical cross-stack result](../../server/architecture-logs/code-changes/2026-09-30-client-server-doc-layout.md), [rule update](../../server/architecture-logs/rule-updates/2026-09-30-client-server-doc-layout.md).
 
 Load only relevant linked records and inspect the actual client state before resuming work.
+
+- [Production Jenkins installation](../../../../asemlll-platform/docs/server/architecture-logs/code-changes/2026-11-12-jenkins-pipelines.md) records the NetZero frontend build and publication action.
+
+[Canonical implementation record](../../../../docs/server/architecture-logs/code-changes/2026-11-10-federation-implementation.md)

@@ -57,10 +57,10 @@ class ProductsService {
   }
 
   // Get product by ID
-  async getProductById(productId) {
+  async getProductById(productId, { fresh = false } = {}) {
     try {
       const cacheKey = `product-${productId}`;
-      const cached = apiCache.get(cacheKey);
+      const cached = fresh ? null : apiCache.get(cacheKey);
       
       if (cached) {
         console.log(`📦 Using cached product data for ID: ${productId}`);

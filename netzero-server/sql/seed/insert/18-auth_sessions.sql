@@ -1,0 +1,1 @@
+-- Runtime-owned authentication sessions; no preset rows.

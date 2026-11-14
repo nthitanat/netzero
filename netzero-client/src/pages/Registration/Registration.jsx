@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import PropTypes from 'prop-types';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { safeReturnTarget } from '../Login/returnTarget';
 import { SurveyForm } from '../../components/common';
 import { useAuth } from '../../contexts/AuthContext';
 import { surveysService } from '../../api';
@@ -16,6 +17,8 @@ import styles from './Registration.module.scss';
  */
 const Registration = () => {
   const navigate = useNavigate();
+  const [query] = useSearchParams();
+  const returnTarget = safeReturnTarget(query.get('return'));
   const { register, isAuthenticated, isLoading: authLoading } = useAuth();
   
   const registrationState = useRegistration();
@@ -39,9 +42,9 @@ const Registration = () => {
   useEffect(() => {
     if (isAuthenticated && currentStep === 1) {
       // User is already logged in, redirect to home
-      navigate('/');
+      navigate(returnTarget || '/');
     }
-  }, [isAuthenticated, currentStep, navigate]);
+  }, [isAuthenticated, currentStep, navigate, returnTarget]);
 
   // Fetch survey data when moving to step 2
   useEffect(() => {
@@ -291,7 +294,7 @@ const Registration = () => {
             ไปหน้าหลัก
           </button>
           <button
-            onClick={() => navigate('/market')}
+            onClick={() => navigate(returnTarget || '/market')}
             className={styles.secondaryButton}
           >
             เริ่มช้อปปิ้ง

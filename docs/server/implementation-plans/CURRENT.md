@@ -1,6 +1,26 @@
 # NetZero server implementation plans
 
-**Updated:** 2026-10-01 Asia/Bangkok
+**Updated:** 2026-11-13 Asia/Bangkok
+
+- Glocal React forms for independent NetZero sign-in and registration use the local handoff JSON contract. [Shared plan](../../../../docs/server/implementation-plans/2026-11-13-glocal-netzero-react-forms.md).
+
+- [Production Jenkins pipeline](2026-11-12-jenkins-pipeline.md) — installed with a verified read-only default action.
+
+- [Courses API proposal](2026-11-12-courses-api.md) — draft for review, covering relational course, section, lesson and content tables, public catalog reads and a follow-on for authenticated enrollment.
+
+- Shared identity Phase 0: Prepared for review; application implementation not started. [Root contracts](../../../../docs/server/implementation-plans/2026-11-10-federation-phase0-contracts.md), [execution tasks](../../../../docs/server/implementation-plans/2026-11-10-federation-execution.md).
+
+- Proposed Login with ASEM, buyer enrollment and independent local sessions. Sections 8.3 and 8.4 own local JWT safeguards. Section 8.4.6.7 adds NetZero-hosted local authentication and a client-bound Glocal handoff with readiness independent of ASEM SSO. [Root direct SSO plan](../../../../docs/server/implementation-plans/2026-10-27-shared-identity-federation.md).
+
+- [Glocal frontend migration to ASEM](../../../../asemlll-platform/docs/server/implementation-plans/2026-10-07-glocal-from-netzero.md): local implementation/static-isolated checks complete; canonical ASEM outcome records runtime evidence and remaining production cutover gates.
+
+- [NetZero server architecture audit](2026-10-03-netzero-server-architecture-audit.md): audit saved; four proposed candidates, with Event stock lifecycle recommended first. Candidate selection and behavior decisions remain pending; implementation has not started.
+
+- [Development Docker default clients](2026-10-01-development-default-clients.md): historically complete; superseded by Glocal migration to ASEM and NetZero-only frontend startup.
+
+- [Production images to development](2026-10-01-production-images-to-development.md): complete; 32 source files downloaded and 26 production rows verified in the seed/running development database; optional fixture replays pass.
+
+- [Production image root and backfill](2026-10-01-production-image-root-and-backfill.md): complete and live-verified; development keeps `./files`, production uses `/srv/netzero`, and 26 valid product photos are indexed. Commit/push source edits before another deployment.
 
 - [Public frontend permissions](2026-10-01-deployment-public-permissions.md): complete; the 403 permission fix passed the deployment suite and a live frontend-only rollout.
 - [Production image table recovery](2026-09-30-production-image-table-recovery.md): complete; two missing image tables created from the canonical seed, existing parent schemas unchanged, affected API routes verified.
@@ -8,7 +28,7 @@
 
 - [Retire repository architecture skill](2026-09-30-retire-general-architecture-skill.md): complete; the docs guide is NetZero's architecture authority.
 
-- [Glocal monorepo migration](2026-09-30-glocal-monorepo-migration.md): local migration and fresh-checkout verification complete; production rollout pending.
+- [Glocal monorepo migration](2026-09-30-glocal-monorepo-migration.md): historical import verification retained; current frontend ownership is ASEM.
 
 - [Architecture guide relocation and plan workflow](2026-09-28-architecture-guide-and-plan-workflow.md): completed. The guide and existing database plan moved; active references were checked.
 - [Database seeding workflow](database-seeding-plan.md): partly implemented. Development restart/reset verification and live synchronization remain pending; see [architecture status](../architecture-logs/CURRENT.md).

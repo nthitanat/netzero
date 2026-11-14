@@ -27,8 +27,16 @@ function mapUser(row) {
     lastLogin: row.lastLogin,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-    ...(row.password !== undefined && { passwordHash: row.password })
+    ...(row.password !== undefined && { passwordHash: row.password }),
+    ...(row.credential_generation !== undefined && { credentialGeneration: row.credential_generation })
   };
+}
+
+async function lockAuthState({ userId, tx }) {
+  if (!tx || typeof tx.execute !== 'function') throw new Error('Authentication account lock requires a transaction');
+  const [rows] = await tx.execute(`SELECT ${PUBLIC_USER_COLUMNS}, password, credential_generation
+    FROM users WHERE id=? FOR UPDATE`, [userId]);
+  return rows[0] ? mapUser(rows[0]) : null;
 }
 
 async function insert(user, { tx } = {}) {
@@ -50,20 +58,20 @@ async function insert(user, { tx } = {}) {
   return result.insertId;
 }
 
-async function findByEmail(email, { tx } = {}) {
+async function findByEmail(email, { tx, authState = false } = {}) {
   const database = tx || pool;
   const [rows] = await database.execute(`
-    SELECT ${PUBLIC_USER_COLUMNS}, password FROM users
+    SELECT ${PUBLIC_USER_COLUMNS}, password${authState ? ', credential_generation' : ''} FROM users
     WHERE email = ? AND isActive = TRUE
   `, [email]);
   return rows[0] ? mapUser(rows[0]) : null;
 }
 
-async function findById(userId, { includePassword = false, tx } = {}) {
+async function findById(userId, { includePassword = false, authState = false, tx } = {}) {
   const database = tx || pool;
   const passwordColumn = includePassword ? ', password' : '';
   const [rows] = await database.execute(`
-    SELECT ${PUBLIC_USER_COLUMNS}${passwordColumn} FROM users
+    SELECT ${PUBLIC_USER_COLUMNS}${passwordColumn}${authState ? ', credential_generation' : ''} FROM users
     WHERE id = ? AND isActive = TRUE
   `, [userId]);
   return rows[0] ? mapUser(rows[0]) : null;
@@ -82,12 +90,12 @@ async function updateById(userId, updates, { tx } = {}) {
   return result.affectedRows > 0;
 }
 
-async function updatePasswordHash(userId, passwordHash, { tx } = {}) {
-  const database = tx || pool;
-  const [result] = await database.execute(`
-    UPDATE users SET password = ?, updatedAt = CURRENT_TIMESTAMP
-    WHERE id = ? AND isActive = TRUE
-  `, [passwordHash, userId]);
+async function updatePasswordHash(userId, passwordHash, { tx, expectedGeneration } = {}) {
+  if (!tx || !Number.isSafeInteger(expectedGeneration)) throw new Error('Password mutation requires locked account generation');
+  const [result] = await tx.execute(`
+    UPDATE users SET password = ?, credential_generation = credential_generation + 1, updatedAt = CURRENT_TIMESTAMP
+    WHERE id = ? AND isActive = TRUE AND credential_generation = ?
+  `, [passwordHash, userId, expectedGeneration]);
   return result.affectedRows > 0;
 }
 
@@ -109,11 +117,12 @@ async function deactivate(userId, { tx } = {}) {
   return result.affectedRows > 0;
 }
 
-async function emailExists(email, excludeUserId = null, { tx } = {}) {
+async function emailExists(email, excludeUserId = null, { tx, includeInactive = false } = {}) {
   const database = tx || pool;
+  const active = includeInactive ? '' : ' AND isActive = TRUE';
   const query = excludeUserId === null
-    ? 'SELECT id FROM users WHERE email = ? AND isActive = TRUE LIMIT 1'
-    : 'SELECT id FROM users WHERE email = ? AND id <> ? AND isActive = TRUE LIMIT 1';
+    ? `SELECT id FROM users WHERE email = ?${active} LIMIT 1`
+    : `SELECT id FROM users WHERE email = ? AND id <> ?${active} LIMIT 1`;
   const values = excludeUserId === null ? [email] : [email, excludeUserId];
   const [rows] = await database.execute(query, values);
   return rows.length > 0;
@@ -137,6 +146,7 @@ async function countActive({ tx } = {}) {
 }
 
 module.exports = {
+  lockAuthState,
   insert,
   findByEmail,
   findById,

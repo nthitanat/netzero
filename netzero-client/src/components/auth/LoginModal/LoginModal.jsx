@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from "react";
 import styles from "./LoginModal.module.scss";
 import LoginModalHandler from "./LoginModalHandler";
+import { asemLoginEnabled, startAsemLogin } from '../../../api/asemLogin';
+import { safeReturnTarget } from '../../../pages/Login/returnTarget';
 import { useAuth } from "../../../contexts/AuthContext";
 
-export default function LoginModal({ isOpen, onClose, onSuccess }) {
+export default function LoginModal({ isOpen, onClose, onSuccess, returnTarget }) {
     const { login, register, isLoading, error, clearError } = useAuth();
     const [isRegisterMode, setIsRegisterMode] = useState(false);
     const [formData, setFormData] = useState({
@@ -16,6 +18,18 @@ export default function LoginModal({ isOpen, onClose, onSuccess }) {
         confirmPassword: ''
     });
     const [formErrors, setFormErrors] = useState({});
+    const [asemError, setAsemError] = useState('');
+    const [asemStarting, setAsemStarting] = useState(false);
+    const openAsem = async () => {
+        setAsemError('');
+        setAsemStarting(true);
+        try {
+            await startAsemLogin(safeReturnTarget(returnTarget || window.location.hash.slice(1)) || '/market');
+        } catch {
+            setAsemError('Could not open ASEM sign-in. You can still sign in with your NetZero account.');
+            setAsemStarting(false);
+        }
+    };
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     const handlers = LoginModalHandler({
@@ -111,6 +125,11 @@ export default function LoginModal({ isOpen, onClose, onSuccess }) {
                         </div>
                     )}
 
+                    {asemLoginEnabled && !isRegisterMode && <>
+                        {asemError && <p role="alert" className={styles.errorMessage}>{asemError}</p>}
+                        <button type="button" onClick={openAsem} disabled={asemStarting || isSubmitting}
+                            className={styles.submitButton}>Sign in with ASEM</button>
+                    </>}
                     <form onSubmit={handlers.handleSubmit} className={styles.authForm}>
                         {/* Email Field */}
                         <div className={styles.formGroup}>

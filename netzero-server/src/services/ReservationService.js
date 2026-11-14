@@ -90,6 +90,10 @@ async function createReservation({ actor, data }) {
     if (product.ownerId === actorId(actor)) {
       throw applicationError('VALIDATION', 'Cannot reserve your own product');
     }
+    const usesListedPrice = product.type === 'market' || actor.client_id === 'glocal-netzero-session';
+    if (usesListedPrice && Number(product.price) !== Number(data.reservedUnitPrice)) {
+      throw applicationError('CONFLICT', 'The product price changed. Reload the product before reserving.');
+    }
     const eventId = data.optionOfDelivery === 'event' ? data.eventId : null;
     await assertStockAvailable({
       product,
@@ -99,6 +103,7 @@ async function createReservation({ actor, data }) {
     }, { tx });
     return Reservation.insert({
       ...data,
+      ...(usesListedPrice && { reservedUnitPrice: product.price }),
       customerId: actorId(actor),
       eventId,
       status: STATUS.PENDING

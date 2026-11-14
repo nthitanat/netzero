@@ -1,5 +1,6 @@
-import React, { createContext, useContext, useReducer, useEffect, useCallback } from 'react';
-import { authService, userService } from '../api';
+import React, { createContext, useContext, useReducer, useRef, useEffect, useCallback } from 'react';
+import { authService } from '../api/auth';
+import { userService } from '../api/users';
 
 // Action types for authentication state management
 const AUTH_ACTIONS = {
@@ -80,118 +81,62 @@ const AuthContext = createContext(null);
 export const AuthProvider = ({ children }) => {
   const [state, dispatch] = useReducer(authReducer, initialState);
 
-  // Initialize authentication state on mount
+  const action = useRef(0);
+
   useEffect(() => {
-    const initializeAuth = async () => {
-      dispatch({ type: AUTH_ACTIONS.SET_LOADING, payload: true });
-
-      try {
-        // Check if user is already authenticated
-        if (authService.isAuthenticated() && !authService.isTokenExpired()) {
-          // Verify token with server
-          const response = await authService.verifyToken();
-          if (response.success && response.data.user) {
-            dispatch({ type: AUTH_ACTIONS.SET_USER, payload: response.data.user });
-          } else {
-            throw new Error('Token verification failed');
-          }
-        } else {
-          // Clear any invalid auth data
-          authService.clearAuthData();
-          dispatch({ type: AUTH_ACTIONS.SET_USER, payload: null });
-        }
-      } catch (error) {
-        console.error('Auth initialization error:', error);
-        authService.clearAuthData();
-        dispatch({ type: AUTH_ACTIONS.SET_USER, payload: null });
-      }
-    };
-
-    initializeAuth();
+    let active = true;
+    const unsubscribe = authService.subscribe(session => {
+      if (active) dispatch({ type: AUTH_ACTIONS.SET_USER, payload: session.user });
+    });
+    const revision = action.current;
+    authService.restore().then(session => {
+      if (active && action.current === revision) dispatch({ type: AUTH_ACTIONS.SET_USER, payload: session.user });
+    }).catch(() => {
+      if (active && action.current === revision) dispatch({ type: AUTH_ACTIONS.SET_ERROR, payload: 'Session storage is unavailable' });
+    });
+    return () => { active = false; unsubscribe(); };
   }, []);
 
-  // Listen for auth events from API interceptors
-  useEffect(() => {
-    const handleUnauthorized = () => {
-      dispatch({ type: AUTH_ACTIONS.LOGOUT });
-    };
-
-    const handleForbidden = (event) => {
-      dispatch({ 
-        type: AUTH_ACTIONS.SET_ERROR, 
-        payload: event.detail?.message || 'Access denied' 
-      });
-    };
-
-    window.addEventListener('auth:unauthorized', handleUnauthorized);
-    window.addEventListener('auth:forbidden', handleForbidden);
-
-    return () => {
-      window.removeEventListener('auth:unauthorized', handleUnauthorized);
-      window.removeEventListener('auth:forbidden', handleForbidden);
-    };
-  }, []);
-
-  // Login function
-  const login = useCallback(async (credentials) => {
+  const signIn = useCallback(async (method, input) => {
+    const revision = ++action.current;
     dispatch({ type: AUTH_ACTIONS.SET_LOADING, payload: true });
-    dispatch({ type: AUTH_ACTIONS.CLEAR_ERROR });
-
     try {
-      const response = await authService.login(credentials);
-      
-      if (response.success && response.data.user) {
-        dispatch({ type: AUTH_ACTIONS.SET_USER, payload: response.data.user });
-        return { success: true, user: response.data.user };
-      } else {
-        throw new Error(response.message || 'Login failed');
-      }
+      const response = await authService[method](input);
+      if (action.current !== revision) return { success: false, error: 'The active sign-in changed' };
+      const user = response.data.user;
+      dispatch({ type: AUTH_ACTIONS.SET_USER, payload: user });
+      return { success: true, user };
     } catch (error) {
-      const errorMessage = error.message || 'Login failed. Please try again.';
-      dispatch({ type: AUTH_ACTIONS.SET_ERROR, payload: errorMessage });
-      return { success: false, error: errorMessage };
+      if (action.current === revision) dispatch({ type: AUTH_ACTIONS.SET_ERROR, payload: error.message });
+      return { success: false, error: error.message };
     }
   }, []);
+  const login = useCallback(credentials => signIn('login', credentials), [signIn]);
+  const register = useCallback(input => signIn('register', input), [signIn]);
 
-  // Register function
-  const register = useCallback(async (userData) => {
-    dispatch({ type: AUTH_ACTIONS.SET_LOADING, payload: true });
-    dispatch({ type: AUTH_ACTIONS.CLEAR_ERROR });
-
-    try {
-      const response = await authService.register(userData);
-      
-      if (response.success && response.data.user) {
-        dispatch({ type: AUTH_ACTIONS.SET_USER, payload: response.data.user });
-        return { success: true, user: response.data.user };
-      } else {
-        throw new Error(response.message || 'Registration failed');
-      }
-    } catch (error) {
-      const errorMessage = error.message || 'Registration failed. Please try again.';
-      dispatch({ type: AUTH_ACTIONS.SET_ERROR, payload: errorMessage });
-      return { success: false, error: errorMessage };
-    }
-  }, []);
-
-  // Logout function
   const logout = useCallback(async () => {
+    const revision = ++action.current;
     try {
-      await authService.logout();
-    } catch (error) {
-      console.error('Logout error:', error);
-    } finally {
-      dispatch({ type: AUTH_ACTIONS.LOGOUT });
+      const result = await authService.logout();
+      if (action.current === revision && !authService.isAuthenticated() && result.revocation === 'unconfirmed') {
+        dispatch({ type: AUTH_ACTIONS.SET_ERROR, payload: 'Signed out here. Server sign-out could not be confirmed.' });
+      }
+      return result;
+    } catch {
+      if (action.current === revision) dispatch({ type: AUTH_ACTIONS.SET_ERROR, payload: 'Could not clear this session. Please retry.' });
+      return { success: false, revocation: 'unconfirmed' };
     }
   }, []);
 
   // Update user profile function
   const updateProfile = useCallback(async (userData) => {
+    const generation = authService.readSession().generation;
     dispatch({ type: AUTH_ACTIONS.CLEAR_ERROR });
 
     try {
       const response = await userService.updateCurrentUser(userData);
       
+      if (authService.readSession().generation !== generation) return { success: false, error: 'The active sign-in changed' };
       if (response.success && response.data.user) {
         dispatch({ type: AUTH_ACTIONS.UPDATE_USER, payload: response.data.user });
         return { success: true, user: response.data.user };
@@ -199,6 +144,7 @@ export const AuthProvider = ({ children }) => {
         throw new Error(response.message || 'Profile update failed');
       }
     } catch (error) {
+      if (authService.readSession().generation !== generation) return { success: false, error: error.message };
       const errorMessage = error.message || 'Profile update failed. Please try again.';
       dispatch({ type: AUTH_ACTIONS.SET_ERROR, payload: errorMessage });
       return { success: false, error: errorMessage };
@@ -207,17 +153,20 @@ export const AuthProvider = ({ children }) => {
 
   // Update password function
   const updatePassword = useCallback(async (passwordData) => {
+    const generation = authService.readSession().generation;
     dispatch({ type: AUTH_ACTIONS.CLEAR_ERROR });
 
     try {
       const response = await userService.updateCurrentUserPassword(passwordData);
       
+      if (authService.readSession().generation !== generation) return { success: false, error: 'The active sign-in changed' };
       if (response.success) {
         return { success: true, message: response.message };
       } else {
         throw new Error(response.message || 'Password update failed');
       }
     } catch (error) {
+      if (authService.readSession().generation !== generation) return { success: false, error: error.message };
       const errorMessage = error.message || 'Password update failed. Please try again.';
       dispatch({ type: AUTH_ACTIONS.SET_ERROR, payload: errorMessage });
       return { success: false, error: errorMessage };
@@ -226,18 +175,19 @@ export const AuthProvider = ({ children }) => {
 
   // Delete account function
   const deleteAccount = useCallback(async () => {
+    const generation = authService.readSession().generation;
     dispatch({ type: AUTH_ACTIONS.CLEAR_ERROR });
 
     try {
       const response = await userService.deleteCurrentUser();
       
       if (response.success) {
-        dispatch({ type: AUTH_ACTIONS.LOGOUT });
         return { success: true, message: response.message };
       } else {
         throw new Error('Account deletion failed');
       }
     } catch (error) {
+      if (authService.readSession().generation !== generation) return { success: false, error: error.message };
       const errorMessage = error.message || 'Account deletion failed. Please try again.';
       dispatch({ type: AUTH_ACTIONS.SET_ERROR, payload: errorMessage });
       return { success: false, error: errorMessage };
@@ -246,9 +196,11 @@ export const AuthProvider = ({ children }) => {
 
   // Refresh user data
   const refreshUser = useCallback(async () => {
+    const generation = authService.readSession().generation;
     try {
       const response = await userService.getCurrentUser();
       
+      if (authService.readSession().generation !== generation) return { success: false, error: 'The active sign-in changed' };
       if (response.success && response.data.user) {
         dispatch({ type: AUTH_ACTIONS.SET_USER, payload: response.data.user });
         return { success: true };
@@ -256,7 +208,7 @@ export const AuthProvider = ({ children }) => {
         throw new Error('Failed to refresh user data');
       }
     } catch (error) {
-      console.error('Refresh user error:', error);
+      if (authService.readSession().generation !== generation) return { success: false, error: error.message };
       return { success: false, error: error.message };
     }
   }, []);

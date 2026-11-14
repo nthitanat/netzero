@@ -1,24 +1,6 @@
-name: netzero-dev
+name: netzero-shared-db-dev
 
 services:
-  netzero-db:
-    image: mysql:8.0
-    environment:
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env.development}
-      MYSQL_DATABASE: ${DB_NAME:?Set DB_NAME in .env.development}
-      MYSQL_USER: ${DB_USER:?Set DB_USER in .env.development}
-      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env.development}
-    volumes:
-      - mysql_data:/var/lib/mysql
-      - ./netzero-server/sql/seed:/seed:ro
-      - ./scripts/init-dev-database.sh:/docker-entrypoint-initdb.d/10-netzero-seed.sh:ro
-    healthcheck:
-      test: ["CMD-SHELL", "MYSQL_PWD=\"$${MYSQL_PASSWORD}\" mysql --protocol=tcp -h 127.0.0.1 --user=\"$${MYSQL_USER}\" \"$${MYSQL_DATABASE}\" --silent --skip-column-names -e 'SELECT 1' >/dev/null"]
-      interval: 5s
-      timeout: 5s
-      retries: 30
-      start_period: 30s
-
   netzero-server:
     build:
       context: ./netzero-server
@@ -26,17 +8,31 @@ services:
     command: npm run dev -- --legacy-watch
     init: true
     environment:
+      JWT_ISSUER: ${JWT_ISSUER:-}
+      JWT_ACCESS_KID: ${JWT_ACCESS_KID:-access-1}
+      JWT_ACCESS_PRIVATE_KEY_FILE: /run/secrets/netzero-access-private.pem
+      JWT_ACCESS_VERIFY_KEYS_FILE: /run/secrets/netzero-access-verify.json
+      JWT_REFRESH_KID: ${JWT_REFRESH_KID:-refresh-1}
+      JWT_REFRESH_PRIVATE_KEY_FILE: /run/secrets/netzero-refresh-private.pem
+      JWT_REFRESH_VERIFY_KEYS_FILE: /run/secrets/netzero-refresh-verify.json
+      LOCAL_REFRESH_ENABLED: ${LOCAL_REFRESH_ENABLED:-false}
+      GLOCAL_LOCAL_AUTH_ENABLED: ${GLOCAL_LOCAL_AUTH_ENABLED:-false}
+      ASEM_SSO_ENABLED: ${ASEM_SSO_ENABLED:-false}
+      NETZERO_AUTH_EXTERNAL_BASE_URL: ${NETZERO_AUTH_EXTERNAL_BASE_URL:-}
+      NETZERO_AUTH_OPERATION_KEY_FILE: ${NETZERO_AUTH_OPERATION_KEY_FILE:-}
+      NETZERO_SSO_VERIFIER_KEY_FILE: ${NETZERO_SSO_VERIFIER_KEY_FILE:-}
+      ASEM_SSO_CLIENT_SECRET_FILE: ${ASEM_SSO_CLIENT_SECRET_FILE:-}
+      ASEM_SSO_EXTERNAL_BASE_URL: ${ASEM_SSO_EXTERNAL_BASE_URL:-}
+      NETZERO_STANDALONE_APP_URL: ${NETZERO_STANDALONE_APP_URL:-}
       NODE_ENV: ${NODE_ENV:?Set NODE_ENV in .env.development}
       PORT: ${PORT:?Set PORT in .env.development}
       API_PREFIX: ${API_PREFIX:?Set API_PREFIX in .env.development}
       API_VERSION: ${API_VERSION:?Set API_VERSION in .env.development}
-      DB_HOST: ${DB_HOST:?Set DB_HOST in .env.development}
-      DB_PORT: ${DB_PORT:?Set DB_PORT in .env.development}
-      DB_USER: ${DB_USER:?Set DB_USER in .env.development}
-      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env.development}
-      DB_NAME: ${DB_NAME:?Set DB_NAME in .env.development}
-      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env.development}
-      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:?Set JWT_EXPIRES_IN in .env.development}
+      DB_HOST: shared-dev-mysql
+      DB_PORT: "3306"
+      DB_USER: "${DB_USER:-netzero_dev_app}"
+      DB_PASSWORD_FILE: /run/secrets/netzero_db_password
+      DB_NAME: "${DB_NAME:-netzero_dev}"
       CORS_ORIGIN: ${CORS_ORIGIN:?Set CORS_ORIGIN in .env.development}
       UPLOAD_DIR: ${UPLOAD_DIR:?Set UPLOAD_DIR in .env.development}
       MAX_FILE_SIZE: ${MAX_FILE_SIZE:?Set MAX_FILE_SIZE in .env.development}
@@ -49,13 +45,21 @@ services:
     ports:
       - "${PORT:?Set PORT in .env.development}:${PORT:?Set PORT in .env.development}"
     volumes:
+      - type: bind
+        source: ${NETZERO_AUTH_KEYS_DIR:-./secrets/auth}
+        target: /run/secrets
+        read_only: true
+        bind:
+          create_host_path: false
       - ./netzero-server:/app
       - server_node_modules:/app/node_modules
     extra_hosts:
       - host.docker.internal:host-gateway
-    depends_on:
-      netzero-db:
-        condition: service_healthy
+    secrets:
+      - netzero_db_password
+    networks:
+      - default
+      - shared-db
 
   netzero-chat-server:
     build:
@@ -64,33 +68,40 @@ services:
     command: npm run dev -- --legacy-watch
     init: true
     environment:
+      CHAT_JWT_ISSUER: ${JWT_ISSUER:-}
+      CHAT_JWT_ACCESS_VERIFY_KEYS_FILE: /run/secrets/netzero-access-verify.json
       NODE_ENV: ${NODE_ENV:?Set NODE_ENV in .env.development}
       CHAT_PORT: ${CHAT_PORT:?Set CHAT_PORT in .env.development}
       API_PREFIX: ${API_PREFIX:?Set API_PREFIX in .env.development}
       API_VERSION: ${API_VERSION:?Set API_VERSION in .env.development}
-      CHAT_DB_HOST: ${CHAT_DB_HOST:?Set CHAT_DB_HOST in .env.development}
-      CHAT_DB_PORT: ${CHAT_DB_PORT:?Set CHAT_DB_PORT in .env.development}
-      CHAT_DB_USER: ${CHAT_DB_USER:?Set CHAT_DB_USER in .env.development}
-      CHAT_DB_PASSWORD: ${CHAT_DB_PASSWORD:?Set CHAT_DB_PASSWORD in .env.development}
-      CHAT_DB_NAME: ${CHAT_DB_NAME:?Set CHAT_DB_NAME in .env.development}
-      CHAT_JWT_SECRET: ${CHAT_JWT_SECRET:?Set CHAT_JWT_SECRET in .env.development}
-      CHAT_JWT_EXPIRES_IN: ${CHAT_JWT_EXPIRES_IN:?Set CHAT_JWT_EXPIRES_IN in .env.development}
+      CHAT_DB_HOST: shared-dev-mysql
+      CHAT_DB_PORT: "3306"
+      CHAT_DB_USER: "${CHAT_DB_USER:-netzero_dev_app}"
+      CHAT_DB_PASSWORD_FILE: /run/secrets/netzero_db_password
+      CHAT_DB_NAME: "${CHAT_DB_NAME:-netzero_dev}"
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       CHAT_VECTOR_STORE_ID: ${CHAT_VECTOR_STORE_ID:-}
       CHAT_CORS_ORIGINS: ${CHAT_CORS_ORIGINS:?Set CHAT_CORS_ORIGINS in .env.development}
     ports:
       - "${CHAT_PORT:?Set CHAT_PORT in .env.development}:${CHAT_PORT:?Set CHAT_PORT in .env.development}"
     volumes:
+      - type: bind
+        source: ${NETZERO_AUTH_KEYS_DIR:-./secrets/auth}/netzero-access-verify.json
+        target: /run/secrets/netzero-access-verify.json
+        read_only: true
+        bind:
+          create_host_path: false
       - ./netzero-chat-server:/app
       - chat_node_modules:/app/node_modules
     extra_hosts:
       - host.docker.internal:host-gateway
-    depends_on:
-      netzero-db:
-        condition: service_healthy
+    secrets:
+      - netzero_db_password
+    networks:
+      - default
+      - shared-db
 
   netzero-client:
-    profiles: [netzero, both]
     build:
       context: ./netzero-client
       target: development
@@ -101,6 +112,7 @@ services:
       PORT: ${CLIENT_PORT:?Set CLIENT_PORT in .env.development}
       CHOKIDAR_USEPOLLING: "true"
       WATCHPACK_POLLING: "true"
+      REACT_APP_NETZERO_ASEM_LOGIN_ENABLED: ${REACT_APP_NETZERO_ASEM_LOGIN_ENABLED:-false}
       REACT_APP_API_BASE_URL: ${REACT_APP_API_BASE_URL:?Set REACT_APP_API_BASE_URL in .env.development}
       REACT_APP_CHAT_API_BASE_URL: ${REACT_APP_CHAT_API_BASE_URL:?Set REACT_APP_CHAT_API_BASE_URL in .env.development}
       REACT_APP_USE_REAL_TREE_API: ${REACT_APP_USE_REAL_TREE_API:?Set REACT_APP_USE_REAL_TREE_API in .env.development}
@@ -114,32 +126,16 @@ services:
       - netzero-server
       - netzero-chat-server
 
-  glocal-client:
-    profiles: [glocal, both]
-    build:
-      context: ./glocal-client
-      target: development
-    init: true
-    environment:
-      NODE_ENV: ${NODE_ENV:?Set NODE_ENV in .env.development}
-      HOST: 0.0.0.0
-      PORT: ${GLOCAL_CLIENT_PORT:-3002}
-      PUBLIC_URL: /glocal
-      CHOKIDAR_USEPOLLING: "true"
-      WATCHPACK_POLLING: "true"
-      REACT_APP_API_BASE_URL: ${REACT_APP_API_BASE_URL:?Set REACT_APP_API_BASE_URL in .env.development}
-    ports:
-      - "${GLOCAL_CLIENT_PORT:-3002}:${GLOCAL_CLIENT_PORT:-3002}"
-    volumes:
-      - ./glocal-client:/app
-      - glocal_node_modules:/app/node_modules
-    depends_on:
-      - netzero-server
-
 volumes:
-  mysql_data:
-    name: netzero-dev-mysql-data
   server_node_modules:
   chat_node_modules:
   client_node_modules:
-  glocal_node_modules:
+
+networks:
+  shared-db:
+    name: shared-identity-dev-db_default
+    external: true
+
+secrets:
+  netzero_db_password:
+    file: "${DB_PASSWORD_FILE:-../local-dev/.secrets/netzero}"

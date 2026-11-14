@@ -20,7 +20,8 @@ source "$ENV_FILE"
 : "${NETZERO_BACKUP_DIR:?NETZERO_BACKUP_DIR must point to a mounted backup disk or NAS}"
 [[ "$DB_NAME" =~ ^[A-Za-z0-9_]+$ ]] || { echo 'DB_NAME contains unsupported characters' >&2; exit 1; }
 
-IMAGE_DIR="$PROJECT_ROOT/netzero-server/files"
+IMAGE_DIR="${UPLOAD_DIR:-/srv/netzero}"
+if [[ "$IMAGE_DIR" != /* ]]; then IMAGE_DIR="$PROJECT_ROOT/netzero-server/$IMAGE_DIR"; fi
 BACKUP_DIR="$NETZERO_BACKUP_DIR"
 [[ -d "$IMAGE_DIR" ]] || { echo "Image directory not found: $IMAGE_DIR" >&2; exit 1; }
 [[ -d "$BACKUP_DIR" ]] || { echo "Backup directory not found: $BACKUP_DIR" >&2; exit 1; }
@@ -63,8 +64,10 @@ backup() (
   fi
   mysqldump "${MYSQL_ARGS[@]}" --single-transaction --quick --routines --events --triggers --no-tablespaces "$DB_NAME" > "$work/database.sql"
   [[ -s "$work/database.sql" ]] || { echo 'Database dump is empty' >&2; exit 1; }
-  tar -C "$PROJECT_ROOT/netzero-server" -czf "$work/files.tar.gz" files
-  (cd "$work" && checksum database.sql files.tar.gz > SHA256SUMS && check_checksum >/dev/null)
+  # Archive relative to the configured upload root, independently of its basename.
+  tar -C "$IMAGE_DIR" -czf "$work/files.tar.gz" .
+  printf 'upload-root-relative\n' > "$work/files-layout.txt"
+  (cd "$work" && checksum database.sql files.tar.gz files-layout.txt > SHA256SUMS && check_checksum >/dev/null)
   completed="$BACKUP_DIR/$stamp"
   [[ ! -e "$completed" ]] || { echo "Backup name already exists: $completed" >&2; exit 1; }
   mv "$work" "$completed"
@@ -82,7 +85,14 @@ verify() (
   restore_image="${NETZERO_RESTORE_IMAGE:-mysql:8.0}"
   restore_password="$(openssl rand -hex 24)"
   trap 'docker rm -f "$container" >/dev/null 2>&1 || true; rm -rf "$scratch"' EXIT
-  tar -C "$scratch" -xzf "$source_backup/files.tar.gz"
+  if [[ -f "$source_backup/files-layout.txt" ]]; then
+    [[ "$(cat "$source_backup/files-layout.txt")" == upload-root-relative ]] || { echo 'Unsupported image archive layout' >&2; exit 1; }
+    mkdir "$scratch/files"
+    tar -C "$scratch/files" -xzf "$source_backup/files.tar.gz"
+  else
+    # Previously created archives contain their own files/ directory.
+    tar -C "$scratch" -xzf "$source_backup/files.tar.gz"
+  fi
   [[ -d "$scratch/files" ]] || { echo 'Image archive did not restore the files directory' >&2; exit 1; }
   file_count="$(find "$scratch/files" -type f | wc -l | tr -d ' ')"
   MYSQL_ROOT_PASSWORD="$restore_password" docker run --rm -d --name "$container" \

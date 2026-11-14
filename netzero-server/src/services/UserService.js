@@ -58,22 +58,37 @@ async function updateUser({ actor, userId, updates }) {
   return requireUser(userId);
 }
 
-async function updatePassword({ actor, userId, currentPassword, newPassword }) {
-  assertCanAccess(actor, userId);
-  if (actor.role !== 'admin') {
-    if (!currentPassword) throw applicationError('VALIDATION', 'Current password is required');
-    const user = await User.findById(userId, { includePassword: true });
-    if (!user) throw applicationError('NOT_FOUND', 'User not found');
-    if (!await bcrypt.compare(currentPassword, user.passwordHash)) {
-      throw applicationError('UNAUTHORIZED', 'Current password is incorrect');
+function createPasswordUpdater({ users = User,
+  withTransaction = require('../config/database').withTransaction,
+  userSessions = require('../models/AuthSession'), passwordHasher = bcrypt,
+  bcryptSaltRounds = config.auth.bcryptSaltRounds, isEnabled = () => config.auth.localRefreshEnabled,
+  clock = () => Math.floor(Date.now() / 1000) } = {}) {
+  return async function updatePassword({ actor, userId, currentPassword, newPassword }) {
+    assertCanAccess(actor, userId);
+    if (!isEnabled()) throw applicationError('AUTH_NOT_READY', 'Local authentication is not ready');
+    const observed = await users.findById(userId, { includePassword: true, authState: true });
+    if (!observed) throw applicationError('NOT_FOUND', 'User not found');
+    if (actor.role !== 'admin') {
+      if (!currentPassword) throw applicationError('VALIDATION', 'Current password is required');
+      if (!await passwordHasher.compare(currentPassword, observed.passwordHash)) {
+        throw applicationError('UNAUTHORIZED', 'Current password is incorrect');
+      }
     }
-  } else {
-    await requireUser(userId);
-  }
-  const passwordHash = await bcrypt.hash(newPassword, config.auth.bcryptSaltRounds);
-  const didUpdate = await User.updatePasswordHash(userId, passwordHash);
-  if (!didUpdate) throw applicationError('VALIDATION', 'Failed to update password');
+    const passwordHash = await passwordHasher.hash(newPassword, bcryptSaltRounds);
+    await withTransaction(async tx => {
+      const current = await users.lockAuthState({ userId, tx });
+      if (!current || !current.isActive || current.credentialGeneration !== observed.credentialGeneration ||
+        current.passwordHash !== observed.passwordHash) {
+        throw applicationError('REAUTHENTICATION_REQUIRED', 'Account credentials changed; sign in again');
+      }
+      if (!await users.updatePasswordHash(userId, passwordHash, { tx, expectedGeneration: current.credentialGeneration })) {
+        throw applicationError('REAUTHENTICATION_REQUIRED', 'Account credentials changed; sign in again');
+      }
+      await userSessions.revokeForUser({ userId, now: clock(), tx });
+    });
+  };
 }
+const updatePassword = createPasswordUpdater();
 
 async function deleteUser({ actor, userId }) {
   assertCanAccess(actor, userId);
@@ -86,6 +101,7 @@ async function deleteUser({ actor, userId }) {
 }
 
 module.exports = {
+  createPasswordUpdater,
   getUserById,
   getCurrentUser,
   listUsers,

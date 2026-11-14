@@ -3,6 +3,7 @@ CREATE TABLE `users` (
   `id` int NOT NULL AUTO_INCREMENT,
   `email` varchar(255) NOT NULL,
   `password` varchar(255) NOT NULL,
+  `credential_generation` int unsigned NOT NULL DEFAULT '0',
   `firstName` varchar(100) NOT NULL,
   `lastName` varchar(100) NOT NULL,
   `role` enum('user','admin','seller','community_head') NOT NULL DEFAULT 'user',

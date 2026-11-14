@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import styles from "./FloatingNavBar.module.scss";
 import useFloatingNavBar from "./useFloatingNavBar";
@@ -17,12 +17,23 @@ export default function FloatingNavBar({
     const currentRoute = getCurrentRoute();
     const { stateFloatingNavBar, setFloatingNavBar } = useFloatingNavBar({ activeRoute: currentRoute });
     const { isAuthenticated, user, getDisplayName, getUserInitials, logout } = useAuth();
-    const handlers = FloatingNavBarHandler(stateFloatingNavBar, setFloatingNavBar, onNavigate, navigate, logout);
+    const [logoutNotice, setLogoutNotice] = useState('');
+    const signOut = async () => {
+        const result = await logout();
+        if (!result.success) {
+            setLogoutNotice('Could not sign out here. Try again.');
+        } else {
+            setLogoutNotice(result.revocation === 'unconfirmed'
+                ? 'Signed out here. Server sign-out could not be confirmed.' : '');
+        }
+    };
+    const handlers = FloatingNavBarHandler(stateFloatingNavBar, setFloatingNavBar, onNavigate, navigate, signOut);
 
 
 
     return (
         <>
+            {logoutNotice && <p role="status">{logoutNotice}</p>}
             <div className={`${styles.Container} ${styles[`${theme}-theme`]} ${stateFloatingNavBar.isCollapsed ? styles.MobileMenuOpen : ''} ${className}`}>
                 {/* Toggle Button for Mobile */}
                 <button

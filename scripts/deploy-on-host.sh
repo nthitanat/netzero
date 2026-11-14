@@ -5,9 +5,11 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$script_dir/deploy-targets.sh"
 ACTION="${1:?Action required}" FRONTEND="${2:?Frontend required}" BACKEND="${3:?Backend required}"
 ENV_UPLOAD="${4:?Environment upload required}"
-source "$ENV_UPLOAD"
+# Reject retired targets before reading configuration or touching the host.
 select_frontends "$FRONTEND" "$BACKEND"
 case "$ACTION" in deploy|start|stop|restart|logs|status) ;; *) deployment_error 'Unknown action'; exit 1 ;; esac
+readonly ACTION FRONTEND BACKEND ENV_UPLOAD
+source "$ENV_UPLOAD"
 if [[ "$ACTION" == deploy ]]; then validate_deploy_config "$FRONTEND" "$BACKEND"; fi
 DEPLOY_PATH="${DEPLOY_PATH:-/www/netzero-deploy}"
 WEB_ROOT="${WEB_ROOT:-/www/wwwroot/engagement.chula.ac.th}"
@@ -54,6 +56,11 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 refresh_repository() {
+  if [[ ${NETZERO_REQUIRE_CLEAN_CHECKOUT:-false} == true && -d "$DEPLOY_PATH/.git" ]]; then
+    local checkout_status
+    checkout_status="$(git -C "$DEPLOY_PATH" status --porcelain)" || return 1
+    [[ -z "$checkout_status" ]] || { deployment_error 'Production checkout has local changes. Reconcile them before deploying the backend.'; return 1; }
+  fi
   remote_sudo mkdir -p "$DEPLOY_PATH"
   # Never chown the uploaded image directory or production MySQL data.
   remote_sudo chown "$(id -u):$(id -g)" "$DEPLOY_PATH"
@@ -88,6 +95,7 @@ if [[ "$ACTION" == deploy ]]; then
   if [[ "$BACKEND" == deploy ]]; then compose config --quiet; fi
   mkdir -p "$build_dir"
   for target in ${FRONTENDS[@]+"${FRONTENDS[@]}"}; do
+    [[ "$target" == netzero ]] || { deployment_error 'Only the NetZero frontend may be published by this script'; exit 1; }
     echo "Building $target"
     (
       cd "$DEPLOY_PATH/$target-client"

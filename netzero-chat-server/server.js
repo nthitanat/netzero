@@ -87,6 +87,8 @@ process.on('SIGINT', () => {
 });
 
 // Start server
+// Validate trusted verification material before exposing the HTTP service.
+require('./src/config/authProfiles').getAuthProfiles();
 const server = app.listen(port, '0.0.0.0', async () => {
   console.log('🚀 NetZero Chat Server Starting...');
   console.log('═══════════════════════════════════════');

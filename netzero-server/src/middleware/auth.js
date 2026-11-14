@@ -1,4 +1,5 @@
-const jwt = require('jsonwebtoken');
+const { verifyAccessToken } = require('../security/jwtProfile');
+const { getAuthProfiles } = require('../config/authProfiles');
 const User = require('../models/User');
 const config = require('../config/env');
 
@@ -13,11 +14,10 @@ function authenticateToken(req, res, next) {
     return res.status(401).json({ success: false, message: 'Access token required', timestamp: new Date().toISOString() });
   }
   try {
-    const payload = jwt.verify(token, config.jwt.secret);
-    req.user = { ...payload, userId: payload.userId ?? payload.id };
+    req.user = verifyAccessToken({ token, profile: getAuthProfiles().access });
     next();
   } catch {
-    return res.status(403).json({ success: false, message: 'Invalid or expired token', timestamp: new Date().toISOString() });
+    return res.status(403).json({ success: false, message: 'Invalid or expired token', code: 'REAUTHENTICATION_REQUIRED', timestamp: new Date().toISOString() });
   }
 }
 
@@ -37,8 +37,8 @@ async function optionalAuth(req, res, next) {
   const token = readBearerToken(req);
   if (!token) return next();
   try {
-    const payload = jwt.verify(token, config.jwt.secret);
-    const user = await User.findById(payload.userId ?? payload.id);
+    const payload = verifyAccessToken({ token, profile: getAuthProfiles().access });
+    const user = await User.findById(payload.userId);
     if (user) {
       req.user = { userId: user.userId, email: user.email, role: user.role };
     }

@@ -1,0 +1,21 @@
+CREATE TABLE `auth_operations` (
+  `id` VARBINARY(43) NOT NULL,
+  `scope_digest` VARBINARY(64) NOT NULL,
+  `browser_scope` VARBINARY(64) NOT NULL,
+  `client_id` VARBINARY(64) NOT NULL,
+  `kind` ENUM('attempt','password','exchange') NOT NULL,
+  `input_revision` INT UNSIGNED NOT NULL DEFAULT 0,
+  `input_digest` VARBINARY(64) NULL,
+  `owner` VARBINARY(43) NULL,
+  `fence` INT UNSIGNED NOT NULL DEFAULT 0,
+  `lease_until` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  `state` ENUM('waiting','processing','possibly_dispatched','completed','failed','uncertain','expired','cancelled') NOT NULL,
+  `outcome` VARBINARY(43) NULL,
+  `expires_at` BIGINT UNSIGNED NOT NULL,
+  `cleanup_at` BIGINT UNSIGNED NOT NULL,
+  `polled_at` BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  KEY `idx_auth_operation_work` (`kind`, `state`, `lease_until`, `client_id`),
+  KEY `idx_auth_operation_attempts` (`kind`, `state`, `expires_at`, `client_id`, `browser_scope`),
+  KEY `idx_auth_operation_cleanup` (`cleanup_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
