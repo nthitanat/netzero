@@ -1,73 +1,18 @@
 const assert = require('node:assert/strict');
-const { spawn, spawnSync } = require('node:child_process');
-const { generateKeyPairSync } = require('node:crypto');
-const { once } = require('node:events');
-const { mkdtemp, mkdir, readdir, readFile, rm, writeFile } = require('node:fs/promises');
+const { mkdtemp, mkdir, readdir, readFile, writeFile } = require('node:fs/promises');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const test = require('node:test');
-const mysql = require('../../netzero-server/node_modules/mysql2/promise');
 
-const root = path.join(__dirname, '../..');
 const fromMain = (relative) => require('../../netzero-server/' + relative);
 const fromChat = (relative) => require('../../netzero-chat-server/' + relative);
 const mysqld = process.env.NETZERO_TEST_MYSQLD;
-
-async function startDatabase(t, scratch) {
-  const datadir = path.join(scratch, 'data');
-  const socketPath = path.join(scratch, 'mysql.sock');
-  const args = ['--no-defaults', '--datadir=' + datadir];
-  await mkdir(datadir);
-  const setup = spawnSync(mysqld, [...args, '--initialize-insecure'], {
-    encoding: 'utf8',
-    timeout: 30000
-  });
-  assert.equal(setup.status, 0, 'Failed to initialize the isolated MySQL fixture');
-  const server = spawn(
-    mysqld,
-    [
-      ...args,
-      '--skip-networking',
-      '--mysqlx=OFF',
-      '--socket=' + socketPath,
-      '--pid-file=' + path.join(scratch, 'mysqld.pid')
-    ],
-    { stdio: 'ignore' }
-  );
-  const exited = once(server, 'exit');
-  t.after(async () => {
-    if (server.exitCode === null && server.signalCode === null) server.kill('SIGTERM');
-    await exited;
-    await rm(scratch, { recursive: true, force: true });
-  });
-
-  let control;
-  for (let attempt = 0; attempt < 80; attempt += 1) {
-    try {
-      control = await mysql.createConnection({ user: 'root', socketPath, connectTimeout: 500 });
-      break;
-    } catch {
-      await delay(100);
-    }
-  }
-  assert.ok(control, 'The isolated MySQL fixture did not open its socket');
-  const [[settings]] = await control.query(
-    'SELECT @@datadir AS datadir, @@skip_networking AS localOnly, VERSION() AS version'
-  );
-  assert.ok(settings.datadir.endsWith(path.relative('/tmp', datadir) + '/'));
-  assert.equal(settings.localOnly, 1);
-  t.diagnostic('Fixture MySQL ' + settings.version);
-  await control.query('CREATE DATABASE netzero_fixture');
-  await control.end();
-  return mysql.createPool({
-    user: 'root',
-    socketPath,
-    database: 'netzero_fixture',
-    connectionLimit: 10,
-    queueLimit: 30,
-    timezone: 'Z'
-  });
-}
+const {
+  startDatabase,
+  applyCanonicalSchema,
+  bindFixturePool,
+  createHttpFixture
+} = require('../support/isolatedMysql.cjs');
 
 function bindChatFixturePool(pool) {
   const { createTransactionRunner, createReadRunner } = fromChat('src/config/withTransaction');
@@ -78,10 +23,7 @@ function bindChatFixturePool(pool) {
 }
 
 async function seed(pool) {
-  const schema = path.join(root, 'netzero-server/sql/seed/create');
-  for (const name of (await readdir(schema)).filter((name) => name.endsWith('.sql')).sort()) {
-    await pool.query(await readFile(path.join(schema, name), 'utf8'));
-  }
+  await applyCanonicalSchema(pool);
   await pool.execute(
     'INSERT INTO users (id, email, password, firstName, lastName, role) VALUES ' +
       "(1, 'owner@example.test', 'fixture', 'Test', 'Owner', 'seller')," +
@@ -93,80 +35,6 @@ async function seed(pool) {
       "VALUES (1, 'Fixture locked', '', 'fixture', 50, 'market', 1, 4, 4), " +
       "(2, 'Fixture available', '', 'fixture', 60, 'market', 1, 5, 5)"
   );
-}
-
-function bindFixturePool(pool) {
-  const { createTransactionRunner, createReadRunner } = fromMain('src/config/withTransaction');
-  const database = fromMain('src/config/database');
-  database.pool = pool;
-  database.withTransaction = createTransactionRunner(pool);
-  database.withDatabaseRead = createReadRunner(pool);
-}
-
-async function createHttpFixture(t, scratch) {
-  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 3072 });
-  const issuer = 'urn:netzero:pipeline-test';
-  const verifyFile = path.join(scratch, 'access-verify.json');
-  const encoded = publicKey.export({ type: 'spki', format: 'pem' });
-  await writeFile(verifyFile, JSON.stringify([{ kid: 'fixture', pem: encoded }]), { mode: 0o600 });
-  process.env.JWT_ISSUER = issuer;
-  process.env.JWT_ACCESS_VERIFY_KEYS_FILE = verifyFile;
-  process.env.LOCAL_REFRESH_ENABLED = 'false';
-  process.env.ASEM_SSO_ENABLED = 'false';
-  process.env.GLOCAL_LOCAL_AUTH_ENABLED = 'false';
-  const { createJwtProfile, issueAccessToken } = fromMain('src/security/jwtProfile');
-  const profile = createJwtProfile({
-    issuer,
-    audience: 'netzero-api',
-    tokenUse: 'access',
-    verificationKeys: { fixture: publicKey },
-    signingKey: { kid: 'fixture', key: privateKey }
-  });
-  const tokens = Object.fromEntries(
-    ['seller', 'user', 'admin'].map((role, index) => [
-      role,
-      issueAccessToken({
-        actor: { userId: index + 1, email: role + '@example.test', role },
-        session: {
-          id: Buffer.alloc(32, index + 1).toString('base64url'),
-          clientId: 'netzero-public',
-          credentialGeneration: 0
-        },
-        profile
-      })
-    ])
-  );
-  const app = fromMain('node_modules/express')();
-  const lifecycle = fromMain('src/middleware/requestLifecycle');
-  const { errorHandler } = fromMain('src/middleware/errorHandler');
-  app.use(lifecycle.createRequestLifecycle({ log: () => {} }));
-  app.use(fromMain('node_modules/express').json());
-  for (const [mount, router] of [
-    ['products', 'product'],
-    ['events', 'event'],
-    ['user-events', 'userEvent']
-  ]) {
-    app.use('/api/v1/' + mount, fromMain('src/routes/' + router + 'Routes'));
-  }
-  app.use(errorHandler);
-  const http = app.listen(0, '127.0.0.1');
-  await once(http, 'listening');
-  t.after(async () => {
-    await new Promise((resolve) => http.close(resolve));
-  });
-  return function request(route, { method = 'GET', role, body, rawBody, headers = {} } = {}) {
-    return fetch('http://127.0.0.1:' + http.address().port + '/api/v1/' + route, {
-      method,
-      headers: {
-        ...headers,
-        ...(role && { Authorization: 'Bearer ' + tokens[role] }),
-        ...(body && { 'Content-Type': 'application/json' })
-      },
-      ...(body && { body: JSON.stringify(body) }),
-      ...(rawBody && { body: rawBody, duplex: 'half' }),
-      signal: AbortSignal.timeout(10000)
-    });
-  };
 }
 
 test(
@@ -191,7 +59,18 @@ test(
     cleanup.push(() => pool.end());
     await seed(pool);
     bindFixturePool(pool);
-    const request = await createHttpFixture(t, scratch);
+    const request = await createHttpFixture(t, scratch, {
+      actors: {
+        seller: { userId: 1, role: 'seller' },
+        user: { userId: 2, role: 'user' },
+        admin: { userId: 3, role: 'admin' }
+      },
+      mounts: [
+        ['products', 'product'],
+        ['events', 'event'],
+        ['user-events', 'userEvent']
+      ]
+    });
 
     await t.test(
       'startup readiness requires the event management schema and a unique membership index',
@@ -280,7 +159,7 @@ test(
         const startWrite = (index) =>
           request('products/1', {
             method: 'PUT',
-            role: 'seller',
+            actor: 'seller',
             body: { title: 'Updated ' + index }
           }).then((response) => {
             results.push(response.status);
@@ -316,7 +195,7 @@ test(
         const eventDate = new Date(Date.now() + 86400000 * 7).toISOString();
         const created = await request('events', {
           method: 'POST',
-          role: 'seller',
+          actor: 'seller',
           body: { title: 'Fixture', event_date: eventDate }
         });
         assert.equal(created.status, 201);
@@ -324,25 +203,25 @@ test(
         const join = () =>
           request('user-events/join', {
             method: 'POST',
-            role: 'user',
+            actor: 'user',
             body: { userId: 2, eventId: data.id }
           });
         const statuses = (await Promise.all([join(), join()]))
           .map((response) => response.status)
           .sort();
         assert.deepEqual(statuses, [201, 409]);
-        const edit = (role) =>
-          request('events/' + data.id, { method: 'PUT', role, body: { title: 'Updated' } });
+        const edit = (actor) =>
+          request('events/' + data.id, { method: 'PUT', actor, body: { title: 'Updated' } });
         assert.equal((await edit('user')).status, 403);
         assert.equal((await edit('seller')).status, 200);
         assert.equal((await edit('admin')).status, 200);
         assert.equal((await request('user-events/event/' + data.id + '/users')).status, 401);
         assert.equal(
-          (await request('user-events/event/' + data.id + '/users', { role: 'user' })).status,
+          (await request('user-events/event/' + data.id + '/users', { actor: 'user' })).status,
           403
         );
         assert.equal(
-          (await request('user-events/event/' + data.id + '/users', { role: 'seller' })).status,
+          (await request('user-events/event/' + data.id + '/users', { actor: 'seller' })).status,
           200
         );
         await pool.execute(
@@ -357,22 +236,22 @@ test(
         ]);
         assert.equal((await findEventStock(lookup)).stockQuantity, 3);
         assert.equal(
-          (await request('events/' + data.id, { method: 'DELETE', role: 'seller' })).status,
+          (await request('events/' + data.id, { method: 'DELETE', actor: 'seller' })).status,
           409
         );
         const cancelled = await request('events/' + data.id + '/cancel', {
           method: 'PUT',
-          role: 'seller'
+          actor: 'seller'
         });
         assert.equal(cancelled.status, 200);
         assert.equal(await findEventStock(lookup), null);
         await pool.execute('DELETE FROM event_products WHERE event_id = ?', [data.id]);
         assert.equal(
-          (await request('events/' + data.id, { method: 'DELETE', role: 'user' })).status,
+          (await request('events/' + data.id, { method: 'DELETE', actor: 'user' })).status,
           403
         );
         assert.equal(
-          (await request('events/' + data.id, { method: 'DELETE', role: 'seller' })).status,
+          (await request('events/' + data.id, { method: 'DELETE', actor: 'seller' })).status,
           200
         );
       }
@@ -391,7 +270,7 @@ test(
         }
         const response = await request('products/1/upload/images', {
           method: 'POST',
-          role: 'seller',
+          actor: 'seller',
           rawBody: multipart(),
           headers: { 'Content-Type': 'multipart/form-data; boundary=fixture-boundary' }
         });
@@ -427,7 +306,7 @@ test(
         const image = await request('products/2/thumbnail', { headers: { Range: 'bytes=0-2' } });
         assert.equal(image.status, 206);
         assert.equal(await image.text(), 'sam');
-        const deleted = await request('products/2', { method: 'DELETE', role: 'seller' });
+        const deleted = await request('products/2', { method: 'DELETE', actor: 'seller' });
         assert.equal(deleted.status, 200);
         const missing = await request('products/2/thumbnail');
         assert.equal(missing.status, 404);
