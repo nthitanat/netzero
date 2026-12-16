@@ -174,7 +174,8 @@ test(
         ['events', 'event'],
         ['user-events', 'userEvent'],
         ['event-products', 'eventProduct'],
-        ['reservations', 'reservation']
+        ['reservations', 'reservation'],
+        ['communities', 'community']
       ]
     });
     const productTitle = async (productId) =>
@@ -481,6 +482,102 @@ test(
         await request('reservations/my-products', { actor: 'outsider' })
       ).json();
       assert.deepEqual(outsider.data, []);
+    });
+
+    await t.test('two heads demoting each other concurrently leave one head', async () => {
+      await pool.query(
+        "INSERT INTO community_members (community_id, user_id, role) VALUES (1, 5, 'head')"
+      );
+      const demote = (actor, userId) =>
+        request('communities/1/members/' + userId, {
+          method: 'PATCH',
+          actor,
+          body: { role: 'member' }
+        });
+      const statuses = (await Promise.all([demote('head1', 5), demote('head2', 4)]))
+        .map((response) => response.status)
+        .sort();
+      assert.deepEqual(statuses, [200, 403]);
+      const [heads] = await pool.query(
+        "SELECT cm.user_id FROM community_members cm JOIN users u ON u.id = cm.user_id AND u.isActive = 1 WHERE cm.community_id = 1 AND cm.role = 'head'"
+      );
+      assert.equal(heads.length, 1);
+      await pool.query(
+        "UPDATE community_members SET role = 'head' WHERE community_id = 1 AND user_id = 4"
+      );
+      await pool.query('DELETE FROM community_members WHERE community_id = 1 AND user_id = 5');
+    });
+
+    await t.test('the last active head cannot leave', async () => {
+      const response = await request('communities/2/members/5', {
+        method: 'DELETE',
+        actor: 'head2'
+      });
+      assert.equal(response.status, 409);
+      assert.equal((await response.json()).message, 'A community must keep at least one head');
+    });
+
+    await t.test('showing a member on Glocal requires agreement and records consent', async () => {
+      const show = (body) =>
+        request('communities/1/members/6', { method: 'PATCH', actor: 'head1', body });
+      assert.equal((await show({ showOnGlocal: true })).status, 400);
+      const shown = await show({ showOnGlocal: true, memberAgreed: true, displayOrder: 1 });
+      assert.equal(shown.status, 200);
+      const body = await shown.json();
+      assert.equal(body.data.glocalConsent.confirmedBy, 4);
+      assert.ok(!('email' in body.data));
+      const [[row]] = await pool.execute(
+        'SELECT show_on_glocal, glocal_consent_by FROM community_members WHERE community_id = 1 AND user_id = 6'
+      );
+      assert.deepEqual({ ...row }, { show_on_glocal: 1, glocal_consent_by: 4 });
+      const selfHide = await request('communities/1/members/6', {
+        method: 'PATCH',
+        actor: 'member1',
+        body: { displayOrder: 5 }
+      });
+      assert.equal(selfHide.status, 403);
+    });
+
+    await t.test('inactive members disappear from the public list', async () => {
+      await pool.execute(
+        'UPDATE community_members SET show_on_glocal = 1 WHERE community_id = 1 AND user_id = 7'
+      );
+      const response = await request('communities');
+      assert.equal(response.headers.get('cache-control'), 'public, max-age=60');
+      const community = (await response.json()).data.find((item) => item.id === 1);
+      assert.deepEqual(
+        community.members.map((member) => member.displayName.en),
+        ['Mem Ber']
+      );
+      assert.ok(!('userId' in community.members[0]));
+      const bySlug = await (await request('communities/chula-glocalized-market-community')).json();
+      assert.equal(bySlug.data.members.length, 1);
+    });
+
+    await t.test('add by email: unknown 404, duplicate 409', async () => {
+      await pool.query(
+        "INSERT INTO users (id, email, password, firstName, lastName, role) VALUES (8, 'newcomer@example.com', 'x', 'New', 'Comer', 'user')"
+      );
+      const add = (email) =>
+        request('communities/1/members', {
+          method: 'POST',
+          actor: 'head1',
+          body: { email, role: 'member' }
+        });
+      assert.equal((await add('nobody@example.com')).status, 404);
+      const added = await add('newcomer@example.com');
+      assert.equal(added.status, 201);
+      assert.equal((await added.json()).data.userId, 8);
+      assert.equal((await add('newcomer@example.com')).status, 409);
+      const [[row]] = await pool.execute(
+        'SELECT added_by FROM community_members WHERE community_id = 1 AND user_id = 8'
+      );
+      assert.equal(row.added_by, 4);
+      const mine = await (await request('communities/my', { actor: 'head1' })).json();
+      assert.deepEqual(
+        mine.data.map((membership) => [membership.community.id, membership.role]),
+        [[1, 'head']]
+      );
     });
   }
 );

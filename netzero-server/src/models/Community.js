@@ -51,4 +51,60 @@ async function lockForShare(communityId, { tx } = {}) {
   return rows[0] ? mapCommunity(rows[0]) : null;
 }
 
-module.exports = { mapCommunity, findById, findBySlug, lockForShare };
+const UPDATE_COLUMNS = Object.freeze({
+  nameTh: 'name_th',
+  nameEn: 'name_en',
+  type: 'type',
+  region: 'region',
+  province: 'province',
+  status: 'status'
+});
+
+async function findAll({ status, limit, offset }, { tx } = {}) {
+  const database = tx || pool;
+  const where = status === undefined ? '' : 'WHERE status = ?';
+  const [rows] = await database.execute(
+    `SELECT ${COMMUNITY_COLUMNS} FROM communities ${where} ORDER BY id LIMIT ? OFFSET ?`,
+    [...(status === undefined ? [] : [status]), String(limit), String(offset)]
+  );
+  return rows.map(mapCommunity);
+}
+
+async function insert(community, { tx } = {}) {
+  const database = tx || pool;
+  const [result] = await database.execute(
+    'INSERT INTO communities (slug, name_th, name_en, type, region, province) VALUES (?, ?, ?, ?, ?, ?)',
+    [
+      community.slug,
+      community.nameTh,
+      community.nameEn,
+      community.type ?? 'community',
+      community.region ?? null,
+      community.province ?? null
+    ]
+  );
+  return result.insertId;
+}
+
+// The slug is permanent: Glocal links and redirects depend on it.
+async function updateById({ communityId, updates }, { tx } = {}) {
+  const database = tx || pool;
+  const fields = Object.entries(updates).filter(([name]) => UPDATE_COLUMNS[name]);
+  if (fields.length === 0) return false;
+  const assignments = fields.map(([name]) => `${UPDATE_COLUMNS[name]} = ?`).join(', ');
+  const [result] = await database.execute(`UPDATE communities SET ${assignments} WHERE id = ?`, [
+    ...fields.map(([, value]) => value ?? null),
+    communityId
+  ]);
+  return result.affectedRows > 0;
+}
+
+module.exports = {
+  mapCommunity,
+  findById,
+  findBySlug,
+  findAll,
+  lockForShare,
+  insert,
+  updateById
+};

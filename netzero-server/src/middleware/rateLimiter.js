@@ -26,4 +26,14 @@ const authLimiter = createLimiter({
   message: 'Too many authentication attempts from this IP, please try again later.'
 });
 
-module.exports = { apiLimiter, authLimiter };
+// O3: adding members by email is limited per head, which bounds probing for accounts.
+const communityMemberQuota = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 20,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => String(req.user.userId ?? req.user.id),
+  message: { success: false, message: 'Too many member additions. Retry later.' }
+});
+
+module.exports = { apiLimiter, authLimiter, communityMemberQuota };
