@@ -1,6 +1,6 @@
 # Communities, community members and Glocal products: design
 
-**Status** Proposed design for review, 2026-12-16 (Asia/Bangkok). Revised the same day after an architecture and security audit against the current code. The user then accepted the recommended answers to O1–O6, confirmed D9, and asked for the server part to be built and tested in development first ([server implementation plan](2026-12-16-communities-server-implementation.md)). No code, schema or data has changed. A step-by-step implementation plan follows approval of this design.
+**Status** Proposed design for review, 2026-12-16 (Asia/Bangkok). Revised the same day after an architecture and security audit against the current code. The user then accepted the recommended answers to O1–O6, confirmed D9, and asked for the server part to be built and tested in development first ([server implementation plan](2026-12-16-communities-server-implementation.md)). The server part is built and tested in development on branch `communities` ([development result](../architecture-logs/code-changes/2026-12-16-communities-server-dev.md)); the NetZero client and Glocal plans follow. No code, schema or data has changed. A step-by-step implementation plan follows approval of this design.
 
 **Owner** The NetZero server owns this canonical cross-stack design: schema, API and authorization. The NetZero client and Glocal (showroom, product and community pages) are affected and link here from their plan indexes.
 

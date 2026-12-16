@@ -1,6 +1,8 @@
 # NetZero server architecture handoff
 
-**Updated:** 2026-11-18 Asia/Bangkok
+**Updated:** 2026-12-16 Asia/Bangkok
+
+- Communities server (rollout steps 1–2) is built and tested in development on branch `communities`: community tables, community rights across products, events and reservations, the communities, listing and public Glocal catalog APIs, and Glocal's dummy catalog as development data. A step 4 rehearsal passed in development. Not merged; staging and production untouched. [Development result](code-changes/2026-12-16-communities-server-dev.md).
 
 - The local Products retest compares timed reads, image delivery, write races, admission limits, and query plans against November 15. [Retest and differences](code-changes/2026-11-18-products-api-local-retest.md).
 
