@@ -4,7 +4,7 @@
 
 - The local Products retest compares timed reads, image delivery, write races, admission limits, and query plans against November 15. [Retest and differences](code-changes/2026-11-18-products-api-local-retest.md).
 
-- Both API apps use the common request lifecycle and CI convention check. The local candidate covers Products, event authorization, federation routes, surveys and diagnostics. Required event upgrades restored startup on the persisted workspace database. [Implementation and verification](code-changes/2026-11-17-api-pipeline-implementation.md).
+- Both API apps use the common request lifecycle and CI convention check. Merged into `main` on 2026-12-16; it covers Products, event authorization, federation routes, surveys and diagnostics. Staging and production rollout are pending. Required event upgrades restored startup on the persisted workspace database. [Implementation and verification](code-changes/2026-11-17-api-pipeline-implementation.md).
 
 - The Products API review records local and production benchmarks and an OWASP audit of the proposed changes, including resource limits, authorization, image delivery and cache safety. [Products API review](code-changes/2026-11-15-products-api-concurrency-review.md) · [OWASP plan audit](code-changes/2026-11-15-products-api-concurrency-review.md#owasp-plan-audit).
 

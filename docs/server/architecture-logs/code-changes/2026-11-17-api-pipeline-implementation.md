@@ -1,8 +1,8 @@
 # NetZero API pipeline implementation
 
 **Date** 2026-11-17 Asia/Bangkok  
-**Status** Local candidate. Required event schema upgrades applied to workspace development on 2026-11-18. Staging and production rollout are pending.  
-**Baseline** 6567d0d54747 with the candidate in the working tree.
+**Status** Merged into `main` on 2026-12-16 after the repository CI script and a live local authentication run passed. Required event schema upgrades applied to workspace development on 2026-11-18. Staging and production rollout are pending.  
+**Baseline** Committed on 6567d0d54747 and verified in a separate worktree before the merge. [Shared verification](../../../../../docs/server/architecture-logs/code-changes/2026-12-16-auth-runtime-and-pipeline-verification.md).
 
 The [API pipeline plan](../../implementation-plans/2026-11-17-api-pipeline-reliability-and-security.md) owns the rollout. The [Products plan](../../implementation-plans/2026-11-17-products-api-reliability-and-security.md) owns the marketplace changes and performance targets. NetZero retains general-architecture revision 277e2a31b8eda973a435f0fc618344d2d4fee8f82c335bdbdb8fde3118f4843c. The explicitly linked cb12176d2800744641bec459e8a6ea892cccecc878c740e99e8be4cbce744dd8 release supplied the authentication evidence checklist.
 
