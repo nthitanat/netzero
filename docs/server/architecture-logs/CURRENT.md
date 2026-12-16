@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-16 Asia/Bangkok
 
-- Communities server (rollout steps 1–2) is built and tested in development on branch `communities`: community tables, community rights across products, events and reservations, the communities, listing and public Glocal catalog APIs, and Glocal's dummy catalog as development data. A step 4 rehearsal passed in development. Not merged; staging and production untouched. [Development result](code-changes/2026-12-16-communities-server-dev.md). The NetZero client part is built in development on `communities-client` ([client result](../../client/architecture-logs/code-changes/2026-12-16-communities-client-dev.md)).
+- Communities server (rollout steps 1–2) is built and tested in development on branch `communities`: community tables, community rights across products, events and reservations, the communities, listing and public Glocal catalog APIs, and Glocal's dummy catalog as development data. A step 4 rehearsal passed in development. [Development result](code-changes/2026-12-16-communities-server-dev.md), [client result](../../client/architecture-logs/code-changes/2026-12-16-communities-client-dev.md). Merged to `main` and pushed on 2026-12-16. The production database has the pending upgrades, the 14 communities, Glocal listings on 9 existing products, ManeeManao (45) and Glocal's two event items as events 4 and 5. Production code is not deployed, and the events table drifts from the canonical one. [Merge and production result](code-changes/2026-12-16-communities-merge-and-production-data.md).
 
 - The local Products retest compares timed reads, image delivery, write races, admission limits, and query plans against November 15. [Retest and differences](code-changes/2026-11-18-products-api-local-retest.md).
 
