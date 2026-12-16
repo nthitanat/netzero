@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback } from "react";
 import { productsService, reservationsService } from "../../api";
 import { useAuth } from "../../contexts/AuthContext";
+import { canUseSellerDashboard } from "../../utils/communityAccess";
 
 const useSellerDashboard = (initialProps = {}) => {
-  const { user } = useAuth();
+  const { user, memberships } = useAuth();
   
   const [stateSellerDashboard, setState] = useState({
     activeTab: "products", // products, reservations
@@ -90,7 +91,7 @@ const useSellerDashboard = (initialProps = {}) => {
   // Initialize data on component mount
   useEffect(() => {
     const initializeData = async () => {
-      if (!user || (user.role !== 'seller' && user.role !== 'community_head' && user.role !== 'admin')) {
+      if (!canUseSellerDashboard(user, memberships)) {
         return;
       }
       
@@ -117,7 +118,7 @@ const useSellerDashboard = (initialProps = {}) => {
     };
 
     initializeData();
-  }, [user]);
+  }, [user, memberships]);
 
   return {
     stateSellerDashboard,

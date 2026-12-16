@@ -6,27 +6,35 @@ import EventDashboardHandler from "./EventDashboardHandler";
 import { FloatingNavBar, GoogleIcon, OrganicDecoration } from "../../components/common";
 import { EventManagementPanel, EventStatsPanel } from "../../components/dashboard";
 import { useAuth } from "../../contexts/AuthContext";
+import { canUseEventDashboard, resolveAccess } from "../../utils/communityAccess";
 
 export default function EventDashboard() {
     const navigate = useNavigate();
-    const { user } = useAuth();
+    const { user, memberships, membershipStatus } = useAuth();
     const { stateEventDashboard, setEventDashboard } = useEventDashboard();
     const handlers = EventDashboardHandler(stateEventDashboard, setEventDashboard, navigate);
     
-    // Check if user has community_head role or admin
-    if (!user || !['community_head', 'admin'].includes(user.role)) {
+    // Admins and heads of any community; the server still decides every right.
+    const access = resolveAccess({ allowed: canUseEventDashboard(user, memberships), user, membershipStatus });
+    if (access !== 'allowed') {
         return (
             <div className={styles.Container}>
                 <div className={styles.UnauthorizedContainer}>
-                    <GoogleIcon iconType="warning" size="large" className={styles.WarningIcon} />
-                    <h2>ไม่สามารถเข้าถึงได้</h2>
-                    <p>คุณต้องมีสิทธิ์เป็นหัวหน้าชุมชนหรือผู้ดูแลระบบ เพื่อเข้าใช้หน้านี้</p>
-                    <button 
-                        className={styles.BackButton}
-                        onClick={() => navigate('/')}
-                    >
-                        กลับสู่หน้าหลัก
-                    </button>
+                    {access === 'checking' ? (
+                        <p role="status">กำลังตรวจสอบสิทธิ์การเข้าใช้...</p>
+                    ) : (
+                        <>
+                            <GoogleIcon iconType="warning" size="large" className={styles.WarningIcon} />
+                            <h2>ไม่สามารถเข้าถึงได้</h2>
+                            <p>คุณต้องเป็นหัวหน้าชุมชนหรือผู้ดูแลระบบ เพื่อเข้าใช้หน้านี้</p>
+                            <button 
+                                className={styles.BackButton}
+                                onClick={() => navigate('/')}
+                            >
+                                กลับสู่หน้าหลัก
+                            </button>
+                        </>
+                    )}
                 </div>
                 <FloatingNavBar onNavigate={handlers.handleNavigate} theme="events" />
             </div>

@@ -7,6 +7,7 @@ import { GoogleIcon } from "../";
 import { LoginModal } from "../../auth";
 import { useAuth } from "../../../contexts/AuthContext";
 import { navItems, getCurrentRoute } from "../../../config/navigation";
+import { canManageCommunities, canUseEventDashboard, canUseSellerDashboard } from "../../../utils/communityAccess";
 
 export default function FloatingNavBar({ 
     onNavigate,
@@ -16,7 +17,10 @@ export default function FloatingNavBar({
     const navigate = useNavigate();
     const currentRoute = getCurrentRoute();
     const { stateFloatingNavBar, setFloatingNavBar } = useFloatingNavBar({ activeRoute: currentRoute });
-    const { isAuthenticated, user, getDisplayName, getUserInitials, logout } = useAuth();
+    const { isAuthenticated, user, memberships, getDisplayName, getUserInitials, logout } = useAuth();
+    const showSellerDashboard = canUseSellerDashboard(user, memberships);
+    const showEventDashboard = canUseEventDashboard(user, memberships);
+    const showCommunityManagement = canManageCommunities(user, memberships);
     const [logoutNotice, setLogoutNotice] = useState('');
     const signOut = async () => {
         const result = await logout();
@@ -125,7 +129,7 @@ export default function FloatingNavBar({
                                             <GoogleIcon iconType="shopping_cart" size="small" />
                                             My Orders
                                         </button>
-                                        {(user?.role === 'seller' || user?.role === 'community_head' || user?.role === 'admin') && (
+                                        {showSellerDashboard && (
                                             <button 
                                                 className={styles.UserMenuItem}
                                                 onClick={handlers.handleSellerDashboardClick}
@@ -134,13 +138,22 @@ export default function FloatingNavBar({
                                                 Seller Dashboard
                                             </button>
                                         )}
-                                        {(user?.role === 'community_head' || user?.role === 'admin') && (
+                                        {showEventDashboard && (
                                             <button 
                                                 className={styles.UserMenuItem}
                                                 onClick={handlers.handleEventDashboardClick}
                                             >
                                                 <GoogleIcon iconType="event" size="small" />
                                                 Event Dashboard
+                                            </button>
+                                        )}
+                                        {showCommunityManagement && (
+                                            <button 
+                                                className={styles.UserMenuItem}
+                                                onClick={handlers.handleCommunityManagementClick}
+                                            >
+                                                <GoogleIcon iconType="groups" size="small" />
+                                                จัดการชุมชน
                                             </button>
                                         )}
                                         <button 
@@ -243,7 +256,7 @@ export default function FloatingNavBar({
                                         <GoogleIcon iconType="shopping_cart" size="small" />
                                         My Orders
                                     </button>
-                                    {(user?.role === 'seller' || user?.role === 'community_head' || user?.role === 'admin') && (
+                                    {showSellerDashboard && (
                                         <button 
                                             className={styles.MobileUserAction}
                                             onClick={() => {
@@ -255,7 +268,7 @@ export default function FloatingNavBar({
                                             Seller Dashboard
                                         </button>
                                     )}
-                                    {(user?.role === 'community_head' || user?.role === 'admin') && (
+                                    {showEventDashboard && (
                                         <button 
                                             className={styles.MobileUserAction}
                                             onClick={() => {
@@ -265,6 +278,18 @@ export default function FloatingNavBar({
                                         >
                                             <GoogleIcon iconType="event" size="small" />
                                             Event Dashboard
+                                        </button>
+                                    )}
+                                    {showCommunityManagement && (
+                                        <button 
+                                            className={styles.MobileUserAction}
+                                            onClick={() => {
+                                                handlers.handleCommunityManagementClick();
+                                                handlers.handleToggleNavbar();
+                                            }}
+                                        >
+                                            <GoogleIcon iconType="groups" size="small" />
+                                            จัดการชุมชน
                                         </button>
                                     )}
                                     <button 

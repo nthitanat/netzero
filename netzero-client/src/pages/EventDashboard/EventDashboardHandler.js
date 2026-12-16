@@ -1,19 +1,20 @@
 import { useEffect } from "react";
 import { eventsService, userEventsService } from "../../api";
 import { useAuth } from "../../contexts/AuthContext";
+import { canUseEventDashboard } from "../../utils/communityAccess";
 
 const EventDashboardHandler = (stateEventDashboard, setEventDashboard, navigate) => {
-  const { user } = useAuth();
+  const { user, memberships } = useAuth();
 
   // Initialize dashboard data when component mounts
   useEffect(() => {
-    if (user && ['community_head', 'admin'].includes(user.role)) {
+    if (canUseEventDashboard(user, memberships)) {
       handleRefreshEvents();
       if (stateEventDashboard.activeTab === 'stats') {
         handleRefreshStats();
       }
     }
-  }, [user, stateEventDashboard.activeTab]);
+  }, [user, memberships, stateEventDashboard.activeTab]);
 
   // Refresh events data
   const handleRefreshEvents = async () => {

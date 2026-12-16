@@ -85,6 +85,7 @@ export default function ProductModal({
                 <div className={`${styles.Container} ${className}`}>
                     <ProductSurveyForm
                         productId={pendingProductId}
+                        communityId={product?.community_id ?? null}
                         onComplete={onSurveyComplete}
                         onCancel={onCloseSurveyForm}
                     />

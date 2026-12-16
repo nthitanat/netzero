@@ -4,14 +4,16 @@ import useProductSurveyForm from "./useProductSurveyForm";
 import ProductSurveyFormHandler from "./ProductSurveyFormHandler";
 import { GoogleIcon } from "../../common";
 import { useAuth } from "../../../contexts/AuthContext";
+import { canSkipProductSurvey } from "../../../utils/communityAccess";
 
 export default function ProductSurveyForm({
   productId,
+  communityId = null, // the product's community; its heads and admins may skip the survey (P15)
   onComplete,
   onCancel,
   className = ""
 }) {
-  const { user } = useAuth();
+  const { user, memberships } = useAuth();
   const hookFunctions = useProductSurveyForm(productId, onComplete);
   const {
     stateProductSurveyForm,
@@ -97,7 +99,7 @@ export default function ProductSurveyForm({
           <p className={styles.Subtitle}>
             ประเมินความพร้อมด้าน Net-Zero ตามมาตรฐาน ISO IWA 42:2022 และ SBTi
           </p>
-          {(user?.role === 'admin' || user?.role === 'community_head') && onCancel && (
+          {canSkipProductSurvey(user, memberships, communityId) && onCancel && (
             <button
               type="button"
               className={styles.SkipButton}

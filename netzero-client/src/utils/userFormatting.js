@@ -50,6 +50,7 @@ export const getRoleDisplayName = (role) => {
   const roleMap = {
     'buyer': 'ผู้ซื้อ',
     'seller': 'ผู้ขาย',
+    // Transitional: remove at rollout step 6 with LEGACY_COMMUNITY_HEAD_ROLE (utils/communityAccess.js).
     'community_head': 'หัวหน้าชุมชน',
     'admin': 'ผู้ดูแลระบบ'
   };

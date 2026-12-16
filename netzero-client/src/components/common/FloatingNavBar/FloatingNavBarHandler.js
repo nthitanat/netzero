@@ -111,6 +111,13 @@ const FloatingNavBarHandler = (stateFloatingNavBar, setFloatingNavBar, onNavigat
       }
     },
 
+    handleCommunityManagementClick: () => {
+      setFloatingNavBar("showUserMenu", false);
+      if (navigate) {
+        navigate('/community-management');
+      }
+    },
+
     handleLogoutClick: async () => {
       setFloatingNavBar("showUserMenu", false);
       try {

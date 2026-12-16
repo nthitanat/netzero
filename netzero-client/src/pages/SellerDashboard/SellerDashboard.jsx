@@ -6,27 +6,35 @@ import SellerDashboardHandler from "./SellerDashboardHandler";
 import { FloatingNavBar, GoogleIcon, OrganicDecoration } from "../../components/common";
 import { ProductManagementPanel, ReservationManagementPanel, AddProductToEventDialog, ProductSurveyForm, ProductSurveyResult, ProductModal } from "../../components/dashboard";
 import { useAuth } from "../../contexts/AuthContext";
+import { canUseSellerDashboard, resolveAccess } from "../../utils/communityAccess";
 
 export default function SellerDashboard() {
     const navigate = useNavigate();
-    const { user } = useAuth();
+    const { user, memberships, membershipStatus } = useAuth();
     const { stateSellerDashboard, setSellerDashboard } = useSellerDashboard();
     const handlers = SellerDashboardHandler(stateSellerDashboard, setSellerDashboard, navigate);
     
-    // Check if user has seller, community_head, or admin role
-    if (!user || (user.role !== 'seller' && user.role !== 'community_head' && user.role !== 'admin')) {
+    // Sellers, admins and community members; the server still decides every right.
+    const access = resolveAccess({ allowed: canUseSellerDashboard(user, memberships), user, membershipStatus });
+    if (access !== 'allowed') {
         return (
             <div className={styles.Container}>
                 <div className={styles.UnauthorizedContainer}>
-                    <GoogleIcon iconType="warning" size="large" className={styles.WarningIcon} />
-                    <h2>ไม่สามารถเข้าถึงได้</h2>
-                    <p>คุณต้องมีสิทธิ์เป็นผู้ขาย ผู้นำชุมชน หรือผู้ดูแลระบบ เพื่อเข้าใช้หน้านี้</p>
-                    <button 
-                        className={styles.BackButton}
-                        onClick={() => navigate('/')}
-                    >
-                        กลับสู่หน้าหลัก
-                    </button>
+                    {access === 'checking' ? (
+                        <p role="status">กำลังตรวจสอบสิทธิ์การเข้าใช้...</p>
+                    ) : (
+                        <>
+                            <GoogleIcon iconType="warning" size="large" className={styles.WarningIcon} />
+                            <h2>ไม่สามารถเข้าถึงได้</h2>
+                            <p>คุณต้องเป็นผู้ขาย สมาชิกชุมชน หรือผู้ดูแลระบบ เพื่อเข้าใช้หน้านี้</p>
+                            <button 
+                                className={styles.BackButton}
+                                onClick={() => navigate('/')}
+                            >
+                                กลับสู่หน้าหลัก
+                            </button>
+                        </>
+                    )}
                 </div>
                 <FloatingNavBar onNavigate={handlers.handleNavigate} theme="seller" />
             </div>
