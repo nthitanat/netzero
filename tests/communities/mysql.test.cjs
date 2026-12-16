@@ -175,7 +175,8 @@ test(
         ['user-events', 'userEvent'],
         ['event-products', 'eventProduct'],
         ['reservations', 'reservation'],
-        ['communities', 'community']
+        ['communities', 'community'],
+        ['glocal/products', 'glocalProduct']
       ]
     });
     const productTitle = async (productId) =>
@@ -604,5 +605,34 @@ test(
       );
       assert.equal(count.listings, 2);
     });
+
+    await t.test(
+      'archived communities and unpublished listings never appear in the catalog',
+      async () => {
+        const catalogIds = async () =>
+          (await (await request('glocal/products?limit=100')).json()).data.map((item) => item.id);
+        await pool.execute(
+          "INSERT INTO product_glocal_listings (product_id, is_published, glocal_category) VALUES (12, 1, 'textile')"
+        );
+        assert.deepEqual((await catalogIds()).sort(), [11, 12, 40]);
+        const detail = await request('glocal/products/40');
+        assert.equal(detail.headers.get('cache-control'), 'public, max-age=60');
+        const data = (await detail.json()).data;
+        assert.equal(data.price.amount, 90);
+        assert.equal(data.community.slug, 'chula-glocalized-market-community');
+        for (const key of ['user_id', 'owner', 'email', 'address', 'coordinate']) {
+          assert.ok(!(key in data), key);
+        }
+        await pool.execute("UPDATE communities SET status = 'archived' WHERE id = 2");
+        try {
+          assert.deepEqual((await catalogIds()).sort(), [11, 40]);
+          assert.equal((await request('glocal/products/12')).status, 404);
+        } finally {
+          await pool.execute("UPDATE communities SET status = 'active' WHERE id = 2");
+        }
+        assert.equal((await request('glocal/products/10')).status, 404);
+        assert.equal((await request('glocal/products/999')).status, 404);
+      }
+    );
   }
 );

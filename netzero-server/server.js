@@ -8,7 +8,7 @@ const { createRequestLifecycle } = require('./src/middleware/requestLifecycle');
 
 // Import configuration and middleware
 const { errorHandler, notFound } = require('./src/middleware/errorHandler');
-const { apiLimiter } = require('./src/middleware/rateLimiter');
+const { apiLimiter, catalogLimiter } = require('./src/middleware/rateLimiter');
 const { corsOptions, securityHeaders } = require('./src/middleware');
 
 // Import routes
@@ -24,6 +24,7 @@ const reservationRoutes = require('./src/routes/reservationRoutes');
 const chatAppRoutes = require('./src/routes/chatAppRoutes');
 const surveyRoutes = require('./src/routes/surveyRoutes');
 const glocalRoutes = require('./src/routes/glocalRoutes');
+const glocalProductRoutes = require('./src/routes/glocalProductRoutes');
 const systemRoutes = require('./src/routes/systemRoutes');
 
 // Initialize Express app
@@ -67,6 +68,7 @@ app.options('*', cors(corsOptions));
 app.use(
   require('./src/middleware/apiAdmission').createApiAdmission({
     apiLimiter,
+    catalogLimiter,
     runtime: () => require('./src/config/federation').getFederationRuntime(),
     base: `${apiPrefix}/${apiVersion}`
   })
@@ -91,6 +93,7 @@ app.use(`${apiPrefix}/${apiVersion}/communities`, communityRoutes);
 app.use(`${apiPrefix}/${apiVersion}/reservations`, reservationRoutes);
 app.use(`${apiPrefix}/${apiVersion}/chatapps`, chatAppRoutes);
 app.use(`${apiPrefix}/${apiVersion}/surveys`, surveyRoutes);
+app.use(`${apiPrefix}/${apiVersion}/glocal/products`, glocalProductRoutes);
 app.use(`${apiPrefix}/${apiVersion}/glocal`, glocalRoutes);
 
 // 404 handler

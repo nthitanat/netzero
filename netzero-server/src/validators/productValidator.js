@@ -1,16 +1,10 @@
 const Joi = require('joi');
 const config = require('../config/env');
+const { GLOCAL_CATEGORIES } = require('../utils/glocalCatalog');
 
 const MAX_PAGE_SIZE = config.pagination.maxPageSize;
 const PRODUCT_TYPES = Object.freeze(['market', 'willing', 'barter']);
-const GLOCAL_CATEGORIES = Object.freeze([
-  'vegetable',
-  'fruit',
-  'herb',
-  'textile',
-  'food-beverage',
-  'event'
-]);
+
 const MAX_SEARCH_LENGTH = 255;
 const MAX_CATEGORY_LENGTH = 100;
 const categoryFilter = Joi.string().max(MAX_CATEGORY_LENGTH);

@@ -5,7 +5,7 @@ netzero-server
   BOOTSTRAP | use helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'data:', 'https:'] } } })
   BOOTSTRAP | use securityHeaders
   BOOTSTRAP | use cors(corsOptions)
-  BOOTSTRAP | use require('./src/middleware/apiAdmission').createApiAdmission({ apiLimiter, runtime: () => require('./src/config/federation').getFederationRuntime(), base: `${apiPrefix}/${apiVersion}` })
+  BOOTSTRAP | use require('./src/middleware/apiAdmission').createApiAdmission({ apiLimiter, catalogLimiter, runtime: () => require('./src/config/federation').getFederationRuntime(), base: `${apiPrefix}/${apiVersion}` })
   BOOTSTRAP | use express.json({ limit: config.bodyLimit })
   BOOTSTRAP | use express.urlencoded({ extended: true, limit: config.bodyLimit })
   BOOTSTRAP | use notFound
@@ -134,6 +134,8 @@ netzero-server
   POST /api/v1/surveys/:id/questions | src/routes/surveyRoutes.js | authenticateToken -> validateRequest({ params: surveyIdParams, body: questionBody }) -> asyncHandler(SurveyController.addQuestion)
   GET /api/v1/surveys/:id/responses | src/routes/surveyRoutes.js | privateNoStore -> authenticateToken -> authorizeRoles('admin') -> validateRequest({ params: surveyIdParams, query: responseQuery }) -> asyncHandler(SurveyController.getSurveyResponses)
   GET /api/v1/surveys/:id/analytics | src/routes/surveyRoutes.js | privateNoStore -> authenticateToken -> authorizeRoles('admin') -> validateRequest({ params: surveyIdParams }) -> asyncHandler(SurveyController.getSurveyAnalytics)
+  GET /api/v1/glocal/products | src/routes/glocalProductRoutes.js | validateRequest({ query: catalogQuery }) -> asyncHandler(GlocalProductController.listCatalogProducts)
+  GET /api/v1/glocal/products/:id | src/routes/glocalProductRoutes.js | validateRequest({ params: catalogProductParams }) -> asyncHandler(GlocalProductController.getCatalogProduct)
   POST /api/v1/glocal/survey-checkins/verify | src/routes/glocalRoutes.js | privateNoStore -> validateRequest({ body: verifyCheckinBody }) -> asyncHandler(GlocalController.verifyCheckin)
   GET /api/v1/glocal/survey-checkins | src/routes/glocalRoutes.js | privateNoStore -> authenticateToken -> authorizeRoles('admin') -> validateRequest({ query: checkinFilters }) -> asyncHandler(GlocalController.listCheckins)
   GET /api/v1/glocal/survey-checkins/:id | src/routes/glocalRoutes.js | privateNoStore -> authenticateToken -> authorizeRoles('admin') -> validateRequest({ params: checkinIdParams }) -> asyncHandler(GlocalController.getCheckinById)

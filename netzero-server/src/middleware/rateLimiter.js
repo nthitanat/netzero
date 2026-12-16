@@ -20,6 +20,13 @@ const apiLimiter = createLimiter({
   max: config.isDevelopment ? config.rateLimit.devApiMax : config.rateLimit.apiMax,
   message: 'Too many requests from this IP, please try again later.'
 });
+// P20: public catalog reads have their own per-IP budget, so Glocal's server reads do not
+// spend the general budget of its other calls.
+const catalogLimiter = createLimiter({
+  windowMs: config.rateLimit.apiWindowMs,
+  max: config.rateLimit.catalogMax,
+  message: 'Too many catalog requests from this IP, please try again later.'
+});
 const authLimiter = createLimiter({
   windowMs: config.rateLimit.authWindowMs,
   max: config.rateLimit.authMax,
@@ -36,4 +43,4 @@ const communityMemberQuota = rateLimit({
   message: { success: false, message: 'Too many member additions. Retry later.' }
 });
 
-module.exports = { apiLimiter, authLimiter, communityMemberQuota };
+module.exports = { apiLimiter, catalogLimiter, authLimiter, communityMemberQuota };

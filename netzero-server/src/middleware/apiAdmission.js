@@ -1,8 +1,25 @@
 const { parseClientProof } = require('./authTransport');
 const { verifyAccessToken } = require('../security/jwtProfile');
 const { getAuthProfiles } = require('../config/authProfiles');
+const { isCommunitySlug } = require('../utils/glocalCatalog');
 
-function createApiAdmission({ apiLimiter, runtime, base }) {
+const CATALOG_PRODUCT_ID = /^[1-9]\d{0,14}$/;
+
+function createApiAdmission({ apiLimiter, catalogLimiter, runtime, base }) {
+  function isPublicCatalogRead(req) {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+    if (req.path === base + '/glocal/products' || req.path === base + '/communities') return true;
+    const productPrefix = base + '/glocal/products/';
+    if (req.path.startsWith(productPrefix)) {
+      return CATALOG_PRODUCT_ID.test(req.path.slice(productPrefix.length));
+    }
+    const communityPrefix = base + '/communities/';
+    if (req.path.startsWith(communityPrefix)) {
+      return isCommunitySlug(req.path.slice(communityPrefix.length));
+    }
+    return false;
+  }
+
   const exchange = new Set([
     base + '/auth/local-handoff/prepare',
     base + '/auth/sso/complete',
@@ -46,6 +63,7 @@ function createApiAdmission({ apiLimiter, runtime, base }) {
         /* Apply public IP budget. */
       }
     }
+    if (catalogLimiter && isPublicCatalogRead(req)) return catalogLimiter(req, res, next);
     return apiLimiter(req, res, next);
   };
 }

@@ -1,9 +1,8 @@
 const Joi = require('joi');
 const config = require('../config/env');
+const { isCommunitySlug } = require('../utils/glocalCatalog');
 
 const MAX_PAGE_SIZE = config.pagination.maxPageSize;
-const SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
-const ALL_DIGITS = /^[0-9]+$/;
 // O4: member photos are Glocal asset paths only.
 const PHOTO_PATH = /^images\/[a-z0-9][a-z0-9/_.-]*\.(jpe?g|png|webp)$/;
 const COMMUNITY_TYPES = Object.freeze(['community', 'group']);
@@ -20,11 +19,9 @@ const COMMUNITY_STATUSES = Object.freeze(['active', 'archived']);
 const MEMBER_ROLES = Object.freeze(['head', 'member']);
 
 const positiveId = Joi.number().integer().positive();
-const slug = Joi.string()
-  .max(80)
-  .pattern(SLUG_PATTERN)
-  .invalid('my')
-  .custom((value, helpers) => (ALL_DIGITS.test(value) ? helpers.error('any.invalid') : value));
+const slug = Joi.string().custom((value, helpers) =>
+  isCommunitySlug(value) ? value : helpers.error('any.invalid')
+);
 const communityName = Joi.string().trim().min(1).max(255);
 const bilingualText = Joi.object({
   th: Joi.string().trim().max(255).allow('', null),
