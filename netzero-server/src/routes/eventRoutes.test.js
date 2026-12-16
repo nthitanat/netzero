@@ -10,6 +10,7 @@ jest.mock('../services/EventService', () => ({
   createEvent: jest.fn(),
   getEventById: jest.fn(),
   listEvents: jest.fn(),
+  getMyEvents: jest.fn(),
   getEventImagePath: jest.fn()
 }));
 
@@ -110,4 +111,29 @@ test('list and detail image links reach the matching event image routes', async 
       expect(EventService.getEventImagePath).toHaveBeenCalledWith({ eventId: 11, imageType });
     }
   }
+});
+
+test('GET /events/my is private and lists the caller events with community fields', async () => {
+  EventService.getMyEvents.mockResolvedValue([
+    {
+      ...event,
+      communityId: 3,
+      community: { communityId: 3, slug: 'hmong-nan-khun-sathan', nameTh: 'ม้ง', nameEn: 'Hmong' }
+    }
+  ]);
+  const response = await request(app).get('/api/v1/events/my');
+  expect(response.status).toBe(200);
+  expect(response.headers['cache-control']).toBe('no-store');
+  expect(EventService.getMyEvents.mock.calls[0][0]).toEqual({
+    actor: { userId: 7, role: 'user' },
+    page: {}
+  });
+  expect(response.body.count).toBe(1);
+  expect(response.body.data[0].community_id).toBe(3);
+  expect(response.body.data[0].community).toEqual({
+    id: 3,
+    slug: 'hmong-nan-khun-sathan',
+    name_th: 'ม้ง',
+    name_en: 'Hmong'
+  });
 });

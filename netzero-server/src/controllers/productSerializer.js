@@ -5,14 +5,4 @@ function productImageUrl({ productId, imageKind, imageId }) {
   return `${config.publicApiBase}/products/${productId}/${imagePath}`;
 }
 
-function serializeCommunityRef(community) {
-  if (!community) return null;
-  return {
-    id: community.communityId,
-    slug: community.slug,
-    name_th: community.nameTh,
-    name_en: community.nameEn
-  };
-}
-
-module.exports = { productImageUrl, serializeCommunityRef };
+module.exports = { productImageUrl };

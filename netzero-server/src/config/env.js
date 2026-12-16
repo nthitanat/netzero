@@ -150,6 +150,11 @@ config.productImages = {
       config.imageMetadataUploadsEnabled)
 };
 
+// P9: switched on after the community data exists; until then events may have no community.
+config.events = {
+  communityRequired: getEnvVar('EVENT_COMMUNITY_REQUIRED', 'false') === 'true'
+};
+
 // Validate required configuration
 function validateConfig() {
   const required = ['database.password'];

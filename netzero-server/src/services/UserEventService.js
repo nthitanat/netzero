@@ -1,6 +1,7 @@
 const UserEvent = require('../models/UserEvent');
 const Event = require('../models/Event');
 const { applicationError } = require('../errors/applicationError');
+const { assertCanManageEvent } = require('./CommunityAccessService');
 
 function actorId(actor) {
   return actor.userId ?? actor.id;
@@ -44,9 +45,9 @@ async function leaveEvent({ actor, userId, eventId }) {
 }
 
 async function getEventUsers({ actor, eventId }) {
-  if (actor.role !== 'admin' && !(await Event.hasOrganizer({ userId: actorId(actor), eventId }))) {
-    throw applicationError('FORBIDDEN', 'Event management access is required');
-  }
+  const event = await Event.findById(eventId);
+  if (!event) throw applicationError('NOT_FOUND', 'Event not found');
+  await assertCanManageEvent({ actor, event });
   return UserEvent.listUsersByEventId(eventId);
 }
 

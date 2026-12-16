@@ -2,7 +2,8 @@ const ProductService = require('../services/ProductService');
 const { sendSuccess } = require('../middleware/response');
 const config = require('../config/env');
 const { sendImage } = require('../middleware/imageResponse');
-const { productImageUrl, serializeCommunityRef } = require('./productSerializer');
+const { productImageUrl } = require('./productSerializer');
+const { serializeCommunityRef } = require('./communitySerializer');
 
 function serializeProduct(product) {
   return {

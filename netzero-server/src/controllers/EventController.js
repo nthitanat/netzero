@@ -3,6 +3,7 @@ const EventService = require('../services/EventService');
 const { sendSuccess } = require('../middleware/response');
 
 const { sendImage } = require('../middleware/imageResponse');
+const { serializeCommunityRef } = require('./communitySerializer');
 
 function serializeEvent(event) {
   const imageUrlBase = config.publicApiBase + '/events/' + event.eventId;
@@ -30,7 +31,9 @@ function serializeEvent(event) {
     status: event.status,
     created_at: event.createdAt,
     updated_at: event.updatedAt,
-    isRecommended: event.isRecommended
+    isRecommended: event.isRecommended,
+    community_id: event.communityId ?? null,
+    community: serializeCommunityRef(event.community)
   };
 }
 
@@ -47,7 +50,8 @@ function mapEventInput(body) {
     max_participants: 'maxParticipants',
     registration_deadline: 'registrationDeadline',
     status: 'status',
-    isRecommended: 'isRecommended'
+    isRecommended: 'isRecommended',
+    community_id: 'communityId'
   };
   return Object.fromEntries(
     Object.entries(fields)
@@ -123,6 +127,15 @@ async function getRecommendedEvents(req, res) {
   });
 }
 
+async function getMyEvents(req, res) {
+  const events = await EventService.getMyEvents({ actor: req.user, page: req.validated.query });
+  return sendSuccess(res, {
+    message: 'Managed events retrieved successfully',
+    data: events.map(serializeEvent),
+    count: events.length
+  });
+}
+
 async function createEvent(req, res) {
   const event = await EventService.createEvent(
     {
@@ -171,6 +184,7 @@ async function updateEvent(req, res) {
 
 module.exports = {
   getAllEvents,
+  getMyEvents,
   getEventById,
   getEventPosterImage,
   getEventThumbnail,

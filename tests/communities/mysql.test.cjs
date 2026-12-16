@@ -169,7 +169,11 @@ test(
         member1: { userId: 6, role: 'user' },
         inactive: { userId: 7, role: 'seller' }
       },
-      mounts: [['products', 'product']]
+      mounts: [
+        ['products', 'product'],
+        ['events', 'event'],
+        ['user-events', 'userEvent']
+      ]
     });
     const productTitle = async (productId) =>
       (await pool.execute('SELECT title FROM products WHERE id = ?', [productId]))[0][0].title;
@@ -296,6 +300,54 @@ test(
         { ...product },
         { community_id: 2, stock_quantity: 5, unassigned_stock_quantity: 5 }
       );
+    });
+
+    await t.test('heads manage their community events', async () => {
+      await pool.query(
+        'INSERT INTO events (id, title, event_date, organizer_user_id, community_id, status) VALUES ' +
+          "(30, 'Community one fair', '2030-01-01 10:00:00', 1, 1, 'active')," +
+          "(32, 'Community one market', '2030-02-01 10:00:00', 3, 1, 'active')," +
+          "(33, 'Independent event', '2030-03-01 10:00:00', 1, NULL, 'active')"
+      );
+      const edit = (actor) =>
+        request('events/30', { method: 'PUT', actor, body: { title: 'Edited by ' + actor } });
+      assert.equal((await edit('head1')).status, 200);
+      assert.equal((await edit('head2')).status, 403);
+      assert.equal((await edit('member1')).status, 403);
+      assert.equal((await edit('creator')).status, 200);
+      const cancel = await request('events/30/cancel', { method: 'PUT', actor: 'head1' });
+      assert.equal(cancel.status, 200);
+      assert.equal((await request('events/30', { method: 'DELETE', actor: 'head2' })).status, 403);
+      assert.equal((await request('events/30', { method: 'DELETE', actor: 'head1' })).status, 200);
+      const [rows] = await pool.execute('SELECT id FROM events WHERE id = 30');
+      assert.equal(rows.length, 0);
+    });
+
+    await t.test('/events/my lists community events for a head', async () => {
+      const mine = async (actor) =>
+        (await (await request('events/my', { actor })).json()).data.map((item) => item.id);
+      assert.deepEqual(await mine('head1'), [32]);
+      assert.deepEqual(await mine('creator'), [33]);
+      assert.deepEqual(await mine('outsider'), []);
+      const detail = await (await request('events/32')).json();
+      assert.equal(detail.data.community_id, 1);
+      assert.equal(detail.data.community.slug, 'chula-glocalized-market-community');
+    });
+
+    await t.test('heads see participants of community events', async () => {
+      const participants = (actor) => request('user-events/event/32/users', { actor });
+      assert.equal((await participants('head1')).status, 200);
+      assert.equal((await participants('head2')).status, 403);
+      assert.equal((await participants('outsider')).status, 403);
+    });
+
+    await t.test('an event moves only into a community the actor heads', async () => {
+      const move = (actor, communityId) =>
+        request('events/32', { method: 'PUT', actor, body: { community_id: communityId } });
+      assert.equal((await move('head1', 2)).status, 403);
+      assert.equal((await move('admin', 2)).status, 200);
+      const [[row]] = await pool.execute('SELECT community_id FROM events WHERE id = 32');
+      assert.equal(row.community_id, 2);
     });
   }
 );

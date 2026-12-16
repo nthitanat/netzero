@@ -18,6 +18,7 @@ netzero-server
   GET /api/v1/events/category/:category | src/routes/eventRoutes.js | validateRequest({ params: categoryParams, query: eventPageQuery }) -> asyncHandler(EventController.getEventsByCategory)
   GET /api/v1/events/recommended | src/routes/eventRoutes.js | validateRequest({ query: eventPageQuery }) -> asyncHandler(EventController.getRecommendedEvents)
   GET /api/v1/events/search/:name | src/routes/eventRoutes.js | validateRequest({ params: eventNameParams, query: eventPageQuery }) -> asyncHandler(EventController.getEventByName)
+  GET /api/v1/events/my | src/routes/eventRoutes.js | privateNoStore -> authenticateToken -> validateRequest({ query: eventPageQuery }) -> asyncHandler(EventController.getMyEvents)
   GET /api/v1/events/:id/poster | src/routes/eventRoutes.js | privateNoStore -> validateRequest({ params: eventIdParams }) -> asyncHandler(EventController.getEventPosterImage)
   OPTIONS /api/v1/events/:id/poster | src/routes/eventRoutes.js | imageOptions
   GET /api/v1/events/:id/thumbnail | src/routes/eventRoutes.js | privateNoStore -> validateRequest({ params: eventIdParams }) -> asyncHandler(EventController.getEventThumbnail)

@@ -21,7 +21,8 @@ const eventFields = {
   contact_phone: Joi.string().allow('', null),
   max_participants: Joi.number().integer().min(0),
   registration_deadline: Joi.date().allow(null),
-  status: Joi.string().valid(...EVENT_STATUSES)
+  status: Joi.string().valid(...EVENT_STATUSES),
+  community_id: Joi.number().integer().positive().allow(null)
 };
 const createEventBody = Joi.object({
   ...eventFields,

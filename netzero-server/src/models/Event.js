@@ -1,10 +1,14 @@
 const { pool } = require('../config/database');
+const CommunityMember = require('./CommunityMember');
 
 const EVENT_COLUMNS = `
-  id, title, description, event_date, location, category, organizer, organizer_user_id,
-  contact_email, contact_phone, max_participants, current_participants,
-  registration_deadline, status, created_at, updated_at, isRecommended
+  e.id, e.title, e.description, e.event_date, e.location, e.category, e.organizer,
+  e.organizer_user_id, e.contact_email, e.contact_phone, e.max_participants,
+  e.current_participants, e.registration_deadline, e.status, e.created_at, e.updated_at,
+  e.isRecommended, e.community_id, c.slug AS community_slug,
+  c.name_th AS community_name_th, c.name_en AS community_name_en
 `;
+const EVENT_FROM = 'FROM events e LEFT JOIN communities c ON c.id = e.community_id';
 const UPDATE_COLUMNS = Object.freeze({
   title: 'title',
   description: 'description',
@@ -16,7 +20,8 @@ const UPDATE_COLUMNS = Object.freeze({
   contactPhone: 'contact_phone',
   maxParticipants: 'max_participants',
   registrationDeadline: 'registration_deadline',
-  status: 'status'
+  status: 'status',
+  communityId: 'community_id'
 });
 
 function formatDateTime(value) {
@@ -42,14 +47,23 @@ function mapEvent(row) {
     status: row.status,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    isRecommended: Boolean(row.isRecommended)
+    isRecommended: Boolean(row.isRecommended),
+    communityId: row.community_id ?? null,
+    community: row.community_id
+      ? {
+          communityId: row.community_id,
+          slug: row.community_slug,
+          nameTh: row.community_name_th,
+          nameEn: row.community_name_en
+        }
+      : null
   };
 }
 
 async function findAll({ limit, offset } = {}, { tx } = {}) {
   const database = tx || pool;
   const [rows] = await database.execute(
-    `SELECT ${EVENT_COLUMNS} FROM events ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+    `SELECT ${EVENT_COLUMNS} ${EVENT_FROM} ORDER BY e.created_at DESC LIMIT ? OFFSET ?`,
     [String(limit), String(offset)]
   );
   return rows.map(mapEvent);
@@ -57,7 +71,7 @@ async function findAll({ limit, offset } = {}, { tx } = {}) {
 
 async function findById(eventId, { tx } = {}) {
   const database = tx || pool;
-  const [rows] = await database.execute(`SELECT ${EVENT_COLUMNS} FROM events WHERE id = ?`, [
+  const [rows] = await database.execute(`SELECT ${EVENT_COLUMNS} ${EVENT_FROM} WHERE e.id = ?`, [
     eventId
   ]);
   return rows[0] ? mapEvent(rows[0]) : null;
@@ -67,8 +81,8 @@ async function findByCategory(category, { limit, offset } = {}, { tx } = {}) {
   const database = tx || pool;
   const [rows] = await database.execute(
     `
-    SELECT ${EVENT_COLUMNS} FROM events WHERE category = ? AND status = 'active'
-    ORDER BY created_at DESC LIMIT ? OFFSET ?
+    SELECT ${EVENT_COLUMNS} ${EVENT_FROM} WHERE e.category = ? AND e.status = 'active'
+    ORDER BY e.created_at DESC LIMIT ? OFFSET ?
   `,
     [category, String(limit), String(offset)]
   );
@@ -79,8 +93,8 @@ async function findByName(name, { limit, offset } = {}, { tx } = {}) {
   const database = tx || pool;
   const [rows] = await database.execute(
     `
-    SELECT ${EVENT_COLUMNS} FROM events WHERE title LIKE ? AND status = 'active'
-    ORDER BY created_at DESC LIMIT ? OFFSET ?
+    SELECT ${EVENT_COLUMNS} ${EVENT_FROM} WHERE e.title LIKE ? AND e.status = 'active'
+    ORDER BY e.created_at DESC LIMIT ? OFFSET ?
   `,
     [`%${name}%`, String(limit), String(offset)]
   );
@@ -91,8 +105,8 @@ async function findRecommended({ limit, offset } = {}, { tx } = {}) {
   const database = tx || pool;
   const [rows] = await database.execute(
     `
-    SELECT ${EVENT_COLUMNS} FROM events WHERE isRecommended = 1 AND status = 'active'
-    ORDER BY created_at DESC LIMIT ? OFFSET ?
+    SELECT ${EVENT_COLUMNS} ${EVENT_FROM} WHERE e.isRecommended = 1 AND e.status = 'active'
+    ORDER BY e.created_at DESC LIMIT ? OFFSET ?
   `,
     [String(limit), String(offset)]
   );
@@ -105,8 +119,8 @@ async function insert(event, { tx }) {
     INSERT INTO events (
       title, description, event_date, location, category, organizer, organizer_user_id,
       contact_email, contact_phone, max_participants, registration_deadline,
-      status, isRecommended
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      status, isRecommended, community_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
     [
       event.title,
@@ -121,7 +135,8 @@ async function insert(event, { tx }) {
       event.maxParticipants ?? 0,
       formatDateTime(event.registrationDeadline ?? null),
       event.status,
-      event.isRecommended ? 1 : 0
+      event.isRecommended ? 1 : 0,
+      event.communityId ?? null
     ]
   );
   return result.insertId;
@@ -154,48 +169,55 @@ async function hasOutstandingStockOrReservations(eventId, { tx }) {
   return reservations.length > 0;
 }
 
-async function updateByIdOwned({ eventId, actorId, isAdmin, updates }, { tx } = {}) {
-  const database = tx || pool;
+// Writes run after EventService locked the row and checked rights; `expected` is what it checked.
+async function updateById({ eventId, expected, updates }, { tx }) {
   const fields = Object.entries(updates).filter(([name]) => UPDATE_COLUMNS[name]);
   if (fields.length === 0) return false;
   const assignments = fields.map(([name]) => `e.${UPDATE_COLUMNS[name]} = ?`).join(', ');
   const values = fields.map(([name, value]) =>
     name === 'eventDate' || name === 'registrationDeadline' ? formatDateTime(value) : value
   );
-  const [result] = await database.execute(
+  const [result] = await tx.execute(
     `
     UPDATE events e
     SET ${assignments}, e.updated_at = CURRENT_TIMESTAMP
-    WHERE e.id = ? AND (? OR e.organizer_user_id = ?)
+    WHERE e.id = ? AND e.organizer_user_id <=> ? AND e.community_id <=> ?
   `,
-    [...values, eventId, isAdmin, actorId]
+    [...values, eventId, expected.organizerId, expected.communityId]
   );
   return result.affectedRows > 0;
 }
 
-async function cancelByIdOwned({ eventId, actorId, isAdmin }, { tx } = {}) {
-  const database = tx || pool;
-  const [result] = await database.execute(
+async function cancelById({ eventId, expected }, { tx }) {
+  const [result] = await tx.execute(
     `
     UPDATE events e
     SET e.status = 'cancelled', e.updated_at = CURRENT_TIMESTAMP
-    WHERE e.id = ? AND (? OR e.organizer_user_id = ?) AND e.status <> 'cancelled'
+    WHERE e.id = ? AND e.organizer_user_id <=> ? AND e.community_id <=> ?
+      AND e.status <> 'cancelled'
   `,
-    [eventId, isAdmin, actorId]
+    [eventId, expected.organizerId, expected.communityId]
   );
   return result.affectedRows > 0;
 }
 
-async function deleteByIdOwned({ eventId, actorId, isAdmin }, { tx } = {}) {
-  const database = tx || pool;
-  const [result] = await database.execute(
-    `
-    DELETE FROM events
-    WHERE id = ? AND (? OR organizer_user_id = ?)
-  `,
-    [eventId, isAdmin, actorId]
+async function deleteById({ eventId, expected }, { tx }) {
+  const [result] = await tx.execute(
+    'DELETE FROM events WHERE id = ? AND organizer_user_id <=> ? AND community_id <=> ?',
+    [eventId, expected.organizerId, expected.communityId]
   );
   return result.affectedRows > 0;
+}
+
+async function findManaged({ userId, limit, offset }, { tx } = {}) {
+  const database = tx || pool;
+  const managed = CommunityMember.managedEventCondition({ alias: 'e', userId });
+  const [rows] = await database.execute(
+    `SELECT ${EVENT_COLUMNS} ${EVENT_FROM} WHERE ${managed.clause}
+     ORDER BY e.created_at DESC LIMIT ? OFFSET ?`,
+    [...managed.values, String(limit), String(offset)]
+  );
+  return rows.map(mapEvent);
 }
 
 module.exports = {
@@ -207,8 +229,9 @@ module.exports = {
   findByCategory,
   findByName,
   findRecommended,
+  findManaged,
   insert,
-  updateByIdOwned,
-  cancelByIdOwned,
-  deleteByIdOwned
+  updateById,
+  cancelById,
+  deleteById
 };

@@ -5,6 +5,7 @@ const UserEvent = require('../models/UserEvent');
 const imageStorage = require('../adapters/eventImageStorage');
 const { withTransaction } = require('../config/database');
 const { applicationError } = require('../errors/applicationError');
+const { assertCanManageEvent, assertCanUseCommunity } = require('./CommunityAccessService');
 
 const DEFAULT_PAGE_SIZE = config.pagination.defaultPageSize;
 const MAX_PAGE_SIZE = config.pagination.maxPageSize;
@@ -27,9 +28,21 @@ async function requireEvent(eventId, context) {
   return event;
 }
 
-function assertEventManagement(actor, event) {
-  if (actor.role !== 'admin' && event.organizerId !== actorId(actor)) {
-    throw applicationError('FORBIDDEN', 'User does not have permission to access this event');
+async function lockEventForWrite({ actor, eventId }, { tx }) {
+  if (!(await Event.lockById(eventId, { tx })))
+    throw applicationError('NOT_FOUND', 'Event not found');
+  const event = await requireEvent(eventId, { tx });
+  await assertCanManageEvent({ actor, event }, { tx, lock: 'share' });
+  return event;
+}
+
+function checkedOwnership(event) {
+  return { organizerId: event.organizerId ?? null, communityId: event.communityId ?? null };
+}
+
+function assertCommunityProvided(communityId) {
+  if (config.events.communityRequired && (communityId === undefined || communityId === null)) {
+    throw applicationError('VALIDATION', 'community_id is required');
   }
 }
 
@@ -71,11 +84,22 @@ async function listRecommendedEvents({ page }) {
   return attachImages(await Event.findRecommended(pageOptions(page)));
 }
 
+async function getMyEvents({ actor, page }) {
+  return attachImages(await Event.findManaged({ userId: actorId(actor), ...pageOptions(page) }));
+}
+
 async function createEvent({ actor, data }, context) {
   if (new Date(data.eventDate) <= new Date()) {
     throw applicationError('VALIDATION', 'Event date must be in the future');
   }
+  assertCommunityProvided(data.communityId);
   return withTransaction(async (tx) => {
+    if (data.communityId !== undefined && data.communityId !== null) {
+      await assertCanUseCommunity(
+        { actor, communityId: data.communityId, requiredRole: 'head' },
+        { tx }
+      );
+    }
     const createdEventId = await Event.insert(
       {
         ...data,
@@ -91,18 +115,21 @@ async function createEvent({ actor, data }, context) {
 
 async function updateEvent({ actor, eventId, updates }, context) {
   return withTransaction(async (tx) => {
-    const event = await requireEvent(eventId, { tx });
-    assertEventManagement(actor, event);
+    const event = await lockEventForWrite({ actor, eventId }, { tx });
     if (updates.eventDate !== undefined && new Date(updates.eventDate) <= new Date()) {
       throw applicationError('VALIDATION', 'Event date must be in the future');
     }
-    const didUpdate = await Event.updateByIdOwned(
-      {
-        eventId,
-        actorId: actorId(actor),
-        isAdmin: actor.role === 'admin',
-        updates
-      },
+    if (updates.communityId !== undefined && updates.communityId !== event.communityId) {
+      assertCommunityProvided(updates.communityId);
+      if (updates.communityId !== null) {
+        await assertCanUseCommunity(
+          { actor, communityId: updates.communityId, requiredRole: 'head' },
+          { tx }
+        );
+      }
+    }
+    const didUpdate = await Event.updateById(
+      { eventId, expected: checkedOwnership(event), updates },
       { tx }
     );
     if (!didUpdate) throw applicationError('NOT_FOUND', 'Event not found or no changes made');
@@ -112,10 +139,9 @@ async function updateEvent({ actor, eventId, updates }, context) {
 
 async function cancelEvent({ actor, eventId }, context) {
   return withTransaction(async (tx) => {
-    const event = await requireEvent(eventId, { tx });
-    assertEventManagement(actor, event);
-    const didCancel = await Event.cancelByIdOwned(
-      { eventId, actorId: actorId(actor), isAdmin: actor.role === 'admin' },
+    const event = await lockEventForWrite({ actor, eventId }, { tx });
+    const didCancel = await Event.cancelById(
+      { eventId, expected: checkedOwnership(event) },
       { tx }
     );
     if (!didCancel) throw applicationError('NOT_FOUND', 'Event not found or already cancelled');
@@ -124,18 +150,15 @@ async function cancelEvent({ actor, eventId }, context) {
 
 async function deleteEvent({ actor, eventId }, context) {
   return withTransaction(async (tx) => {
-    if (!(await Event.lockById(eventId, { tx })))
-      throw applicationError('NOT_FOUND', 'Event not found');
-    const event = await requireEvent(eventId, { tx });
-    assertEventManagement(actor, event);
+    const event = await lockEventForWrite({ actor, eventId }, { tx });
     if (await Event.hasOutstandingStockOrReservations(eventId, { tx })) {
       throw applicationError(
         'CONFLICT',
         'Clear outstanding event stock and reservations before deleting the event'
       );
     }
-    const didDelete = await Event.deleteByIdOwned(
-      { eventId, actorId: actorId(actor), isAdmin: actor.role === 'admin' },
+    const didDelete = await Event.deleteById(
+      { eventId, expected: checkedOwnership(event) },
       { tx }
     );
     if (!didDelete) throw applicationError('NOT_FOUND', 'Event not found or already deleted');
@@ -167,6 +190,7 @@ module.exports = {
   listEventsByCategory,
   searchEventsByName,
   listRecommendedEvents,
+  getMyEvents,
   createEvent,
   updateEvent,
   cancelEvent,

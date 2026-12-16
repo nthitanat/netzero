@@ -46,6 +46,13 @@ router.get(
   asyncHandler(EventController.getEventByName)
 );
 router.get(
+  '/my',
+  privateNoStore,
+  authenticateToken,
+  validateRequest({ query: eventPageQuery }),
+  asyncHandler(EventController.getMyEvents)
+);
+router.get(
   '/:id/poster',
   privateNoStore,
   validateRequest({ params: eventIdParams }),
