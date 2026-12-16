@@ -2,7 +2,11 @@ const assert = require('node:assert/strict');
 const { mkdtemp, readFile } = require('node:fs/promises');
 const path = require('node:path');
 const test = require('node:test');
-const { startDatabase, applyCanonicalSchema } = require('../support/isolatedMysql.cjs');
+const {
+  startDatabase,
+  applyCanonicalSchema,
+  bindFixturePool
+} = require('../support/isolatedMysql.cjs');
 
 const root = path.join(__dirname, '../..');
 const fromMain = (relative) => require('../../netzero-server/' + relative);
@@ -12,6 +16,33 @@ function insertCommunity(pool, slug) {
   return pool.execute(
     "INSERT INTO communities (slug, name_th, name_en, type) VALUES (?, 'ทดสอบ', 'Test', 'community')",
     [slug]
+  );
+}
+
+// Actors: 1 creator (seller), 2 outsider, 3 admin, 4 head of community 1, 5 head of community 2,
+// 6 member of community 1, 7 inactive head of community 1.
+// Products: 10 in community 1 and 11 without a community (both by 1), 12 in community 2 (by 3).
+async function seedActors(pool) {
+  await pool.query(
+    'INSERT INTO users (id, email, password, firstName, lastName, role, isActive) VALUES ' +
+      "(1, 'creator@example.test', 'x', 'Cre', 'Ator', 'seller', 1)," +
+      "(2, 'outsider@example.test', 'x', 'Out', 'Sider', 'user', 1)," +
+      "(3, 'admin@example.test', 'x', 'Ad', 'Min', 'admin', 1)," +
+      "(4, 'head1@example.test', 'x', 'Head', 'One', 'seller', 1)," +
+      "(5, 'head2@example.test', 'x', 'Head', 'Two', 'seller', 1)," +
+      "(6, 'member1@example.test', 'x', 'Mem', 'Ber', 'user', 1)," +
+      "(7, 'inactive@example.test', 'x', 'In', 'Active', 'seller', 0)"
+  );
+  await pool.query(
+    'INSERT INTO community_members (community_id, user_id, role) VALUES ' +
+      "(1, 4, 'head'), (2, 5, 'head'), (1, 6, 'member'), (1, 7, 'head')"
+  );
+  await pool.query(
+    'INSERT INTO products (id, title, description, price, category, type, user_id, ' +
+      'stock_quantity, unassigned_stock_quantity, community_id) VALUES ' +
+      "(10, 'Community one product', '', 40, 'vegetable', 'market', 1, 5, 5, 1)," +
+      "(11, 'Independent product', '', 50, 'vegetable', 'market', 1, 5, 5, NULL)," +
+      "(12, 'Community two product', '', 60, 'textile', 'market', 3, 5, 5, 2)"
   );
 }
 
@@ -32,6 +63,8 @@ test(
     const pool = await startDatabase(t, scratch);
     t.after(() => pool.end());
     await applyCanonicalSchema(pool);
+    // Models capture the pool when first loaded, so bind before any model is required.
+    bindFixturePool(pool);
 
     await t.test('slug check rejects reserved, numeric and malformed slugs', async () => {
       for (const slug of ['my', '123', 'Bad Slug', '-x', 'x-']) {
@@ -73,5 +106,52 @@ test(
         await pool.query('RENAME TABLE pgl_hidden TO product_glocal_listings');
       }
     });
+
+    await t.test('seed actors and products', async () => {
+      await seedActors(pool);
+    });
+
+    await t.test('findRole ignores an inactive head', async () => {
+      const CommunityMember = fromMain('src/models/CommunityMember');
+      assert.equal(await CommunityMember.findRole({ communityId: 1, userId: 4 }), 'head');
+      assert.equal(await CommunityMember.findRole({ communityId: 1, userId: 6 }), 'member');
+      assert.equal(await CommunityMember.findRole({ communityId: 1, userId: 7 }), null);
+      assert.deepEqual(await CommunityMember.listHeadCommunityIds({ userId: 7 }), []);
+      assert.deepEqual(await CommunityMember.listHeadCommunityIds({ userId: 4 }), [1]);
+    });
+
+    await t.test("findRole with lock 'share' and no tx throws", async () => {
+      const CommunityMember = fromMain('src/models/CommunityMember');
+      await assert.rejects(
+        CommunityMember.findRole({ communityId: 1, userId: 4 }, { lock: 'share' }),
+        /requires a transaction/
+      );
+    });
+
+    await t.test(
+      'managedProductCondition selects created and head-community products only',
+      async () => {
+        const CommunityMember = fromMain('src/models/CommunityMember');
+        const managedIds = async (userId) => {
+          const { clause, values } = CommunityMember.managedProductCondition({
+            alias: 'p',
+            userId
+          });
+          const [rows] = await pool.execute(
+            `SELECT p.id FROM products p WHERE ${clause} ORDER BY p.id`,
+            values
+          );
+          return rows.map((row) => row.id);
+        };
+        assert.deepEqual(await managedIds(1), [10, 11]);
+        assert.deepEqual(await managedIds(4), [10]);
+        assert.deepEqual(await managedIds(5), [12]);
+        assert.deepEqual(await managedIds(6), []);
+        assert.deepEqual(await managedIds(7), []);
+        assert.throws(() =>
+          CommunityMember.managedProductCondition({ alias: 'p; DROP', userId: 1 })
+        );
+      }
+    );
   }
 );
