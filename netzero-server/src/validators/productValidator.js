@@ -3,6 +3,14 @@ const config = require('../config/env');
 
 const MAX_PAGE_SIZE = config.pagination.maxPageSize;
 const PRODUCT_TYPES = Object.freeze(['market', 'willing', 'barter']);
+const GLOCAL_CATEGORIES = Object.freeze([
+  'vegetable',
+  'fruit',
+  'herb',
+  'textile',
+  'food-beverage',
+  'event'
+]);
 const MAX_SEARCH_LENGTH = 255;
 const MAX_CATEGORY_LENGTH = 100;
 const categoryFilter = Joi.string().max(MAX_CATEGORY_LENGTH);
@@ -69,6 +77,23 @@ const createProductBody = Joi.object({
   type: productFields.type.required()
 });
 const updateProductBody = Joi.object(productFields).min(1);
+const optionalText = (max) => Joi.string().trim().max(max).allow('', null).default(null);
+const bilingualText = (max) =>
+  Joi.object({ th: optionalText(max), en: optionalText(max) }).default({ th: null, en: null });
+const glocalListingBody = Joi.object({
+  isPublished: Joi.boolean().default(false),
+  isPinned: Joi.boolean().default(false),
+  titleEn: optionalText(255),
+  descriptionEn: optionalText(5000),
+  category: Joi.string()
+    .valid(...GLOCAL_CATEGORIES)
+    .required(),
+  unit: optionalText(100),
+  priceOnRequest: Joi.boolean().default(false),
+  priceNote: bilingualText(255),
+  materials: bilingualText(5000),
+  certifications: Joi.array().max(20).items(Joi.string().trim().min(1).max(100)).default([])
+});
 
 module.exports = {
   productIdParams,
@@ -81,5 +106,6 @@ module.exports = {
   searchFilters,
   pageQuery,
   createProductBody,
-  updateProductBody
+  updateProductBody,
+  glocalListingBody
 };

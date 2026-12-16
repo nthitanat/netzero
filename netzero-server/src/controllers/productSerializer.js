@@ -5,4 +5,21 @@ function productImageUrl({ productId, imageKind, imageId }) {
   return `${config.publicApiBase}/products/${productId}/${imagePath}`;
 }
 
-module.exports = { productImageUrl };
+function serializeGlocalListing(listing) {
+  if (!listing) return null;
+  return {
+    productId: listing.productId,
+    isPublished: listing.isPublished,
+    isPinned: listing.isPinned,
+    titleEn: listing.titleEn,
+    descriptionEn: listing.descriptionEn,
+    category: listing.glocalCategory,
+    unit: listing.unit,
+    priceOnRequest: listing.isPriceOnRequest,
+    priceNote: { th: listing.priceNoteTh, en: listing.priceNoteEn },
+    materials: { th: listing.materialsTh, en: listing.materialsEn },
+    certifications: listing.certifications
+  };
+}
+
+module.exports = { productImageUrl, serializeGlocalListing };

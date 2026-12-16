@@ -27,15 +27,18 @@ jest.mock('../config/database', () => ({
   withDatabaseRead: jest.fn()
 }));
 jest.mock('../models/ProductImageRetirement', () => ({ enqueue: jest.fn() }), { virtual: true });
-jest.mock('../models/ProductGlocalListing', () => ({ unpublishByProductId: jest.fn() }), {
-  virtual: true
-});
+jest.mock('../models/ProductGlocalListing', () => ({
+  unpublishByProductId: jest.fn(),
+  findByProductId: jest.fn(),
+  upsert: jest.fn()
+}));
 jest.mock('./CommunityAccessService', () => {
   const actual = jest.requireActual('./CommunityAccessService');
   return {
     ...actual,
     assertCanManageProduct: jest.fn(actual.assertCanManageProduct),
-    assertCanUseCommunity: jest.fn()
+    assertCanUseCommunity: jest.fn(),
+    getCommunityRole: jest.fn()
   };
 });
 
@@ -333,4 +336,52 @@ test('createProduct without a community skips the membership check', async () =>
 test('image upload admission checks rights on the read connection', async () => {
   await Service.authorizeProductImageUpload({ actor, productId: 2 });
   expect(Access.assertCanManageProduct).toHaveBeenCalledWith({ actor, product }, { tx });
+});
+
+const listing = { productId: 2, isPublished: true, glocalCategory: 'vegetable' };
+
+test('a head publishes a community product listing', async () => {
+  const head = { userId: 4, role: 'user' };
+  Product.findById.mockResolvedValue({ ...product, ownerId: 1, communityId: 3 });
+  Access.getCommunityRole.mockResolvedValue('head');
+  ProductGlocalListing.findByProductId.mockResolvedValue(listing);
+  await expect(
+    Service.saveProductGlocalListing({ actor: head, productId: 2, listing })
+  ).resolves.toEqual(listing);
+  expect(Product.lockById).toHaveBeenCalledWith(2, { tx });
+  expect(Access.getCommunityRole).toHaveBeenCalledWith(
+    { actor: head, communityId: 3 },
+    { tx, lock: 'share' }
+  );
+  expect(ProductGlocalListing.upsert).toHaveBeenCalledWith({ productId: 2, listing }, { tx });
+});
+
+test('the creator alone cannot edit the Glocal listing', async () => {
+  Product.findById.mockResolvedValue({ ...product, communityId: 3 });
+  Access.getCommunityRole.mockResolvedValue(null);
+  await expect(
+    Service.saveProductGlocalListing({ actor, productId: 2, listing })
+  ).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+    message: "Only a head of the product's community or an admin can edit its Glocal listing"
+  });
+  await expect(Service.getProductGlocalListing({ actor, productId: 2 })).rejects.toMatchObject({
+    code: 'FORBIDDEN'
+  });
+  expect(ProductGlocalListing.upsert).not.toHaveBeenCalled();
+});
+
+test('only an admin edits a listing without a community', async () => {
+  Product.findById.mockResolvedValue({ ...product, ownerId: 1, communityId: null });
+  await expect(
+    Service.saveProductGlocalListing({ actor: { userId: 4, role: 'user' }, productId: 2, listing })
+  ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(Access.getCommunityRole).not.toHaveBeenCalled();
+  ProductGlocalListing.findByProductId.mockResolvedValue(listing);
+  await Service.saveProductGlocalListing({
+    actor: { userId: 3, role: 'admin' },
+    productId: 2,
+    listing
+  });
+  expect(ProductGlocalListing.upsert).toHaveBeenCalledTimes(1);
 });

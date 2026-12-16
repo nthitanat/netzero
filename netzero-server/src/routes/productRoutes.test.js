@@ -14,7 +14,9 @@ jest.mock('../services/ProductService', () => ({
   listProductImages: jest.fn(),
   authorizeProductImageUpload: jest.fn(),
   searchProducts: jest.fn(),
-  listProductFilterOptions: jest.fn()
+  listProductFilterOptions: jest.fn(),
+  getProductGlocalListing: jest.fn(),
+  saveProductGlocalListing: jest.fn()
 }));
 
 const path = require('path');
@@ -260,4 +262,79 @@ test('the list accepts a community_id filter', async () => {
   const response = await request(app).get('/api/v1/products?community_id=3');
   expect(response.status).toBe(200);
   expect(ProductService.listProducts.mock.calls[0][0].filters.communityId).toBe(3);
+});
+
+const storedListing = {
+  productId: 2,
+  isPublished: true,
+  isPinned: false,
+  titleEn: 'Pumpkin shoots',
+  descriptionEn: null,
+  glocalCategory: 'vegetable',
+  unit: '100g bundle',
+  isPriceOnRequest: false,
+  priceNoteTh: null,
+  priceNoteEn: null,
+  materialsTh: null,
+  materialsEn: null,
+  certifications: ['Organic']
+};
+
+test('the Glocal listing is private camelCase JSON', async () => {
+  ProductService.getProductGlocalListing.mockResolvedValue(storedListing);
+  const response = await request(app).get('/api/v1/products/2/glocal-listing');
+  expect(response.status).toBe(200);
+  expect(response.headers['cache-control']).toBe('no-store');
+  expect(response.body.data).toEqual({
+    productId: 2,
+    isPublished: true,
+    isPinned: false,
+    titleEn: 'Pumpkin shoots',
+    descriptionEn: null,
+    category: 'vegetable',
+    unit: '100g bundle',
+    priceOnRequest: false,
+    priceNote: { th: null, en: null },
+    materials: { th: null, en: null },
+    certifications: ['Organic']
+  });
+});
+
+test('a missing Glocal listing returns null data', async () => {
+  ProductService.getProductGlocalListing.mockResolvedValue(null);
+  const response = await request(app).get('/api/v1/products/2/glocal-listing');
+  expect(response.status).toBe(200);
+  expect(response.body.data).toBeNull();
+});
+
+test('saving a Glocal listing maps the body and requires a known category', async () => {
+  ProductService.saveProductGlocalListing.mockResolvedValue(storedListing);
+  const missing = await request(app).put('/api/v1/products/2/glocal-listing').send({});
+  expect(missing.status).toBe(400);
+  const unknown = await request(app)
+    .put('/api/v1/products/2/glocal-listing')
+    .send({ category: 'furniture' });
+  expect(unknown.status).toBe(400);
+  const saved = await request(app)
+    .put('/api/v1/products/2/glocal-listing')
+    .send({ category: 'vegetable', isPublished: true, priceNote: { th: 'สอบถาม', en: 'Ask' } });
+  expect(saved.status).toBe(200);
+  expect(ProductService.saveProductGlocalListing.mock.calls[0][0]).toEqual({
+    actor: { userId: 7, role: 'user' },
+    productId: 2,
+    listing: {
+      isPublished: true,
+      isPinned: false,
+      titleEn: null,
+      descriptionEn: null,
+      glocalCategory: 'vegetable',
+      unit: null,
+      isPriceOnRequest: false,
+      priceNoteTh: 'สอบถาม',
+      priceNoteEn: 'Ask',
+      materialsTh: null,
+      materialsEn: null,
+      certifications: []
+    }
+  });
 });

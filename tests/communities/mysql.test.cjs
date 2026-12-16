@@ -579,5 +579,30 @@ test(
         [[1, 'head']]
       );
     });
+
+    await t.test('Glocal listing rights follow P5', async () => {
+      const save = (actor, productId, body) =>
+        request('products/' + productId + '/glocal-listing', { method: 'PUT', actor, body });
+      const listingBody = {
+        category: 'textile',
+        isPublished: true,
+        titleEn: 'Community weave',
+        certifications: ['Handmade']
+      };
+      const saved = await save('head1', 40, listingBody);
+      assert.equal(saved.status, 200);
+      assert.equal((await saved.json()).data.isPublished, true);
+      const resaved = await save('head1', 40, { ...listingBody, isPinned: true });
+      assert.equal((await resaved.json()).data.isPinned, true);
+      assert.equal((await save('creator', 40, listingBody)).status, 403);
+      assert.equal((await save('head1', 11, listingBody)).status, 403);
+      assert.equal((await save('admin', 11, listingBody)).status, 200);
+      const read = await (await request('products/40/glocal-listing', { actor: 'head1' })).json();
+      assert.deepEqual(read.data.certifications, ['Handmade']);
+      const [[count]] = await pool.execute(
+        'SELECT COUNT(*) AS listings FROM product_glocal_listings WHERE product_id IN (11, 40)'
+      );
+      assert.equal(count.listings, 2);
+    });
   }
 );

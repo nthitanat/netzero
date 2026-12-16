@@ -3,7 +3,11 @@ const Product = require('../models/Product');
 const ProductImage = require('../models/ProductImage');
 const ProductImageRetirement = require('../models/ProductImageRetirement');
 const ProductGlocalListing = require('../models/ProductGlocalListing');
-const { assertCanManageProduct, assertCanUseCommunity } = require('./CommunityAccessService');
+const {
+  assertCanManageProduct,
+  assertCanUseCommunity,
+  getCommunityRole
+} = require('./CommunityAccessService');
 const imageStorage = require('../adapters/productImageStorage');
 const { withProductDatabaseWork } = require('../config/productDatabaseWork');
 const { applicationError } = require('../errors/applicationError');
@@ -386,6 +390,54 @@ async function uploadProductImages({ actor, productId, files, imageKind }, conte
   }
 }
 
+// P5: only a head of the product's community, or an admin, edits and publishes its listing.
+async function assertCanEditGlocalListing({ actor, product }, context) {
+  if (actor.role === 'admin') return;
+  if (
+    product.communityId !== null &&
+    product.communityId !== undefined &&
+    (await getCommunityRole({ actor, communityId: product.communityId }, context)) === 'head'
+  ) {
+    return;
+  }
+  throw applicationError(
+    'FORBIDDEN',
+    "Only a head of the product's community or an admin can edit its Glocal listing"
+  );
+}
+
+async function getProductGlocalListing({ actor, productId }, context) {
+  return withProductDatabaseWork(
+    {
+      kind: 'read',
+      async operation(tx) {
+        const product = await requireProduct(productId, { tx });
+        await assertCanEditGlocalListing({ actor, product }, { tx });
+        return ProductGlocalListing.findByProductId(productId, { tx });
+      }
+    },
+    context
+  );
+}
+
+async function saveProductGlocalListing({ actor, productId, listing }, context) {
+  return withProductDatabaseWork(
+    {
+      kind: 'write',
+      async operation(tx) {
+        if (!(await Product.lockById(productId, { tx }))) {
+          throw applicationError('NOT_FOUND', 'Product not found');
+        }
+        const product = await requireProduct(productId, { tx });
+        await assertCanEditGlocalListing({ actor, product }, { tx, lock: 'share' });
+        await ProductGlocalListing.upsert({ productId, listing }, { tx });
+        return ProductGlocalListing.findByProductId(productId, { tx });
+      }
+    },
+    context
+  );
+}
+
 module.exports = {
   listProducts,
   getProductById,
@@ -400,5 +452,7 @@ module.exports = {
   getProductImagePath,
   listProductImages,
   authorizeProductImageUpload,
-  uploadProductImages
+  uploadProductImages,
+  getProductGlocalListing,
+  saveProductGlocalListing
 };

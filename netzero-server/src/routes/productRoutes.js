@@ -20,7 +20,8 @@ const {
   searchFilters,
   pageQuery,
   createProductBody,
-  updateProductBody
+  updateProductBody,
+  glocalListingBody
 } = require('../validators/productValidator');
 
 const router = express.Router();
@@ -113,6 +114,20 @@ router.put(
   authenticateToken,
   validateRequest({ params: productIdParams, body: updateProductBody }),
   asyncHandler(ProductController.updateProduct)
+);
+router.get(
+  '/:id/glocal-listing',
+  privateNoStore,
+  authenticateToken,
+  validateRequest({ params: productIdParams }),
+  asyncHandler(ProductController.getProductGlocalListing)
+);
+router.put(
+  '/:id/glocal-listing',
+  privateNoStore,
+  authenticateToken,
+  validateRequest({ params: productIdParams, body: glocalListingBody }),
+  asyncHandler(ProductController.saveProductGlocalListing)
 );
 router.delete(
   '/:id',

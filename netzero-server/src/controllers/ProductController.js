@@ -2,7 +2,7 @@ const ProductService = require('../services/ProductService');
 const { sendSuccess } = require('../middleware/response');
 const config = require('../config/env');
 const { sendImage } = require('../middleware/imageResponse');
-const { productImageUrl } = require('./productSerializer');
+const { productImageUrl, serializeGlocalListing } = require('./productSerializer');
 const { serializeCommunityRef } = require('./communitySerializer');
 
 function serializeProduct(product) {
@@ -293,6 +293,49 @@ async function uploadProductImages(req, res) {
   return uploadProductImage(req, res, 'images');
 }
 
+function mapGlocalListingInput(body) {
+  return {
+    isPublished: body.isPublished,
+    isPinned: body.isPinned,
+    titleEn: body.titleEn,
+    descriptionEn: body.descriptionEn,
+    glocalCategory: body.category,
+    unit: body.unit,
+    isPriceOnRequest: body.priceOnRequest,
+    priceNoteTh: body.priceNote.th,
+    priceNoteEn: body.priceNote.en,
+    materialsTh: body.materials.th,
+    materialsEn: body.materials.en,
+    certifications: body.certifications
+  };
+}
+
+async function getProductGlocalListing(req, res) {
+  const listing = await ProductService.getProductGlocalListing(
+    { actor: req.user, productId: req.validated.params.id },
+    req.executionContext
+  );
+  return sendSuccess(res, {
+    message: 'Glocal listing retrieved successfully',
+    data: serializeGlocalListing(listing)
+  });
+}
+
+async function saveProductGlocalListing(req, res) {
+  const listing = await ProductService.saveProductGlocalListing(
+    {
+      actor: req.user,
+      productId: req.validated.params.id,
+      listing: mapGlocalListingInput(req.validated.body)
+    },
+    req.executionContext
+  );
+  return sendSuccess(res, {
+    message: 'Glocal listing saved successfully',
+    data: serializeGlocalListing(listing)
+  });
+}
+
 module.exports = {
   listProducts,
   getProductById,
@@ -310,5 +353,7 @@ module.exports = {
   getProductImages,
   uploadProductThumbnail,
   uploadProductCover,
-  uploadProductImages
+  uploadProductImages,
+  getProductGlocalListing,
+  saveProductGlocalListing
 };
