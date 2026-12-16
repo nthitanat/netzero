@@ -52,3 +52,15 @@ INSERT IGNORE INTO `users` (`id`, `email`, `password`, `firstName`, `lastName`, 
   (1001, 'dev-admin@example.com', '$2a$12$aQPd/JFEDkUj8unFOAYdi.rRdjl6INbql24epsAhh1WHZs5pFfdRa', 'Dev', 'Admin', 'admin', 1, 1),
   (1002, 'dev-user@example.com', '$2a$12$fB3tqGbG0jh1NRG8EGLb5.oeaGcjiRJTom7jeSLwi25rL40H8fpzi', 'Dev', 'User', 'user', 1, 1),
   (1003, 'dev-community-head@example.com', '$2a$12$iEPjQ8IKVTgJq68LdIEGkOVW8GBxaJT5ds6GfisZzDslPsvrqO7V2', 'Dev', 'Community Head', 'community_head', 1, 1);
+
+-- Glocal dummy community members (glocal-project/src/lib/catalog/data/communities.json, 2026-12-16).
+-- Accounts cannot sign in (password '!'); they exist so members can appear on Glocal (D9).
+INSERT IGNORE INTO `users` (`id`, `email`, `password`, `firstName`, `lastName`, `role`, `isActive`, `emailVerified`) VALUES
+  (9101, 'glocal-member-9101@example.invalid', '!', 'ECO Print by Pok', '-', 'user', 1, 0),
+  (9102, 'glocal-member-9102@example.invalid', '!', 'Judy & co.', '-', 'user', 1, 0),
+  (9103, 'glocal-member-9103@example.invalid', '!', 'Nan Forest Restoration Alliance', '-', 'user', 1, 0),
+  (9104, 'glocal-member-9104@example.invalid', '!', 'Khun Thanawat', '-', 'user', 1, 0),
+  (9105, 'glocal-member-9105@example.invalid', '!', 'Khun Jutamas', '-', 'user', 1, 0),
+  (9106, 'glocal-member-9106@example.invalid', '!', 'Mae Phaisan (age 40)', '-', 'user', 1, 0),
+  (9107, 'glocal-member-9107@example.invalid', '!', 'Father Hu, Ban Khun Sathan', '-', 'user', 1, 0),
+  (9108, 'glocal-member-9108@example.invalid', '!', 'Father Disut (age 47), Ban Pang Kae, Thung Chang', '-', 'user', 1, 0);

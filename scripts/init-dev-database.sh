@@ -21,3 +21,9 @@ users_fixture=/seed/dev/insert/01-users.sql
 [ -f "$users_fixture" ] || { echo "No development users fixture found" >&2; exit 1; }
 echo "Applying ${users_fixture##*/} (development users)"
 mysql --protocol=socket --user=root "$MYSQL_DATABASE" < "$users_fixture"
+
+# Community memberships need only the users above and the community presets.
+members_fixture=/seed/dev/insert/06-community_members.sql
+[ -f "$members_fixture" ] || { echo "No development community members fixture found" >&2; exit 1; }
+echo "Applying ${members_fixture##*/} (development community members)"
+mysql --protocol=socket --user=root "$MYSQL_DATABASE" < "$members_fixture"

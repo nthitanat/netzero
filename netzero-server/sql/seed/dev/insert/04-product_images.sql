@@ -27,3 +27,31 @@ INSERT IGNORE INTO `product_images` (`id`, `product_id`, `role`, `image_number`,
 INSERT IGNORE INTO `product_images` (`id`, `product_id`, `role`, `image_number`, `display_position`, `relative_path`, `mime_type`, `size_bytes`, `file_modified_ms`, `version`, `created_at`, `updated_at`) VALUES (26, 9, 'thumbnail', NULL, NULL, 'products/thumbnail/9/thumbnail_9.png', 'image/jpeg', 225592, 1762581193543, 1, '2026-10-01 11:15:53', '2026-10-01 11:15:53');
 -- Development-only current image fixture: product_images. Apply after canonical INSERT files.
 INSERT INTO product_images (product_id, role, relative_path, mime_type, size_bytes, file_modified_ms, version) VALUES (1, 'thumbnail', 'products/thumbnail/1/thumbnail_1.png', 'image/png', 3190545, 1761369473182, 1);
+
+-- Glocal dummy product images. Copy each file from glocal-project/public/images/products/ to the
+-- matching relative path under netzero-server/files (the first image becomes the cover and the thumbnail).
+INSERT IGNORE INTO `product_images` (`id`, `product_id`, `role`, `image_number`, `display_position`, `relative_path`, `mime_type`, `size_bytes`, `file_modified_ms`, `version`, `created_at`, `updated_at`) VALUES
+  (9001, 9001, 'cover', NULL, NULL, 'products/cover/9001/cover_9001.jpg', 'image/jpeg', 777672, 1790759680111, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9002, 9001, 'thumbnail', NULL, NULL, 'products/thumbnail/9001/thumbnail_9001.jpg', 'image/jpeg', 777672, 1790759680111, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9003, 9002, 'cover', NULL, NULL, 'products/cover/9002/cover_9002.jpg', 'image/jpeg', 190415, 1790759680107, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9004, 9002, 'thumbnail', NULL, NULL, 'products/thumbnail/9002/thumbnail_9002.jpg', 'image/jpeg', 190415, 1790759680107, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9005, 9003, 'cover', NULL, NULL, 'products/cover/9003/cover_9003.jpg', 'image/jpeg', 115748, 1790759680103, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9006, 9003, 'thumbnail', NULL, NULL, 'products/thumbnail/9003/thumbnail_9003.jpg', 'image/jpeg', 115748, 1790759680103, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9007, 9004, 'cover', NULL, NULL, 'products/cover/9004/cover_9004.jpg', 'image/jpeg', 263794, 1790759680104, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9008, 9004, 'thumbnail', NULL, NULL, 'products/thumbnail/9004/thumbnail_9004.jpg', 'image/jpeg', 263794, 1790759680104, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9009, 9005, 'cover', NULL, NULL, 'products/cover/9005/cover_9005.jpg', 'image/jpeg', 107334, 1790759680104, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9010, 9005, 'thumbnail', NULL, NULL, 'products/thumbnail/9005/thumbnail_9005.jpg', 'image/jpeg', 107334, 1790759680104, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9011, 9006, 'cover', NULL, NULL, 'products/cover/9006/cover_9006.jpg', 'image/jpeg', 201885, 1790759680106, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9012, 9006, 'thumbnail', NULL, NULL, 'products/thumbnail/9006/thumbnail_9006.jpg', 'image/jpeg', 201885, 1790759680106, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9013, 9007, 'cover', NULL, NULL, 'products/cover/9007/cover_9007.jpg', 'image/jpeg', 196430, 1790759680105, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9014, 9007, 'thumbnail', NULL, NULL, 'products/thumbnail/9007/thumbnail_9007.jpg', 'image/jpeg', 196430, 1790759680105, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9015, 9008, 'cover', NULL, NULL, 'products/cover/9008/cover_9008.jpg', 'image/jpeg', 135255, 1790759680109, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9016, 9008, 'thumbnail', NULL, NULL, 'products/thumbnail/9008/thumbnail_9008.jpg', 'image/jpeg', 135255, 1790759680109, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9017, 9009, 'cover', NULL, NULL, 'products/cover/9009/cover_9009.jpg', 'image/jpeg', 187331, 1790759680109, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9018, 9009, 'thumbnail', NULL, NULL, 'products/thumbnail/9009/thumbnail_9009.jpg', 'image/jpeg', 187331, 1790759680109, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9019, 9010, 'cover', NULL, NULL, 'products/cover/9010/cover_9010.jpg', 'image/jpeg', 172780, 1790759680104, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9020, 9010, 'thumbnail', NULL, NULL, 'products/thumbnail/9010/thumbnail_9010.jpg', 'image/jpeg', 172780, 1790759680104, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9021, 9011, 'cover', NULL, NULL, 'products/cover/9011/cover_9011.jpg', 'image/jpeg', 262149, 1790759680108, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9022, 9011, 'thumbnail', NULL, NULL, 'products/thumbnail/9011/thumbnail_9011.jpg', 'image/jpeg', 262149, 1790759680108, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9023, 9012, 'cover', NULL, NULL, 'products/cover/9012/cover_9012.jpg', 'image/jpeg', 291269, 1790759680108, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
+  (9024, 9012, 'thumbnail', NULL, NULL, 'products/thumbnail/9012/thumbnail_9012.jpg', 'image/jpeg', 291269, 1790759680108, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00');

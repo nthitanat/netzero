@@ -15,6 +15,19 @@ Image binaries are ignored by Git and must be copied separately. The production 
 
 ## Development fixtures
 
+Glocal's dummy catalog is development data (2026-12-16, from `glocal-project/src/lib/catalog/data/`):
+
+| File | Content |
+| --- | --- |
+| `dev/insert/00-communities.sql` | Placeholders for the 5 communities Glocal's products reference without a community entry |
+| `dev/insert/01-users.sql` | Member accounts 9101–9108, one per Glocal member profile; they cannot sign in |
+| `dev/insert/03-products.sql` | Glocal products 9001–9012 in `products.json` order, owned by the development admin (1001) |
+| `dev/insert/04-product_images.sql` | Their images: the first existing image is the cover and the thumbnail. Copy each file from `glocal-project/public/images/products/` to the listed path under `netzero-server/files` |
+| `dev/insert/06-community_members.sql` | The 8 members, shown on Glocal with consent recorded by 1001, and 1003 as head of `hmong-nan-khun-sathan` |
+| `dev/insert/07-product_glocal_listings.sql` | Published Glocal listings for 9001–9012 |
+
+Images and member photos that Glocal's JSON references but that do not exist in `glocal-project/public` are left out.
+
 `dev/insert/` holds table-specific development INSERT files. The user and product files repeat the anonymized snapshot with `INSERT IGNORE`, and `04-product_images.sql` repeats the approved image snapshot with `INSERT IGNORE`, so the documented canonical-then-development replay does not duplicate IDs. They also add a separate disabled fixture owner (ID 1000), three active example accounts, and local product 1 with its own thumbnail. The development files can be replayed on their own after the CREATE files. After the canonical files, replay them in numeric order on an empty development database:
 
 ```sh
@@ -33,4 +46,4 @@ The development accounts use the same example password, `DevOnly123!`:
 
 These accounts are only in `dev/insert/01-users.sql`; the stored passwords are bcrypt hashes. The fixture and anonymized snapshot contain no real account credentials or private user contact details. The local product 1 and event 1 remain development-only test content.
 
-The workspace development MySQL stack runs the canonical CREATE and INSERT files and `dev/insert/01-users.sql` when its volume is first initialized. The other `dev/insert/` files are optional operator fixtures. The deployment guide owns startup and development data maintenance. [NetZero development](../../../docs/server/DOCKER-AND-DEPLOYMENT-GUIDE.md#development), [database seeding plan](../../../docs/server/implementation-plans/database-seeding-plan.md).
+The workspace development MySQL stack runs the canonical CREATE and INSERT files, `dev/insert/01-users.sql` and `dev/insert/06-community_members.sql` when its volume is first initialized. The other `dev/insert/` files are optional operator fixtures. The deployment guide owns startup and development data maintenance. [NetZero development](../../../docs/server/DOCKER-AND-DEPLOYMENT-GUIDE.md#development), [database seeding plan](../../../docs/server/implementation-plans/database-seeding-plan.md).
