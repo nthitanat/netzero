@@ -1,16 +1,24 @@
-import React from "react";
+import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import styles from "./CommunityManagement.module.scss";
 import useCommunityManagement from "./useCommunityManagement";
 import { FloatingNavBar, GoogleIcon, OrganicDecoration } from "../../components/common";
 import CommunityMembersPanel from "../../components/community/CommunityMembersPanel/CommunityMembersPanel";
+import CommunityAdminPanel from "../../components/community/CommunityAdminPanel/CommunityAdminPanel";
+import useCommunityAdmin from "../../components/community/CommunityAdminPanel/useCommunityAdmin";
 import { useAuth } from "../../contexts/AuthContext";
-import { canManageCommunities, resolveAccess } from "../../utils/communityAccess";
+import { canManageCommunities, isAdmin, resolveAccess } from "../../utils/communityAccess";
 
 export default function CommunityManagement() {
     const navigate = useNavigate();
     const { user, memberships, membershipStatus } = useAuth();
-    const { options, status, selectedId, select } = useCommunityManagement();
+    const admin = isAdmin(user);
+    const adminState = useCommunityAdmin(admin);
+    const { options, status, selectedId, select } = useCommunityManagement({
+        adminCommunities: adminState.communities,
+        adminStatus: adminState.status
+    });
+    const [activeTab, setActiveTab] = useState("members");
     const access = resolveAccess({ allowed: canManageCommunities(user, memberships), user, membershipStatus });
     const selected = options.find((option) => option.id === selectedId);
 
@@ -44,25 +52,56 @@ export default function CommunityManagement() {
                 <p className={styles.Subtitle}>สมาชิกและข้อมูลที่แสดงบน Glocal</p>
             </div>
 
-            <div className={styles.Content}>
-                <div className={styles.Picker}>
-                    <label htmlFor="managed-community">ชุมชน</label>
-                    <select
-                        id="managed-community"
-                        value={selectedId ?? ""}
-                        onChange={(event) => select(event.target.value)}
-                        disabled={status !== "ready" || options.length === 0}
-                    >
-                        {options.map((option) => (
-                            <option key={option.id} value={option.id}>
-                                {option.nameTh}{option.status === "archived" ? " (เก็บถาวร)" : ""}
-                            </option>
-                        ))}
-                    </select>
-                    {status === "loading" && <span role="status">กำลังโหลด...</span>}
-                    {status === "failed" && <span role="alert">ไม่สามารถโหลดรายชื่อชุมชนได้</span>}
+            {admin && (
+                <div className={styles.TabContainer}>
+                    <div className={styles.TabButtons} role="tablist">
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === "members"}
+                            className={`${styles.TabButton} ${activeTab === "members" ? styles.Active : ""}`}
+                            onClick={() => setActiveTab("members")}
+                        >
+                            สมาชิก
+                        </button>
+                        <button
+                            type="button"
+                            role="tab"
+                            aria-selected={activeTab === "communities"}
+                            className={`${styles.TabButton} ${activeTab === "communities" ? styles.Active : ""}`}
+                            onClick={() => setActiveTab("communities")}
+                        >
+                            ชุมชนทั้งหมด
+                        </button>
+                    </div>
                 </div>
-                <CommunityMembersPanel communityId={selectedId} communityName={selected?.nameTh || ""} />
+            )}
+
+            <div className={styles.Content}>
+                {admin && activeTab === "communities" ? (
+                    <CommunityAdminPanel {...adminState} />
+                ) : (
+                    <>
+                    <div className={styles.Picker}>
+                        <label htmlFor="managed-community">ชุมชน</label>
+                        <select
+                            id="managed-community"
+                            value={selectedId ?? ""}
+                            onChange={(event) => select(event.target.value)}
+                            disabled={status !== "ready" || options.length === 0}
+                        >
+                            {options.map((option) => (
+                                <option key={option.id} value={option.id}>
+                                    {option.nameTh}{option.status === "archived" ? " (เก็บถาวร)" : ""}
+                                </option>
+                            ))}
+                        </select>
+                        {status === "loading" && <span role="status">กำลังโหลด...</span>}
+                        {status === "failed" && <span role="alert">ไม่สามารถโหลดรายชื่อชุมชนได้</span>}
+                    </div>
+                    <CommunityMembersPanel communityId={selectedId} communityName={selected?.nameTh || ""} />
+                    </>
+                )}
             </div>
 
             <FloatingNavBar onNavigate={(path) => navigate(path)} theme="seller" />

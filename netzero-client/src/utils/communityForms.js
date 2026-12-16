@@ -79,3 +79,50 @@ export function buildMemberUpdate(form, member) {
 
   return updates;
 }
+
+export const COMMUNITY_SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+export const COMMUNITY_REGIONS = ['north', 'northeast', 'central', 'east', 'west', 'south', 'national'];
+
+/** Glocal's community id: lowercase words joined by hyphens, at most 80 characters, not all digits, not 'my'. */
+export function isCommunitySlug(value) {
+  return typeof value === 'string' && value.length <= 80 && COMMUNITY_SLUG_PATTERN.test(value) &&
+    !/^[0-9]+$/.test(value) && value !== 'my';
+}
+
+/** @returns {object} editable form state for a Community, or an empty one for null */
+export function toCommunityForm(community) {
+  return {
+    slug: text(community?.slug),
+    nameTh: text(community?.name?.th),
+    nameEn: text(community?.name?.en),
+    type: community?.type || 'community',
+    region: text(community?.region),
+    province: text(community?.province)
+  };
+}
+
+/**
+ * The POST or PATCH body for a community. The slug is sent only when creating; slugs are never reused.
+ * @throws {Error} with a Thai message for a bad slug or a missing name
+ */
+export function buildCommunityInput(form, { isCreate }) {
+  const input = {};
+  if (isCreate) {
+    const slug = trimmed(form.slug);
+    if (!isCommunitySlug(slug)) {
+      throw new Error('รหัสชุมชน (slug) ต้องเป็นอักษรอังกฤษตัวเล็กหรือตัวเลขคั่นด้วยขีด เช่น hmong-nan-khun-sathan');
+    }
+    input.slug = slug;
+  }
+  const nameTh = trimmed(form.nameTh);
+  const nameEn = trimmed(form.nameEn);
+  if (!nameTh || !nameEn) throw new Error('กรุณาใส่ชื่อชุมชนทั้งภาษาไทยและภาษาอังกฤษ');
+  return {
+    ...input,
+    nameTh,
+    nameEn,
+    type: form.type || 'community',
+    region: trimmed(form.region) || null,
+    province: trimmed(form.province) || null
+  };
+}
