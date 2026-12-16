@@ -30,6 +30,7 @@ const useEventModal = (initialProps) => {
         registration_deadline: formatDateTimeLocal(event.registration_deadline),
         status: event.status || 'active',
         isRecommended: event.isRecommended || false,
+        community_id: event.community_id != null ? String(event.community_id) : '',
       };
     }
     
@@ -46,6 +47,7 @@ const useEventModal = (initialProps) => {
       registration_deadline: '',
       status: 'active',
       isRecommended: false,
+      community_id: '',
     };
   };
 

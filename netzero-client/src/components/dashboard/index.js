@@ -14,3 +14,5 @@ export { default as ProductSurveyResult } from './ProductSurveyResult/ProductSur
 export { default as EventManagementPanel } from './EventManagementPanel/EventManagementPanel';
 export { default as EventStatsPanel } from './EventStatsPanel/EventStatsPanel';
 export { default as EventModal } from './EventModal/EventModal';
+// Community Components
+export { default as CommunitySelect } from './CommunitySelect/CommunitySelect';

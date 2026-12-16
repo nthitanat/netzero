@@ -3,6 +3,7 @@ import styles from "./EventModal.module.scss";
 import useEventModal from "./useEventModal";
 import EventModalHandler from "./EventModalHandler";
 import { GoogleIcon } from "../../common";
+import CommunitySelect from "../CommunitySelect/CommunitySelect";
 
 export default function EventModal({
   isOpen = false,
@@ -47,6 +48,22 @@ export default function EventModal({
               onChange={(e) => handlers.handleFieldChange('title', e.target.value)}
               placeholder="ระบุชื่อกิจกรรม"
               required
+              disabled={isLoading}
+            />
+          </div>
+
+          <div className={styles.FormGroup}>
+            <label className={styles.Label} htmlFor="event-community">
+              ชุมชน
+            </label>
+            <CommunitySelect
+              id="event-community"
+              purpose="event"
+              className={styles.Select}
+              value={stateEventModal.formData.community_id}
+              onChange={(value) => handlers.handleFieldChange('community_id', value)}
+              current={event?.community ?? null}
+              allowNone={!event?.community_id}
               disabled={isLoading}
             />
           </div>

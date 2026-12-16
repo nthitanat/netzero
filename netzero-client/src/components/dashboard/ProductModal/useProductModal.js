@@ -10,7 +10,8 @@ const useProductModal = (product = null, mode = "create") => {
       type: "",
       stock_quantity: "",
       unit: "",
-      isRecommend: false
+      isRecommend: false,
+      community_id: ""
     },
     thumbnailFile: null,
     coverFile: null,
@@ -37,7 +38,8 @@ const useProductModal = (product = null, mode = "create") => {
         type: product.type || "",
         stock_quantity: product.stock_quantity?.toString() || "",
         unit: product.unit || "",
-        isRecommend: product.isRecommend || false
+        isRecommend: product.isRecommend || false,
+        community_id: product.community_id != null ? String(product.community_id) : ""
       });
     } else {
       // Reset form for create mode
@@ -49,7 +51,8 @@ const useProductModal = (product = null, mode = "create") => {
         type: "",
         stock_quantity: "",
         unit: "",
-        isRecommend: false
+        isRecommend: false,
+        community_id: ""
       });
       clearImages();
     }
@@ -183,7 +186,8 @@ const useProductModal = (product = null, mode = "create") => {
         type: "",
         stock_quantity: "",
         unit: "",
-        isRecommend: false
+        isRecommend: false,
+        community_id: ""
       },
       error: null,
       isFormValid: false

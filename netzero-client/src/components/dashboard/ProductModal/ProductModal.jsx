@@ -5,6 +5,7 @@ import ProductModalHandler from "./ProductModalHandler";
 import { GoogleIcon } from "../../common";
 import ProductSurveyForm from "../ProductSurveyForm/ProductSurveyForm";
 import ProductSurveyResult from "../ProductSurveyResult/ProductSurveyResult";
+import CommunitySelect from "../CommunitySelect/CommunitySelect";
 
 export default function ProductModal({
     isOpen = false,
@@ -167,6 +168,29 @@ export default function ProductModal({
                                 <option value="ของใช้ในครัวเรือน">ของใช้ในครัวเรือน</option>
                                 <option value="อื่นๆ">อื่นๆ</option>
                             </select>
+                        </div>
+
+                        {/* Community Field */}
+                        <div className={styles.FormGroup}>
+                            <label className={styles.Label} htmlFor="product-community">
+                                ชุมชน
+                            </label>
+                            <CommunitySelect
+                                id="product-community"
+                                purpose="product"
+                                className={styles.Select}
+                                value={stateProductModal.formData.community_id}
+                                onChange={(value) => handlers.handleInputChange("community_id", value)}
+                                current={product?.community ?? null}
+                                allowNone
+                                disabled={isLoading}
+                            />
+                            {mode === "edit" && product &&
+                                stateProductModal.formData.community_id !== (product.community_id != null ? String(product.community_id) : "") && (
+                                <p className={styles.CommunityWarning} role="status">
+                                    การเปลี่ยนชุมชนจะยกเลิกการเผยแพร่สินค้านี้บน Glocal จนกว่าหัวหน้าชุมชนหรือผู้ดูแลระบบจะเผยแพร่อีกครั้ง
+                                </p>
+                            )}
                         </div>
 
                         {/* Type Field */}

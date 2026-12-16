@@ -91,6 +91,8 @@ const EventModalHandler = (stateEventModal, setEventModal, callbacks) => {
           : null,
         // Handle max_participants (0 means unlimited)
         max_participants: stateEventModal.formData.max_participants || null,
+        // The server decides whether a community is required (P9); no choice sends nothing.
+        community_id: stateEventModal.formData.community_id ? Number(stateEventModal.formData.community_id) : null,
       };
 
       // Remove empty fields
@@ -131,6 +133,7 @@ const EventModalHandler = (stateEventModal, setEventModal, callbacks) => {
         registration_deadline: '',
         status: 'active',
         isRecommended: false,
+        community_id: '',
       },
       error: null,
       isValidated: false

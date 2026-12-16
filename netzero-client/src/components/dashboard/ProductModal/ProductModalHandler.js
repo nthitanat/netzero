@@ -69,7 +69,9 @@ const ProductModalHandler = (stateProductModal, hookFunctions, onSave, onClose) 
           type: formData.type,
           stock_quantity: parseInt(formData.stock_quantity),
           unit: formData.unit.trim() || null,
-          isRecommend: formData.isRecommend
+          isRecommend: formData.isRecommend,
+          // Always sent: the server unpublishes the Glocal listing only when the community changes (P13).
+          community_id: formData.community_id ? Number(formData.community_id) : null
         };
 
         // Prepare image files

@@ -4,9 +4,11 @@ import {
   canSkipProductSurvey,
   canUseEventDashboard,
   canUseSellerDashboard,
+  communityChoices,
   headedCommunityIds,
   isHeadOf,
-  resolveAccess
+  resolveAccess,
+  toCommunityOption
 } from './communityAccess';
 
 const admin = { id: 1, role: 'admin' };
@@ -73,4 +75,41 @@ test('reports checking while memberships load', () => {
   expect(resolveAccess({ allowed: false, user: plainUser, membershipStatus: 'ready' })).toBe('denied');
   expect(resolveAccess({ allowed: false, user: null, membershipStatus: 'idle' })).toBe('denied');
   expect(resolveAccess({ allowed: true, user: plainUser, membershipStatus: 'loading' })).toBe('allowed');
+});
+
+const named = (id, th, en, status = 'active') => ({ id, slug: 'c-' + id, name: { th, en }, status });
+
+test('reads both community shapes into one option', () => {
+  expect(toCommunityOption(named(4, 'ขุนสถาน', 'Khun Sathan'))).toEqual({ id: 4, nameTh: 'ขุนสถาน', nameEn: 'Khun Sathan' });
+  expect(toCommunityOption({ id: 9, slug: 'x', name_th: 'ก', name_en: 'A' })).toEqual({ id: 9, nameTh: 'ก', nameEn: 'A' });
+});
+
+test('an admin chooses among every active community', () => {
+  const activeCommunities = [named(2, 'ข', 'B'), named(1, 'ก', 'A'), named(3, 'ค', 'C', 'archived')];
+  const choices = communityChoices({ purpose: 'event', user: admin, memberships: [], activeCommunities, current: null });
+  expect(choices).toEqual([{ id: 1, nameTh: 'ก', nameEn: 'A' }, { id: 2, nameTh: 'ข', nameEn: 'B' }]);
+});
+
+test('a member chooses among their own active communities for products', () => {
+  const memberships = [{ community: named(5, 'ข', 'B'), role: 'member' }, { community: named(4, 'ก', 'A'), role: 'head' }];
+  const choices = communityChoices({ purpose: 'product', user: plainUser, memberships, activeCommunities: [], current: null });
+  expect(choices.map(choice => choice.id)).toEqual([4, 5]);
+});
+
+test('a plain member has no event choices', () => {
+  const choices = communityChoices({ purpose: 'event', user: plainUser, memberships: memberOf4, activeCommunities: [], current: null });
+  expect(choices).toEqual([]);
+});
+
+test('keeps the current community when it is not a choice', () => {
+  const choices = communityChoices({
+    purpose: 'product', user: plainUser, memberships: [], activeCommunities: [],
+    current: { id: 9, slug: 'x', name_th: 'ก', name_en: 'A' }
+  });
+  expect(choices).toEqual([{ id: 9, nameTh: 'ก', nameEn: 'A' }]);
+});
+
+test('archived memberships are not choices', () => {
+  const memberships = [{ community: named(4, 'ก', 'A', 'archived'), role: 'head' }];
+  expect(communityChoices({ purpose: 'event', user: seller, memberships, activeCommunities: [], current: null })).toEqual([]);
 });

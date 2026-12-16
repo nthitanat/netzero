@@ -65,3 +65,37 @@ export function resolveAccess({ allowed, user, membershipStatus }) {
   if (user && (membershipStatus === 'idle' || membershipStatus === 'loading')) return 'checking';
   return 'denied';
 }
+
+/** Reads a community from the communities API ({ name: { th, en } }) or a product/event ref ({ name_th, name_en }). */
+export function toCommunityOption(community) {
+  return {
+    id: community.id,
+    nameTh: community.name?.th ?? community.name_th ?? '',
+    nameEn: community.name?.en ?? community.name_en ?? ''
+  };
+}
+
+/**
+ * The communities a form may offer. Products: every active community for admins, otherwise the
+ * active communities the user belongs to (P4). Events: every active community for admins, otherwise
+ * the active communities the user heads. The record's current community is always included so the
+ * form can show and keep it. Unique by id, sorted by Thai name.
+ *
+ * @param {{ purpose: 'product' | 'event', user, memberships, activeCommunities: object[], current: object | null }} input
+ * @returns {Array<{ id: number, nameTh: string, nameEn: string }>}
+ */
+export function communityChoices({ purpose, user, memberships, activeCommunities, current }) {
+  const isActive = community => community.status === undefined || community.status === 'active';
+  let communities;
+  if (isAdmin(user)) {
+    communities = (activeCommunities || []).filter(isActive);
+  } else {
+    communities = membershipList(memberships)
+      .filter(membership => purpose === 'product' || membership.role === 'head')
+      .map(membership => membership.community)
+      .filter(isActive);
+  }
+  const byId = new Map(communities.map(community => [community.id, toCommunityOption(community)]));
+  if (current && !byId.has(current.id)) byId.set(current.id, toCommunityOption(current));
+  return [...byId.values()].sort((left, right) => left.nameTh.localeCompare(right.nameTh, 'th'));
+}
