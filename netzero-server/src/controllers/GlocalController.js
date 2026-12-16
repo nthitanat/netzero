@@ -18,9 +18,12 @@ function serializeCheckin(checkin) {
 }
 
 async function verifyCheckin(req, res) {
-  const result = await GlocalCheckinService.verifyCheckin({
-    email: req.validated.body.email
-  });
+  const result = await GlocalCheckinService.verifyCheckin(
+    {
+      email: req.validated.body.email
+    },
+    req.executionContext
+  );
   return sendSuccess(res, { message: 'Check-in verified', data: result });
 }
 
@@ -81,12 +84,11 @@ async function deleteCheckin(req, res) {
 
 async function receiveWebhook(req, res) {
   const { survey_id: surveyId, response_id: responseId } = req.validated.body.resources;
-  try {
-    await GlocalCheckinService.receiveWebhook({ surveyId, responseId });
-  } catch (error) {
-    // Acknowledge provider delivery while retaining the error for investigation.
-    console.error('SurveyMonkey webhook processing failed:', error);
-  }
+  await GlocalCheckinService.receiveWebhook({ surveyId, responseId }, req.executionContext);
+  return res.sendStatus(200);
+}
+
+function checkWebhookDelivery(req, res) {
   return res.sendStatus(200);
 }
 
@@ -97,5 +99,6 @@ module.exports = {
   createCheckin,
   updateCheckin,
   deleteCheckin,
-  receiveWebhook
+  receiveWebhook,
+  checkWebhookDelivery
 };

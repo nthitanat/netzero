@@ -36,24 +36,34 @@ function serializeResponse(response) {
     status: response.status,
     alignment_level: response.alignmentLevel,
     overall_score: response.overallScore,
-    ai_comment: response.aiComment,
-    ai_raw_result: response.aiRawResult,
-    criteria_breakdown: response.criteriaBreakdown,
+    ...(response.canViewPrivate && {
+      ai_comment: response.aiComment,
+      ai_raw_result: response.aiRawResult,
+      criteria_breakdown: response.criteriaBreakdown
+    }),
     trial_count: response.trialCount,
     created_at: response.createdAt,
     updated_at: response.updatedAt,
-    ...(response.answers && { answers: response.answers.map(serializeAnswer) })
+    ...(response.canViewPrivate &&
+      response.answers && { answers: response.answers.map(serializeAnswer) })
   };
 }
 
 async function submitSurvey(req, res) {
-  const result = await AiProductSurveyService.evaluateProductSurvey({
-    productId: req.validated.params.productId,
-    answers: req.validated.body.answers
-  });
+  const result = await AiProductSurveyService.evaluateProductSurvey(
+    {
+      productId: req.validated.params.productId,
+      actor: req.user,
+      idempotencyKey: req.validated.headers?.idempotencyKey,
+      answers: req.validated.body.answers
+    },
+    req.executionContext
+  );
+  const isPending = result.status === 'pending_ai';
+  if (isPending) res.set('Retry-After', '1');
   return sendSuccess(res, {
-    message: 'Survey evaluated successfully',
-    statusCode: 201,
+    message: isPending ? 'Survey evaluation pending' : 'Survey evaluated successfully',
+    statusCode: isPending ? 202 : 201,
     data: {
       surveyResponseId: result.surveyResponseId,
       productId: result.productId,
@@ -69,7 +79,14 @@ async function submitSurvey(req, res) {
 
 async function getSurveyHistory(req, res) {
   const productId = req.validated.params.productId;
-  const history = await AiProductSurveyService.getProductSurveyHistory({ productId });
+  const history = await AiProductSurveyService.getProductSurveyHistory(
+    {
+      productId,
+      actor: req.user,
+      page: req.validated.query
+    },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: 'Survey history retrieved successfully',
     data: { productId, surveyCount: history.length, surveys: history.map(serializeResponse) }
@@ -77,9 +94,13 @@ async function getSurveyHistory(req, res) {
 }
 
 async function getSurveyResponse(req, res) {
-  const response = await AiProductSurveyService.getSurveyResponse({
-    surveyResponseId: req.validated.params.surveyResponseId
-  });
+  const response = await AiProductSurveyService.getSurveyResponse(
+    {
+      surveyResponseId: req.validated.params.surveyResponseId,
+      actor: req.user
+    },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: 'Survey response retrieved successfully',
     data: serializeResponse(response)

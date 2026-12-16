@@ -2,6 +2,11 @@ const Checkin = require('../models/GlocalCheckin');
 const surveyMonkeyClient = require('../adapters/surveyMonkeyClient');
 const config = require('../config/env');
 const { applicationError } = require('../errors/applicationError');
+const { createProviderAdmission } = require('../config/providerAdmission');
+
+const withLookup = createProviderAdmission(4);
+const withWebhook = createProviderAdmission(2);
+const pendingDeliveries = new Map();
 
 const DEFAULT_PAGE_SIZE = config.pagination.defaultPageSize;
 const MAX_PAGE_SIZE = config.pagination.maxPageSize;
@@ -31,24 +36,33 @@ function buildVerifyResult(checkin, redirectUrl) {
   };
 }
 
-async function verifyCheckin({ email }) {
+async function verifyCheckin({ email }, context) {
+  context?.signal?.throwIfAborted();
   const normalizedEmail = normalizeEmail(email);
   const { surveyId, redirectUrl } = requireSurveyConfig();
   let checkin = await Checkin.findByIdentifier({
     surveyId,
     identifierValue: normalizedEmail
   });
-  const isFresh = Boolean(checkin && checkin.status === STATUS.COMPLETED) || Boolean(
-    checkin && checkin.lastSyncedAt &&
-    Date.now() - new Date(checkin.lastSyncedAt).getTime() < config.surveyMonkey.syncTtlMs
-  );
+  const isFresh =
+    Boolean(checkin && checkin.status === STATUS.COMPLETED) ||
+    Boolean(
+      checkin &&
+        checkin.lastSyncedAt &&
+        Date.now() - new Date(checkin.lastSyncedAt).getTime() < config.surveyMonkey.syncTtlMs
+    );
   if (!isFresh) {
     let surveyResponse = null;
     try {
-      surveyResponse = await surveyMonkeyClient.findResponseByEmail(surveyId, normalizedEmail);
+      surveyResponse = await withLookup(
+        () => surveyMonkeyClient.findResponseByEmail(surveyId, normalizedEmail, context),
+        context
+      );
     } catch (error) {
-      console.error('SurveyMonkey lookup failed:', error);
+      context?.signal?.throwIfAborted();
+      console.warn('SurveyMonkey lookup unavailable', { requestId: context?.requestId });
     }
+    context?.signal?.throwIfAborted();
     if (surveyResponse) {
       checkin = await Checkin.upsert({
         surveyId,
@@ -56,8 +70,12 @@ async function verifyCheckin({ email }) {
         identifierValue: normalizedEmail,
         status: surveyResponse.status,
         surveyMonkeyResponseId: surveyResponse.responseId,
-        completedAt: surveyResponse.status === STATUS.COMPLETED
-          ? new Date() : (checkin ? checkin.completedAt : null),
+        completedAt:
+          surveyResponse.status === STATUS.COMPLETED
+            ? new Date()
+            : checkin
+              ? checkin.completedAt
+              : null,
         lastSyncedAt: new Date()
       });
     } else if (!checkin) {
@@ -114,9 +132,24 @@ async function deleteCheckin({ checkinId }) {
   if (!didDelete) throw applicationError('NOT_FOUND', 'Check-in not found');
 }
 
-async function receiveWebhook({ surveyId, responseId }) {
-  const response = await surveyMonkeyClient.getResponse(surveyId, responseId);
-  if (!response.email) return { processed: false };
+async function processWebhook({ surveyId, responseId }) {
+  if (await Checkin.hasCompletedProviderResponse({ surveyId, responseId }))
+    return { processed: true };
+  let response;
+  try {
+    response = await surveyMonkeyClient.getResponse(surveyId, responseId);
+  } catch (error) {
+    throw applicationError('EXTERNAL', 'Survey provider is temporarily unavailable', {
+      cause: error
+    });
+  }
+  if (
+    !response.email ||
+    response.status !== STATUS.COMPLETED ||
+    String(response.responseId) !== responseId
+  ) {
+    return { processed: false };
+  }
   await Checkin.upsert({
     surveyId,
     identifierType: IDENTIFIER_TYPE,
@@ -127,6 +160,20 @@ async function receiveWebhook({ surveyId, responseId }) {
     lastSyncedAt: new Date()
   });
   return { processed: true };
+}
+
+async function receiveWebhook({ surveyId, responseId }, context) {
+  if (surveyId !== config.surveyMonkey.surveyId) return { processed: false };
+  const deliveryKey = surveyId + '/' + responseId;
+  if (pendingDeliveries.has(deliveryKey)) return pendingDeliveries.get(deliveryKey);
+  // Once admitted, the shared delivery can finish even when a duplicate caller disconnects.
+  const result = withWebhook(() => processWebhook({ surveyId, responseId }), context);
+  pendingDeliveries.set(deliveryKey, result);
+  try {
+    return await result;
+  } finally {
+    pendingDeliveries.delete(deliveryKey);
+  }
 }
 
 module.exports = {

@@ -75,19 +75,35 @@ function buildProductFilters(filters) {
 async function findAll(filters = {}, { tx } = {}) {
   const database = tx || pool;
   const { clause, values } = buildProductFilters(filters);
-  const [rows] = await database.execute(`
+  const [rows] = await database.execute(
+    `
     SELECT ${PRODUCT_COLUMNS} ${PRODUCT_JOINS} ${clause}
     ORDER BY p.created_at DESC LIMIT ? OFFSET ?
-  `, [...values, String(filters.limit), String(filters.offset)]);
+  `,
+    [...values, String(filters.limit), String(filters.offset)]
+  );
   return rows.map(mapProduct);
 }
 
 async function findById(productId, { tx } = {}) {
   const database = tx || pool;
-  const [rows] = await database.execute(`
+  const [rows] = await database.execute(
+    `
     SELECT ${PRODUCT_COLUMNS} ${PRODUCT_JOINS} WHERE p.id = ?
-  `, [productId]);
+  `,
+    [productId]
+  );
   return rows[0] ? mapProduct(rows[0]) : null;
+}
+
+async function findDistinctCategories({ type, limit }, { tx } = {}) {
+  const database = tx || pool;
+  const { clause, values } = buildProductFilters({ type });
+  const [rows] = await database.execute(
+    `SELECT DISTINCT p.category FROM products p ${clause} ORDER BY p.category LIMIT ?`,
+    [...values, String(limit)]
+  );
+  return rows.map((row) => row.category);
 }
 
 async function lockById(productId, { tx }) {
@@ -97,26 +113,29 @@ async function lockById(productId, { tx }) {
 
 async function insert(product, { tx } = {}) {
   const database = tx || pool;
-  const [result] = await database.execute(`
+  const [result] = await database.execute(
+    `
     INSERT INTO products (
       project_id, title, description, price, category, type,
       address, coordinate, stock_quantity, unassigned_stock_quantity,
       isRecommend, user_id
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `, [
-    product.projectId ?? null,
-    product.title,
-    product.description,
-    product.price,
-    product.category,
-    product.type,
-    product.address ?? null,
-    product.coordinate ?? null,
-    product.stockQuantity ?? 0,
-    product.stockQuantity ?? 0,
-    product.isRecommended ? 1 : 0,
-    product.ownerId
-  ]);
+  `,
+    [
+      product.projectId ?? null,
+      product.title,
+      product.description,
+      product.price,
+      product.category,
+      product.type,
+      product.address ?? null,
+      product.coordinate ?? null,
+      product.stockQuantity ?? 0,
+      product.stockQuantity ?? 0,
+      product.isRecommended ? 1 : 0,
+      product.ownerId
+    ]
+  );
   return result.insertId;
 }
 
@@ -125,21 +144,34 @@ async function updateById({ productId, ownerId, updates }, { tx } = {}) {
   const fields = Object.entries(updates).filter(([name]) => UPDATE_COLUMNS[name]);
   if (fields.length === 0) return false;
   const assignments = fields.map(([name]) => `${UPDATE_COLUMNS[name]} = ?`).join(', ');
-  const values = fields.map(([name, value]) => name === 'isRecommended' ? (value ? 1 : 0) : value);
-  const [result] = await database.execute(`
+  const values = fields.map(([name, value]) =>
+    name === 'isRecommended' ? (value ? 1 : 0) : value
+  );
+  const [result] = await database.execute(
+    `
     UPDATE products SET ${assignments}, updated_at = CURRENT_TIMESTAMP
     WHERE id = ? AND user_id = ?
-  `, [...values, productId, ownerId]);
+  `,
+    [...values, productId, ownerId]
+  );
   return result.affectedRows > 0;
 }
 
 async function deleteById({ productId, ownerId }, { tx } = {}) {
   const database = tx || pool;
-  const [result] = await database.execute(
-    'DELETE FROM products WHERE id = ? AND user_id = ?',
-    [productId, ownerId]
-  );
+  const [result] = await database.execute('DELETE FROM products WHERE id = ? AND user_id = ?', [
+    productId,
+    ownerId
+  ]);
   return result.affectedRows > 0;
 }
 
-module.exports = { findAll, findById, lockById, insert, updateById, deleteById };
+module.exports = {
+  findAll,
+  findById,
+  findDistinctCategories,
+  lockById,
+  insert,
+  updateById,
+  deleteById
+};

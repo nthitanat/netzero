@@ -1,24 +1,24 @@
 const mysql = require('mysql2/promise');
 const config = require('./env');
-const { createTransactionRunner } = require('./withTransaction');
+const { createTransactionRunner, createReadRunner } = require('./withTransaction');
 
 const pool = mysql.createPool(config.database);
 
 async function testConnection() {
   try {
-    const connection = await pool.getConnection();
-    connection.release();
+    await withDatabaseRead((tx) => tx.query('SELECT 1'));
     return true;
   } catch (error) {
-    console.error('Database connection failed:', error.message);
+    console.error('Database connection failed:', error.code || 'DATABASE_ERROR');
     return false;
   }
 }
 
 const withTransaction = createTransactionRunner(pool);
+const withDatabaseRead = createReadRunner(pool);
 
 async function closePool() {
   await pool.end();
 }
 
-module.exports = { pool, testConnection, withTransaction, closePool };
+module.exports = { pool, testConnection, withTransaction, withDatabaseRead, closePool };

@@ -3,44 +3,55 @@ const config = require('../config/env');
 
 const MAX_PAGE_SIZE = config.pagination.maxPageSize;
 const PRODUCT_TYPES = Object.freeze(['market', 'willing', 'barter']);
+const MAX_SEARCH_LENGTH = 255;
+const MAX_CATEGORY_LENGTH = 100;
+const categoryFilter = Joi.string().max(MAX_CATEGORY_LENGTH);
+const productOffset = Joi.number().integer().min(0).max(config.productPagination.maxOffset);
 const productIdParams = Joi.object({ id: Joi.number().integer().positive().required() });
 const productImageParams = Joi.object({
   id: Joi.number().integer().positive().required(),
   imageId: Joi.number().integer().positive().required()
 });
-const productTypeParams = Joi.object({ type: Joi.string().valid(...PRODUCT_TYPES).required() });
-const productSearchParams = Joi.object({ searchTerm: Joi.string().trim().min(1).required() });
+const productTypeParams = Joi.object({
+  type: Joi.string()
+    .valid(...PRODUCT_TYPES)
+    .required()
+});
+const productFilterOptions = Joi.object({ type: Joi.string().valid(...PRODUCT_TYPES) });
+const productSearchParams = Joi.object({
+  searchTerm: Joi.string().trim().min(1).max(MAX_SEARCH_LENGTH).required()
+});
 const productFilters = Joi.object({
-  category: Joi.string(),
+  category: categoryFilter,
   type: Joi.string().valid(...PRODUCT_TYPES),
   isRecommend: Joi.boolean(),
   inStock: Joi.boolean(),
   limit: Joi.number().integer().min(1).max(MAX_PAGE_SIZE),
-  offset: Joi.number().integer().min(0)
+  offset: productOffset
 });
 const myProductFilters = Joi.object({
-  category: Joi.string(),
+  category: categoryFilter,
   type: Joi.string().valid(...PRODUCT_TYPES),
   limit: Joi.number().integer().min(1).max(MAX_PAGE_SIZE),
-  offset: Joi.number().integer().min(0)
+  offset: productOffset
 });
 const searchFilters = Joi.object({
-  category: Joi.string(),
+  category: categoryFilter,
   type: Joi.string().valid(...PRODUCT_TYPES),
   inStock: Joi.boolean(),
   limit: Joi.number().integer().min(1).max(MAX_PAGE_SIZE),
-  offset: Joi.number().integer().min(0)
+  offset: productOffset
 });
 const pageQuery = Joi.object({
   limit: Joi.number().integer().min(1).max(MAX_PAGE_SIZE),
-  offset: Joi.number().integer().min(0)
+  offset: productOffset
 });
 const productFields = {
   project_id: Joi.number().integer().positive().allow(null),
   title: Joi.string().trim().min(1).max(255),
   description: Joi.string().allow('', null),
   price: Joi.number().min(0),
-  category: Joi.string().trim().min(1),
+  category: Joi.string().trim().min(1).max(MAX_CATEGORY_LENGTH),
   type: Joi.string().valid(...PRODUCT_TYPES),
   address: Joi.string().allow('', null),
   coordinate: Joi.string().allow('', null),
@@ -61,6 +72,7 @@ module.exports = {
   productIdParams,
   productImageParams,
   productTypeParams,
+  productFilterOptions,
   productSearchParams,
   productFilters,
   myProductFilters,

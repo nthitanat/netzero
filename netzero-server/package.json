@@ -29,7 +29,7 @@
     "joi": "^17.11.0",
     "jsonwebtoken": "^9.0.2",
     "morgan": "^1.10.0",
-    "multer": "^2.0.2",
+    "multer": "2.5.0",
     "mysql2": "^3.6.3",
     "oauth4webapi": "3.8.8",
     "sharp": "0.33.5"

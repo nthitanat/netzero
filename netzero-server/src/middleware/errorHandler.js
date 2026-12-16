@@ -9,28 +9,38 @@ const AUTH_MESSAGES = Object.freeze({
 });
 
 function errorHandler(error, req, res, next) {
-  if (res.headersSent) return next(error);
+  if (res.destroyed) return;
+  if (res.headersSent) return res.destroy();
   const typed = Object.hasOwn(ERROR_STATUS, error.code);
   console.error('Request error:', {
     requestId: req.id,
     name: error.name,
-    code: req.sensitiveAuth ? (typed ? error.code : 'AUTH_REQUEST_FAILED') : error.code,
-    ...(!req.sensitiveAuth && { message: error.message })
+    code: typed ? error.code : 'REQUEST_FAILED'
   });
 
-  if (error.code === 'AUTH_OVERLOADED') res.set('Retry-After', '1');
+  if (error.code === 'AUTH_OVERLOADED' || error.code === 'SERVICE_BUSY')
+    res.set('Retry-After', '1');
   let statusCode = (typed && ERROR_STATUS[error.code]) || error.statusCode || 500;
-  let message = AUTH_MESSAGES[error.code] || (error.statusCode && (!req.sensitiveAuth || statusCode < 500)
-    ? error.message : 'Internal server error');
+  let message =
+    AUTH_MESSAGES[error.code] ||
+    (error.statusCode && (!req.sensitiveAuth || statusCode < 500)
+      ? error.message
+      : 'Internal server error');
   let code = typed || error.statusCode ? error.code : undefined;
 
-  if (error.code === 'ER_DUP_ENTRY') {
+  if (error.type === 'entity.too.large') {
+    statusCode = 413;
+    message = 'Request body is too large';
+    code = 'PAYLOAD_TOO_LARGE';
+  } else if (error.code === 'ER_DUP_ENTRY') {
     statusCode = 409;
     message = 'Duplicate field value entered';
     code = 'CONFLICT';
-  } else if (error.name === 'ValidationError') {
+  } else if (error.name === 'ValidationError' && error.errors) {
     statusCode = 400;
-    message = Object.values(error.errors).map(value => value.message).join(', ');
+    message = Object.values(error.errors)
+      .map((value) => value.message)
+      .join(', ');
     code = 'VALIDATION';
   } else if (error instanceof SyntaxError && error.status === 400 && 'body' in error) {
     statusCode = 400;
@@ -59,7 +69,9 @@ function notFound(req, res) {
 
 function asyncHandler(handler) {
   return (req, res, next) => {
-    Promise.resolve().then(() => handler(req, res, next)).catch(next);
+    Promise.resolve()
+      .then(() => handler(req, res, next))
+      .catch(next);
   };
 }
 

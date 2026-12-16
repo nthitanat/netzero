@@ -7,6 +7,7 @@ CREATE TABLE `events` (
   `location` varchar(255) DEFAULT NULL,
   `category` varchar(100) DEFAULT NULL,
   `organizer` varchar(255) DEFAULT NULL,
+  organizer_user_id int DEFAULT NULL,
   `contact_email` varchar(255) DEFAULT NULL,
   `contact_phone` varchar(20) DEFAULT NULL,
   `max_participants` int DEFAULT '0',
@@ -21,5 +22,7 @@ CREATE TABLE `events` (
   KEY `idx_events_category` (`category`),
   KEY `idx_events_status` (`status`),
   KEY `idx_events_isRecommended` (`isRecommended`),
-  KEY `idx_events_created_at` (`created_at`)
+  KEY `idx_events_created_at` (`created_at`),
+  KEY idx_events_organizer_user_id (organizer_user_id),
+  CONSTRAINT fk_events_organizer FOREIGN KEY (organizer_user_id) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

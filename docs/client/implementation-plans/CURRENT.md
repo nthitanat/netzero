@@ -1,6 +1,9 @@
 # NetZero client implementation plans
 
-**Updated:** 2026-11-10 Asia/Bangkok
+**Updated:** 2026-11-17 Asia/Bangkok
+
+- Client API transport, cache and retry checks are covered by the proposed [NetZero API pipeline plan](../../server/implementation-plans/2026-11-17-api-pipeline-reliability-and-security.md#task-1-establish-the-shared-request-lifecycle).
+- Marketplace loading and public catalog response changes are proposed in the Products API reliability and security plan. [Storefront tasks](../../server/implementation-plans/2026-11-17-products-api-reliability-and-security.md#task-4-replace-the-storefront-catalog-walk-with-compact-requests).
 
 - Shared identity Phase 0: Prepared for review; application implementation not started. [Root contracts](../../../../docs/server/implementation-plans/2026-11-10-federation-phase0-contracts.md), [execution tasks](../../../../docs/server/implementation-plans/2026-11-10-federation-execution.md).
 

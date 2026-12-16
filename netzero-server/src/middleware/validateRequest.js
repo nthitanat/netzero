@@ -10,11 +10,9 @@ function validateRequest(schemas = {}) {
         stripUnknown: true
       });
       if (error) {
-        return res.status(400).json({
-          success: false,
-          message: error.details.map(detail => detail.message).join('; '),
-          timestamp: new Date().toISOString()
-        });
+        const invalidRequest = new Error(error.details.map((detail) => detail.message).join('; '));
+        invalidRequest.statusCode = 400;
+        return next(invalidRequest);
       }
       validated[key] = value;
     }

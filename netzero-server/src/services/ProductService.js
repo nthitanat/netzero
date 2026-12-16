@@ -1,12 +1,15 @@
 const config = require('../config/env');
 const Product = require('../models/Product');
 const ProductImage = require('../models/ProductImage');
+const ProductImageRetirement = require('../models/ProductImageRetirement');
 const imageStorage = require('../adapters/productImageStorage');
-const { withTransaction } = require('../config/database');
+const { withProductDatabaseWork } = require('../config/productDatabaseWork');
 const { applicationError } = require('../errors/applicationError');
 
 const DEFAULT_PAGE_SIZE = config.pagination.defaultPageSize;
 const MAX_PAGE_SIZE = config.pagination.maxPageSize;
+const MAX_CATEGORIES = 100;
+const IMAGE_RETIREMENT_GRACE_MS = 24 * 60 * 60 * 1000;
 
 function actorId(actor) {
   return actor.userId ?? actor.id;
@@ -31,94 +34,210 @@ function assertCanEdit(actor, product) {
   }
 }
 
-async function listProducts({ filters = {} }) {
-  return attachImages(await Product.findAll({ ...filters, ...pageOptions(filters) }));
+async function listProducts({ filters = {} }, context) {
+  return withProductDatabaseWork(
+    {
+      kind: 'read',
+      async operation(tx) {
+        return attachImages(
+          await Product.findAll({ ...filters, ...pageOptions(filters) }, { tx }),
+          { tx }
+        );
+      }
+    },
+    context
+  );
 }
 
-async function getProductById({ productId }) {
-  return attachOne(await requireProduct(productId));
+async function getProductById({ productId }, context) {
+  return withProductDatabaseWork(
+    {
+      kind: 'read',
+      async operation(tx) {
+        return attachOne(await requireProduct(productId, { tx }), { tx });
+      }
+    },
+    context
+  );
 }
 
-async function attachImages(products) {
+async function attachImages(products, { tx }) {
   if (!products.length) return products;
-  const rows = await ProductImage.findForProducts(products.map(product => product.productId));
+  const rows = await ProductImage.findFixedRolesForProducts(
+    { productIds: products.map((product) => product.productId) },
+    { tx }
+  );
   const byProduct = new Map();
   for (const row of rows) {
     if (!byProduct.has(row.productId)) byProduct.set(row.productId, []);
     byProduct.get(row.productId).push(row);
   }
-  return products.map(product => ({ ...product, images: byProduct.get(product.productId) || [] }));
+  return products.map((product) => ({
+    ...product,
+    images: byProduct.get(product.productId) || []
+  }));
 }
 
-async function attachOne(product) {
-  return (await attachImages([product]))[0];
+async function attachOne(product, { tx }) {
+  return (await attachImages([product], { tx }))[0];
 }
 
-async function createProduct({ actor, data }) {
-  const productId = await Product.insert({ ...data, ownerId: actorId(actor) });
-  return attachOne(await Product.findById(productId));
-}
-
-async function updateProduct({ actor, productId, updates }) {
-  await withTransaction(async (tx) => {
-    if (!await Product.lockById(productId, { tx })) {
-      throw applicationError('NOT_FOUND', 'Product not found');
-    }
-    const current = await requireProduct(productId, { tx });
-    assertCanEdit(actor, current);
-    const nextUpdates = { ...updates };
-    if (updates.stockQuantity !== undefined) {
-      const assignedQuantity = current.stockQuantity - current.unassignedStockQuantity;
-      const unassignedStockQuantity = updates.stockQuantity - assignedQuantity;
-      if (unassignedStockQuantity < 0) {
-        throw applicationError('CONFLICT', 'Stock quantity cannot be lower than assigned stock');
+async function createProduct({ actor, data }, context) {
+  return withProductDatabaseWork(
+    {
+      kind: 'write',
+      async operation(tx) {
+        const productId = await Product.insert({ ...data, ownerId: actorId(actor) }, { tx });
+        return attachOne(await requireProduct(productId, { tx }), { tx });
       }
-      nextUpdates.unassignedStockQuantity = unassignedStockQuantity;
-    }
-    await Product.updateById({ productId, ownerId: current.ownerId, updates: nextUpdates }, { tx });
-  });
-  return attachOne(await Product.findById(productId));
+    },
+    context
+  );
 }
 
-async function deleteProduct({ actor, productId }) {
-  const product = await requireProduct(productId);
+async function lockProductForWrite({ productId, actor }, { tx }) {
+  if (!(await Product.lockById(productId, { tx }))) {
+    throw applicationError('NOT_FOUND', 'Product not found');
+  }
+  const product = await requireProduct(productId, { tx });
   assertCanEdit(actor, product);
-  const didDelete = await Product.deleteById({ productId, ownerId: product.ownerId });
-  if (!didDelete) throw applicationError('NOT_FOUND', 'Product not found or access denied');
+  return product;
 }
 
-async function getMyProducts({ actor, filters = {} }) {
-  return attachImages(await Product.findAll({ ...filters, ownerId: actorId(actor), ...pageOptions(filters) }));
+async function updateProduct({ actor, productId, updates }, context) {
+  return withProductDatabaseWork(
+    {
+      kind: 'write',
+      async operation(tx) {
+        const current = await lockProductForWrite({ productId, actor }, { tx });
+        const nextUpdates = { ...updates };
+        if (updates.stockQuantity !== undefined) {
+          const assignedQuantity = current.stockQuantity - current.unassignedStockQuantity;
+          const unassignedStockQuantity = updates.stockQuantity - assignedQuantity;
+          if (unassignedStockQuantity < 0) {
+            throw applicationError(
+              'CONFLICT',
+              'Stock quantity cannot be lower than assigned stock'
+            );
+          }
+          nextUpdates.unassignedStockQuantity = unassignedStockQuantity;
+        }
+        if (
+          !(await Product.updateById(
+            { productId, ownerId: current.ownerId, updates: nextUpdates },
+            { tx }
+          ))
+        ) {
+          throw applicationError('NOT_FOUND', 'Product not found or access denied');
+        }
+        return attachOne(await requireProduct(productId, { tx }), { tx });
+      }
+    },
+    context
+  );
 }
 
-async function searchProducts({ searchTerm, filters = {} }) {
-  return attachImages(await Product.findAll({ ...filters, searchTerm, ...pageOptions(filters) }));
+async function recordRetirement({ productId, relativePath }, { tx }) {
+  const deleteAfter = new Date(
+    Date.now() + Math.max(IMAGE_RETIREMENT_GRACE_MS, config.cache.imageMaxAgeSeconds * 1000)
+  );
+  await ProductImageRetirement.enqueue({ productId, relativePath, deleteAfter }, { tx });
 }
 
-async function getRecommendedProducts({ page }) {
-  return attachImages(await Product.findAll({ isRecommended: true, ...pageOptions(page) }));
+async function deleteProduct({ actor, productId }, context) {
+  return withProductDatabaseWork(
+    {
+      kind: 'write',
+      async operation(tx) {
+        const product = await lockProductForWrite({ productId, actor }, { tx });
+        if (config.productImages.retirementEnabled) {
+          const images = await ProductImage.findForProducts([productId], { tx });
+          for (const { relativePath } of images)
+            await recordRetirement({ productId, relativePath }, { tx });
+        }
+        const didDelete = await Product.deleteById({ productId, ownerId: product.ownerId }, { tx });
+        if (!didDelete) throw applicationError('NOT_FOUND', 'Product not found or access denied');
+      }
+    },
+    context
+  );
 }
 
-async function getProductsByType({ type, page }) {
-  return attachImages(await Product.findAll({ type, ...pageOptions(page) }));
+async function getMyProducts({ actor, filters = {} }, context) {
+  return listProducts({ filters: { ...filters, ownerId: actorId(actor) } }, context);
 }
 
-async function getProductImagePath({ productId, imageKind, imageId }) {
+async function searchProducts({ searchTerm, filters = {} }, context) {
+  return listProducts({ filters: { ...filters, searchTerm } }, context);
+}
+
+async function getRecommendedProducts({ page }, context) {
+  return listProducts({ filters: { ...page, isRecommended: true } }, context);
+}
+
+async function getProductsByType({ type, page }, context) {
+  return listProducts({ filters: { ...page, type } }, context);
+}
+
+async function listProductFilterOptions({ type }, context) {
+  return withProductDatabaseWork(
+    {
+      kind: 'read',
+      async operation(tx) {
+        const categories = await Product.findDistinctCategories(
+          { type, limit: MAX_CATEGORIES + 1 },
+          { tx }
+        );
+        return {
+          categories: categories.slice(0, MAX_CATEGORIES),
+          hasMoreCategories: categories.length > MAX_CATEGORIES,
+          regions: []
+        };
+      }
+    },
+    context
+  );
+}
+
+async function getProductImagePath({ productId, imageKind, imageId }, context) {
   const role = imageKind === 'images' ? 'gallery' : imageKind;
-  const image = await ProductImage.findOne({ productId, role, imageId });
-  if (image) return { filePath: imageStorage.resolveStoragePath(image.relativePath),
-    mimetype: image.mimetype, version: image.version };
-  if (!config.imageMetadataReadsEnabled) {
+  const image = await withProductDatabaseWork(
+    {
+      kind: 'read',
+      async operation(tx) {
+        const indexed = await ProductImage.findOne({ productId, role, imageId }, { tx });
+        if (!indexed && !config.productImages.readsEnabled) await requireProduct(productId, { tx });
+        return indexed;
+      }
+    },
+    context
+  );
+  if (image)
+    return {
+      filePath: imageStorage.resolveStoragePath(image.relativePath),
+      mimetype: image.mimetype,
+      version: image.version
+    };
+  if (!config.productImages.readsEnabled) {
+    context?.signal?.throwIfAborted();
     const legacy = await imageStorage.findImage({ productId, imageKind, imageId });
     if (legacy) return legacy;
   }
   throw applicationError('NOT_FOUND', 'Product image file not found');
 }
 
-async function listProductImages({ productId }) {
-  await requireProduct(productId);
-  const images = await ProductImage.listGallery(productId);
-  const responseImages = images.map(image => ({
+async function listProductImages({ productId }, context) {
+  const images = await withProductDatabaseWork(
+    {
+      kind: 'read',
+      async operation(tx) {
+        await requireProduct(productId, { tx });
+        return ProductImage.listGallery(productId, { tx });
+      }
+    },
+    context
+  );
+  const responseImages = images.map((image) => ({
     imageId: image.imageId,
     filename: image.relativePath.split('/').at(-1),
     size: image.size,
@@ -126,33 +245,65 @@ async function listProductImages({ productId }) {
     lastModified: image.lastModified,
     displayPosition: image.displayPosition
   }));
-  if (!config.imageMetadataReadsEnabled) {
+  if (!config.productImages.readsEnabled) {
+    context?.signal?.throwIfAborted();
     const legacy = await imageStorage.listImages(productId);
-    const indexed = new Set(responseImages.map(image => image.imageId));
-    responseImages.push(...legacy.filter(image => !indexed.has(image.imageId)));
-    responseImages.sort((left, right) => (left.displayPosition ?? left.imageId) -
-      (right.displayPosition ?? right.imageId));
+    const indexed = new Set(responseImages.map((image) => image.imageId));
+    responseImages.push(...legacy.filter((image) => !indexed.has(image.imageId)));
+    responseImages.sort(
+      (left, right) =>
+        (left.displayPosition ?? left.imageId) - (right.displayPosition ?? right.imageId)
+    );
   }
   return responseImages;
 }
 
-async function uploadProductImages({ actor, productId, files, imageKind }) {
+async function authorizeProductImageUpload({ actor, productId }, context) {
+  if (!config.productImages.uploadsEnabled) {
+    throw applicationError(
+      'EXTERNAL',
+      'Product image uploads are paused for image metadata migration'
+    );
+  }
+  await withProductDatabaseWork(
+    {
+      kind: 'read',
+      async operation(tx) {
+        const product = await requireProduct(productId, { tx });
+        assertCanEdit(actor, product);
+      }
+    },
+    context
+  );
+}
+
+async function uploadProductImages({ actor, productId, files, imageKind }, context) {
   const uploadedFiles = [];
-  let oldPath = null;
   try {
-    if (!config.imageMetadataUploadsEnabled) {
-      throw applicationError('EXTERNAL', 'Product image uploads are paused for image metadata migration');
-    }
-    const product = await requireProduct(productId);
-    assertCanEdit(actor, product);
+    await authorizeProductImageUpload({ actor, productId }, context);
     if (!files.length) {
-      throw applicationError('VALIDATION', imageKind === 'images' ? 'No files uploaded' : 'No file uploaded');
+      throw applicationError(
+        'VALIDATION',
+        imageKind === 'images' ? 'No files uploaded' : 'No file uploaded'
+      );
     }
-    const imageIds = imageKind === 'images'
-      ? await withTransaction(async tx => ProductImage.reserveGalleryNumbers(productId, files.length, { tx }))
-      : [];
-    if (imageKind === 'images' && !imageIds) throw applicationError('NOT_FOUND', 'Product not found');
+    const imageIds =
+      imageKind === 'images'
+        ? await withProductDatabaseWork(
+            {
+              kind: 'write',
+              async operation(tx) {
+                await lockProductForWrite({ productId, actor }, { tx });
+                return ProductImage.reserveGalleryNumbers(productId, files.length, { tx });
+              }
+            },
+            context
+          )
+        : [];
+    if (imageKind === 'images' && !imageIds)
+      throw applicationError('NOT_FOUND', 'Product not found');
     for (const [position, file] of files.entries()) {
+      context?.signal?.throwIfAborted();
       const uploadedFile = await imageStorage.commitUpload({
         file,
         productId,
@@ -161,34 +312,60 @@ async function uploadProductImages({ actor, productId, files, imageKind }) {
       });
       uploadedFiles.push(uploadedFile);
     }
-    await withTransaction(async tx => {
-      // Serialize replacements for one product, including concurrent fixed-role uploads.
-      if (!await Product.lockById(productId, { tx })) throw applicationError('NOT_FOUND', 'Product not found');
-      if (imageKind === 'images') {
-        await ProductImage.insertGallery(uploadedFiles.map(file => ({
-          productId, imageId: file.index, displayPosition: file.index,
-          relativePath: file.storagePath, mimetype: file.mimetype, size: file.size,
-          fileModifiedMs: file.fileModifiedMs
-        })), { tx });
-      } else {
-        const file = uploadedFiles[0];
-        oldPath = await ProductImage.replaceFixed({ productId, role: imageKind,
-          relativePath: file.storagePath, mimetype: file.mimetype, size: file.size,
-          fileModifiedMs: file.fileModifiedMs }, { tx });
-      }
-    });
-    if (oldPath) await imageStorage.discardStoredImage(oldPath).catch(error => {
-      console.error('Failed to remove replaced product image:', error);
-    });
+    await withProductDatabaseWork(
+      {
+        kind: 'write',
+        async operation(tx) {
+          await lockProductForWrite({ productId, actor }, { tx });
+          if (imageKind === 'images') {
+            await ProductImage.insertGallery(
+              uploadedFiles.map((file) => ({
+                productId,
+                imageId: file.index,
+                displayPosition: file.index,
+                relativePath: file.storagePath,
+                mimetype: file.mimetype,
+                size: file.size,
+                fileModifiedMs: file.fileModifiedMs
+              })),
+              { tx }
+            );
+          } else {
+            const file = uploadedFiles[0];
+            const previousPath = await ProductImage.replaceFixed(
+              {
+                productId,
+                role: imageKind,
+                relativePath: file.storagePath,
+                mimetype: file.mimetype,
+                size: file.size,
+                fileModifiedMs: file.fileModifiedMs
+              },
+              { tx }
+            );
+            if (previousPath && config.productImages.retirementEnabled) {
+              await recordRetirement({ productId, relativePath: previousPath }, { tx });
+            }
+          }
+        }
+      },
+      context
+    );
     return uploadedFiles;
   } catch (error) {
-    await Promise.all(uploadedFiles.map(file =>
-      imageStorage.discardStoredImage(file.storagePath)
-    )).catch(cleanupError => {
-      console.error('Failed to remove committed product images:', cleanupError);
-    });
-    await imageStorage.discardUploads(files).catch(cleanupError => {
-      console.error('Failed to remove staged product images:', cleanupError);
+    if (!error.commitOutcomeUnknown) {
+      await Promise.allSettled(
+        uploadedFiles.map((file) => imageStorage.discardStoredImage(file.storagePath))
+      ).then((results) => {
+        if (results.some((result) => result.status === 'rejected')) {
+          console.error('Unable to discard unreferenced product images', {
+            requestId: context?.requestId
+          });
+        }
+      });
+    }
+    await imageStorage.discardUploads(files).catch(() => {
+      console.error('Unable to discard staged product images', { requestId: context?.requestId });
     });
     if (error.code === 'INVALID_IMAGE') {
       throw applicationError('VALIDATION', error.message);
@@ -207,7 +384,9 @@ module.exports = {
   searchProducts,
   getRecommendedProducts,
   getProductsByType,
+  listProductFilterOptions,
   getProductImagePath,
   listProductImages,
+  authorizeProductImageUpload,
   uploadProductImages
 };

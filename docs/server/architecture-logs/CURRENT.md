@@ -1,6 +1,14 @@
 # NetZero server architecture handoff
 
-**Updated:** 2026-11-14 Asia/Bangkok
+**Updated:** 2026-11-18 Asia/Bangkok
+
+- The local Products retest compares timed reads, image delivery, write races, admission limits, and query plans against November 15. [Retest and differences](code-changes/2026-11-18-products-api-local-retest.md).
+
+- Both API apps use the common request lifecycle and CI convention check. The local candidate covers Products, event authorization, federation routes, surveys and diagnostics. Required event upgrades restored startup on the persisted workspace database. [Implementation and verification](code-changes/2026-11-17-api-pipeline-implementation.md).
+
+- The Products API review records local and production benchmarks and an OWASP audit of the proposed changes, including resource limits, authorization, image delivery and cache safety. [Products API review](code-changes/2026-11-15-products-api-concurrency-review.md) · [OWASP plan audit](code-changes/2026-11-15-products-api-concurrency-review.md#owasp-plan-audit).
+
+- NetZero buyer setup, proof-based linking, independent local auth, refresh replay protection and chat verification ran locally and in production. [Verification results](../../../../docs/server/architecture-logs/code-changes/2026-11-15-federation-feature-security-verification.md).
 
 - [Jenkins auth deployment contract](code-changes/2026-11-14-jenkins-auth-deploy-contract.md): the helper accepts the revised production environment and preserves the optional frontend flag. The deployment suite passed locally.
 

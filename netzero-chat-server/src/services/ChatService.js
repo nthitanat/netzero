@@ -1,20 +1,27 @@
 const { version } = require('../../package.json');
 
+const { createProviderAdmission } = require('../config/providerAdmission');
+
 const ANONYMOUS_USER_ID = 'anonymous';
 
 function createChatService({ welcomeClient, getUptime = process.uptime } = {}) {
   const provider = welcomeClient || require('../adapters/openAiWelcomeClient');
 
-  async function getWelcome({ actor, chatId, message }) {
+  const withWelcomeAdmission = createProviderAdmission(4);
+
+  async function getWelcome({ actor, chatId, message }, context) {
+    context?.signal?.throwIfAborted();
     const userId = actor ? (actor.userId ?? actor.id) : ANONYMOUS_USER_ID;
     const inputText = message || `Generate a welcome message for user ${userId} in chat ${chatId}`;
     try {
-      const welcomeMessage = await provider.generateWelcomeResponse({
-        userId, chatId, inputText
-      });
+      const welcomeMessage = await withWelcomeAdmission(
+        () => provider.generateWelcomeResponse({ userId, chatId, inputText }, context),
+        context
+      );
       return { chatId, userId, welcomeMessage };
     } catch (error) {
-      console.error('Welcome AI provider failed:', error);
+      context?.signal?.throwIfAborted();
+      console.warn('Welcome AI provider unavailable', { requestId: context?.requestId });
       return { chatId, userId, welcomeMessage: `Welcome to ${chatId}! How can I help you today?` };
     }
   }

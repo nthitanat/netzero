@@ -1,74 +1,110 @@
 jest.mock('../models/Product', () => ({
-  findById: jest.fn(), findAll: jest.fn(), insert: jest.fn(), lockById: jest.fn(),
-  updateById: jest.fn(), deleteById: jest.fn()
+  findById: jest.fn(),
+  findAll: jest.fn(),
+  insert: jest.fn(),
+  lockById: jest.fn(),
+  updateById: jest.fn(),
+  deleteById: jest.fn()
 }));
 jest.mock('../models/ProductImage', () => ({
-  findForProducts: jest.fn(), findOne: jest.fn(), listGallery: jest.fn(),
-  reserveGalleryNumbers: jest.fn(), insertGallery: jest.fn(), replaceFixed: jest.fn()
+  findForProducts: jest.fn(),
+  findFixedRolesForProducts: jest.fn(),
+  findOne: jest.fn(),
+  listGallery: jest.fn(),
+  reserveGalleryNumbers: jest.fn(),
+  insertGallery: jest.fn(),
+  replaceFixed: jest.fn()
 }));
 jest.mock('../adapters/productImageStorage', () => ({
-  commitUpload: jest.fn(), discardUploads: jest.fn(), discardStoredImage: jest.fn(),
-  resolveStoragePath: jest.fn()
+  commitUpload: jest.fn(),
+  discardUploads: jest.fn(),
+  discardStoredImage: jest.fn(),
+  resolveStoragePath: jest.fn(),
+  findImage: jest.fn()
 }));
-jest.mock('../config/database', () => ({ withTransaction: jest.fn() }));
+jest.mock('../config/database', () => ({
+  withTransaction: jest.fn(),
+  withDatabaseRead: jest.fn()
+}));
+jest.mock('../models/ProductImageRetirement', () => ({ enqueue: jest.fn() }), { virtual: true });
 
 const Product = require('../models/Product');
 const ProductImage = require('../models/ProductImage');
 const imageStorage = require('../adapters/productImageStorage');
+const retirement = require('../models/ProductImageRetirement');
 const config = require('../config/env');
-const { withTransaction } = require('../config/database');
+const { withTransaction, withDatabaseRead } = require('../config/database');
 const Service = require('./ProductService');
 
 const actor = { userId: 7, role: 'user' };
 const product = {
-  productId: 2, ownerId: 7, stockQuantity: 10, unassignedStockQuantity: 6
+  productId: 2,
+  ownerId: 7,
+  stockQuantity: 10,
+  unassignedStockQuantity: 6
 };
 const tx = { execute: jest.fn() };
 
 beforeEach(() => {
   jest.clearAllMocks();
-  config.imageMetadataUploadsEnabled = true;
-  withTransaction.mockImplementation(operation => operation(tx));
+  config.productImages.uploadsEnabled = true;
+  config.productImages.readsEnabled = true;
+  config.productImages.retirementEnabled = false;
+  withTransaction.mockImplementation((operation) => operation(tx));
+  withDatabaseRead.mockImplementation((operation) => operation(tx));
   Product.lockById.mockResolvedValue(true);
   Product.findById.mockResolvedValue(product);
   Product.updateById.mockResolvedValue(true);
   imageStorage.discardUploads.mockResolvedValue();
   imageStorage.discardStoredImage.mockResolvedValue();
   ProductImage.findForProducts.mockResolvedValue([]);
+  ProductImage.findFixedRolesForProducts.mockResolvedValue([]);
   ProductImage.reserveGalleryNumbers.mockResolvedValue([3, 4]);
 });
 
 test('migration pause rejects uploads and removes staged files', async () => {
-  config.imageMetadataUploadsEnabled = false;
+  config.productImages.uploadsEnabled = false;
   const files = [{ path: '/tmp/staged.png' }];
-  await expect(Service.uploadProductImages({ actor, productId: 2, files,
-    imageKind: 'thumbnail' })).rejects.toMatchObject({ code: 'EXTERNAL', statusCode: 503 });
+  await expect(
+    Service.uploadProductImages({ actor, productId: 2, files, imageKind: 'thumbnail' })
+  ).rejects.toMatchObject({ code: 'EXTERNAL', statusCode: 503 });
   expect(imageStorage.discardUploads).toHaveBeenCalledWith(files);
   expect(imageStorage.commitUpload).not.toHaveBeenCalled();
 });
 
 test('stock update preserves units assigned to events', async () => {
   await Service.updateProduct({ actor, productId: 2, updates: { stockQuantity: 8 } });
-  expect(Product.updateById).toHaveBeenCalledWith({
-    productId: 2,
-    ownerId: 7,
-    updates: { stockQuantity: 8, unassignedStockQuantity: 4 }
-  }, { tx });
+  expect(Product.updateById).toHaveBeenCalledWith(
+    {
+      productId: 2,
+      ownerId: 7,
+      updates: { stockQuantity: 8, unassignedStockQuantity: 4 }
+    },
+    { tx }
+  );
 });
 
 test('stock cannot be reduced below assigned units', async () => {
-  await expect(Service.updateProduct({
-    actor, productId: 2, updates: { stockQuantity: 3 }
-  })).rejects.toMatchObject({ code: 'CONFLICT' });
+  await expect(
+    Service.updateProduct({
+      actor,
+      productId: 2,
+      updates: { stockQuantity: 3 }
+    })
+  ).rejects.toMatchObject({ code: 'CONFLICT' });
   expect(Product.updateById).not.toHaveBeenCalled();
 });
 
 test('upload by non-owner discards staged file', async () => {
   const files = [{ path: '/tmp/staged.png' }];
-  await expect(Service.uploadProductImages({
-    actor: { userId: 8, role: 'user' }, productId: 2, files,
-    imageKind: 'thumbnail'
-  })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(
+    Service.uploadProductImages({
+      actor: { userId: 8, role: 'user' },
+      productId: 2,
+      files,
+      imageKind: 'thumbnail'
+    })
+  ).rejects.toMatchObject({ code: 'FORBIDDEN' });
   expect(imageStorage.discardUploads).toHaveBeenCalledWith(files);
   expect(imageStorage.commitUpload).not.toHaveBeenCalled();
 });
@@ -78,51 +114,138 @@ test('partial image upload failure removes newly committed images', async () => 
   imageStorage.commitUpload
     .mockResolvedValueOnce({ index: 3, storagePath: 'products/images/2/new.jpg' })
     .mockRejectedValueOnce(new Error('disk full'));
-  await expect(Service.uploadProductImages({
-    actor, productId: 2, files, imageKind: 'images'
-  })).rejects.toThrow('disk full');
+  await expect(
+    Service.uploadProductImages({
+      actor,
+      productId: 2,
+      files,
+      imageKind: 'images'
+    })
+  ).rejects.toThrow('disk full');
   expect(imageStorage.discardStoredImage).toHaveBeenCalledWith('products/images/2/new.jpg');
   expect(imageStorage.discardUploads).toHaveBeenCalledWith(files);
 });
 
-test('list fetches all image rows in one batch', async () => {
+test('list fetches fixed image roles in one batch', async () => {
   Product.findAll.mockResolvedValue([{ productId: 2 }, { productId: 3 }]);
-  ProductImage.findForProducts.mockResolvedValue([{ productId: 2, role: 'thumbnail' }]);
+  ProductImage.findFixedRolesForProducts.mockResolvedValue([{ productId: 2, role: 'thumbnail' }]);
   const products = await Service.listProducts({ filters: {} });
-  expect(ProductImage.findForProducts).toHaveBeenCalledTimes(1);
-  expect(ProductImage.findForProducts).toHaveBeenCalledWith([2, 3]);
-  expect(products.map(item => item.images.length)).toEqual([1, 0]);
+  expect(ProductImage.findFixedRolesForProducts).toHaveBeenCalledTimes(1);
+  expect(ProductImage.findFixedRolesForProducts).toHaveBeenCalledWith(
+    { productIds: [2, 3] },
+    { tx }
+  );
+  expect(products.map((item) => item.images.length)).toEqual([1, 0]);
 });
 
-test('fixed replacement publishes metadata then removes the old file', async () => {
+test('fixed replacement preserves the former file for in-flight readers', async () => {
   const file = { path: '/tmp/new.jpg' };
-  imageStorage.commitUpload.mockResolvedValue({ storagePath: 'products/thumbnail/2/new.jpg', size: 8,
-    mimetype: 'image/jpeg' });
+  imageStorage.commitUpload.mockResolvedValue({
+    storagePath: 'products/thumbnail/2/new.jpg',
+    size: 8,
+    mimetype: 'image/jpeg'
+  });
   ProductImage.replaceFixed.mockResolvedValue('products/thumbnail/2/old.png');
   await Service.uploadProductImages({ actor, productId: 2, files: [file], imageKind: 'thumbnail' });
-  expect(ProductImage.replaceFixed).toHaveBeenCalledWith(expect.objectContaining({
-    relativePath: 'products/thumbnail/2/new.jpg'
-  }), { tx });
-  expect(imageStorage.discardStoredImage).toHaveBeenCalledWith('products/thumbnail/2/old.png');
+  expect(ProductImage.replaceFixed).toHaveBeenCalledWith(
+    expect.objectContaining({
+      relativePath: 'products/thumbnail/2/new.jpg'
+    }),
+    { tx }
+  );
+  expect(imageStorage.discardStoredImage).not.toHaveBeenCalled();
 });
 
 test('database failure removes a newly written replacement, leaving old file', async () => {
   const file = { path: '/tmp/new.jpg' };
   imageStorage.commitUpload.mockResolvedValue({ storagePath: 'products/cover/2/new.jpg' });
   ProductImage.replaceFixed.mockRejectedValue(new Error('database failure'));
-  await expect(Service.uploadProductImages({ actor, productId: 2, files: [file],
-    imageKind: 'cover' })).rejects.toThrow('database failure');
+  await expect(
+    Service.uploadProductImages({ actor, productId: 2, files: [file], imageKind: 'cover' })
+  ).rejects.toThrow('database failure');
   expect(imageStorage.discardStoredImage).toHaveBeenCalledWith('products/cover/2/new.jpg');
   expect(imageStorage.discardStoredImage).toHaveBeenCalledTimes(1);
 });
 
 test('invalid image content returns a validation error and removes the staged upload', async () => {
   const files = [{ path: '/tmp/fake.jpg' }];
-  imageStorage.commitUpload.mockRejectedValueOnce(Object.assign(new Error('Invalid or unsupported image file'), {
-    code: 'INVALID_IMAGE'
-  }));
-  await expect(Service.uploadProductImages({
-    actor, productId: 2, files, imageKind: 'thumbnail'
-  })).rejects.toMatchObject({ code: 'VALIDATION', statusCode: 400 });
+  imageStorage.commitUpload.mockRejectedValueOnce(
+    Object.assign(new Error('Invalid or unsupported image file'), {
+      code: 'INVALID_IMAGE'
+    })
+  );
+  await expect(
+    Service.uploadProductImages({
+      actor,
+      productId: 2,
+      files,
+      imageKind: 'thumbnail'
+    })
+  ).rejects.toMatchObject({ code: 'VALIDATION', statusCode: 400 });
   expect(imageStorage.discardUploads).toHaveBeenCalledWith(files);
+});
+
+test('legacy image fallback cannot serve a retained file after its product was deleted', async () => {
+  config.productImages.readsEnabled = false;
+  Product.findById.mockResolvedValue(null);
+  ProductImage.findOne.mockResolvedValue(null);
+  imageStorage.findImage.mockResolvedValue({ filePath: '/tmp/upload.jpg', mimetype: 'image/jpeg' });
+  await expect(
+    Service.getProductImagePath({ productId: 2, imageKind: 'thumbnail' })
+  ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  expect(imageStorage.findImage).not.toHaveBeenCalled();
+});
+
+test('an update returns its snapshot without a second query after commit', async () => {
+  let updated = false;
+  Product.findById.mockImplementation(async () =>
+    updated ? { ...product, title: 'Updated' } : product
+  );
+  Product.updateById.mockImplementationOnce(async () => {
+    updated = true;
+    return true;
+  });
+  withTransaction.mockImplementationOnce(async (operation) => {
+    const value = await operation(tx);
+    Product.findById.mockResolvedValue(null);
+    return value;
+  });
+  await expect(
+    Service.updateProduct({ actor, productId: 2, updates: { title: 'Updated' } })
+  ).resolves.toMatchObject({ title: 'Updated' });
+});
+
+test('an uncertain image commit preserves the candidate file for reconciliation', async () => {
+  const file = { path: '/tmp/upload.jpg' };
+  imageStorage.commitUpload.mockResolvedValue({ storagePath: 'products/cover/2/new.jpg' });
+  ProductImage.replaceFixed.mockResolvedValue('products/cover/2/previous.jpg');
+  withTransaction.mockImplementationOnce(async (operation) => {
+    await operation(tx);
+    throw Object.assign(new Error('commit acknowledgement lost'), { commitOutcomeUnknown: true });
+  });
+  await expect(
+    Service.uploadProductImages({ actor, productId: 2, files: [file], imageKind: 'cover' })
+  ).rejects.toThrow('commit acknowledgement lost');
+  expect(imageStorage.discardStoredImage).not.toHaveBeenCalled();
+});
+
+test('replacing a fixed image records retirement on the metadata transaction', async () => {
+  config.productImages.retirementEnabled = true;
+  imageStorage.commitUpload.mockResolvedValue({ storagePath: 'products/thumbnail/2/new.jpg' });
+  ProductImage.replaceFixed.mockResolvedValue('products/thumbnail/2/old.jpg');
+  await Service.uploadProductImages({
+    actor,
+    productId: 2,
+    files: [{ path: '/tmp/staged' }],
+    imageKind: 'thumbnail'
+  });
+  expect(retirement.enqueue).toHaveBeenCalledWith(
+    {
+      productId: 2,
+      relativePath: 'products/thumbnail/2/old.jpg',
+      deleteAfter: expect.any(Date)
+    },
+    { tx }
+  );
+  expect(imageStorage.discardStoredImage).not.toHaveBeenCalled();
 });

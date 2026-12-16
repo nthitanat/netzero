@@ -5,6 +5,9 @@ export CI=true NODE_ENV=test
 export npm_config_cache="$PWD/.ci-npm-cache" npm_config_update_notifier=false
 
 python3 -m unittest discover -s tests/deployment -p 'test_*.py'
+npm ci --prefix tests/architecture --no-audit --no-fund
+node --test tests/architecture/*.test.cjs
+node tests/architecture/checkApiConventions.cjs
 npm ci --prefix netzero-server --no-audit --no-fund
 npm test --prefix netzero-server -- --runInBand
 find netzero-server/src -name '*.js' -exec node --check {} +

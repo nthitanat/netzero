@@ -7,7 +7,9 @@ jest.mock('../middleware/auth', () => ({
   authenticateSurveyMonkeyWebhook: (req, res, next) => next()
 }));
 jest.mock('../services/GlocalCheckinService', () => ({
-  verifyCheckin: jest.fn(), listCheckins: jest.fn(), receiveWebhook: jest.fn(),
+  verifyCheckin: jest.fn(),
+  listCheckins: jest.fn(),
+  receiveWebhook: jest.fn(),
   updateCheckin: jest.fn()
 }));
 
@@ -31,9 +33,11 @@ test('verification keeps the public response shape', async () => {
     .send({ email: 'A@Example.com' });
   expect(response.status).toBe(200);
   expect(response.body).toMatchObject({
-    success: true, message: 'Check-in verified', data: { completed: true }
+    success: true,
+    message: 'Check-in verified',
+    data: { completed: true }
   });
-  expect(Service.verifyCheckin).toHaveBeenCalledWith({ email: 'A@Example.com' });
+  expect(Service.verifyCheckin).toHaveBeenCalledWith({ email: 'A@Example.com' }, undefined);
 });
 
 test('invalid email is rejected before service execution', async () => {
@@ -55,4 +59,24 @@ test('legacy response ID spelling maps to internal camelCase', async () => {
     updates: { surveyMonkeyResponseId: 'response-1' }
   });
   expect(response.body.data.surveymonkey_response_id).toBe('response-1');
+});
+
+test('provider content type reaches the webhook and transient failure is not acknowledged', async () => {
+  const { applicationError } = require('../errors/applicationError');
+  Service.receiveWebhook.mockRejectedValue(applicationError('SERVICE_BUSY', 'Temporarily busy'));
+  const response = await request(app)
+    .post('/api/v1/glocal/webhooks/surveymonkey')
+    .set('Content-Type', 'application/vnd.surveymonkey.response.v1+json')
+    .send(
+      JSON.stringify({
+        event_type: 'response_completed',
+        resources: { survey_id: 's-1', response_id: 'r-1' }
+      })
+    );
+  expect(response.status).toBe(503);
+  expect(response.headers['retry-after']).toBe('1');
+  expect(Service.receiveWebhook).toHaveBeenCalledWith(
+    { surveyId: 's-1', responseId: 'r-1' },
+    undefined
+  );
 });

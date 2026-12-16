@@ -17,6 +17,7 @@ const IMAGE_FORMATS = Object.freeze({
 });
 const IMAGE_FILE_PATTERN = /^image_(\d+)\.(jpg|png|gif|webp)$/;
 const MAX_IMAGE_PIXELS = 40_000_000;
+const MAX_IMAGE_FRAMES = 128;
 
 function getUploadRoot() {
   return path.isAbsolute(config.upload.dir)
@@ -25,22 +26,29 @@ function getUploadRoot() {
 }
 
 function imageDirectory(productId, imageKind) {
-  return path.join(getUploadRoot(), 'products', IMAGE_KINDS[imageKind].directory, String(productId));
+  return path.join(
+    getUploadRoot(),
+    'products',
+    IMAGE_KINDS[imageKind].directory,
+    String(productId)
+  );
 }
 
 function imagePath({ productId, imageKind, imageId, extension }) {
   const kind = IMAGE_KINDS[imageKind];
   if (!kind) return null;
-  const filename = imageKind === 'images'
-    ? `image_${imageId}.${extension}`
-    : `${kind.prefix}_${productId}.${extension}`;
+  const filename =
+    imageKind === 'images'
+      ? `image_${imageId}.${extension}`
+      : `${kind.prefix}_${productId}.${extension}`;
   return path.join(imageDirectory(productId, imageKind), filename);
 }
 
 async function findImage({ productId, imageKind, imageId }) {
   if (!IMAGE_KINDS[imageKind]) return null;
   const directory = imageDirectory(productId, imageKind);
-  const prefix = imageKind === 'images' ? `image_${imageId}.` : `${IMAGE_KINDS[imageKind].prefix}_${productId}.`;
+  const prefix =
+    imageKind === 'images' ? `image_${imageId}.` : `${IMAGE_KINDS[imageKind].prefix}_${productId}.`;
   let filenames;
   try {
     filenames = await fs.readdir(directory);
@@ -48,13 +56,18 @@ async function findImage({ productId, imageKind, imageId }) {
     if (error.code === 'ENOENT') return null;
     throw error;
   }
-  const candidates = filenames.filter(filename => filename.startsWith(prefix) &&
-    Object.values(IMAGE_FORMATS).some(format => filename === `${prefix}${format.extension}`));
+  const candidates = filenames.filter(
+    (filename) =>
+      filename.startsWith(prefix) &&
+      Object.values(IMAGE_FORMATS).some((format) => filename === `${prefix}${format.extension}`)
+  );
   if (!candidates.length) return null;
-  const files = await Promise.all(candidates.map(async filename => ({
-    filename,
-    stats: await fs.stat(path.join(directory, filename))
-  })));
+  const files = await Promise.all(
+    candidates.map(async (filename) => ({
+      filename,
+      stats: await fs.stat(path.join(directory, filename))
+    }))
+  );
   files.sort((left, right) => right.stats.mtimeMs - left.stats.mtimeMs);
   const filename = files[0].filename;
   const filePath = path.join(directory, filename);
@@ -77,11 +90,15 @@ async function listImages(productId) {
     if (error.code === 'ENOENT') return [];
     throw error;
   }
-  const images = await Promise.all(filenames.filter(filename => IMAGE_FILE_PATTERN.test(filename)).map(async filename => {
-    const imageId = Number(filename.match(IMAGE_FILE_PATTERN)[1]);
-    const stats = await fs.stat(path.join(directory, filename));
-    return { imageId, filename, size: stats.size, exists: true, lastModified: stats.mtime };
-  }));
+  const images = await Promise.all(
+    filenames
+      .filter((filename) => IMAGE_FILE_PATTERN.test(filename))
+      .map(async (filename) => {
+        const imageId = Number(filename.match(IMAGE_FILE_PATTERN)[1]);
+        const stats = await fs.stat(path.join(directory, filename));
+        return { imageId, filename, size: stats.size, exists: true, lastModified: stats.mtime };
+      })
+  );
   const byId = new Map();
   for (const image of images) {
     if (!byId.has(image.imageId) || image.lastModified > byId.get(image.imageId).lastModified) {
@@ -98,15 +115,28 @@ function getRelativePath(filePath) {
 async function prepareImage(file) {
   let validatedPath;
   try {
-    const metadata = await sharp(file.path, { animated: true, limitInputPixels: MAX_IMAGE_PIXELS }).metadata();
+    const metadata = await sharp(file.path, {
+      animated: true,
+      limitInputPixels: MAX_IMAGE_PIXELS
+    }).metadata();
     const format = IMAGE_FORMATS[metadata.format];
-    if (!format) throw new Error('Unsupported image format');
+    const frames = metadata.pages ?? 1;
+    const decodedPixels = metadata.width * (metadata.pageHeight ?? metadata.height) * frames;
+    if (
+      !format ||
+      frames > MAX_IMAGE_FRAMES ||
+      !Number.isSafeInteger(decodedPixels) ||
+      decodedPixels > MAX_IMAGE_PIXELS
+    ) {
+      throw new Error('Unsupported image format or decoded size');
+    }
     validatedPath = `${file.path}.validated-${crypto.randomUUID()}.${format.extension}`;
     await sharp(file.path, { animated: true, limitInputPixels: MAX_IMAGE_PIXELS })
       .toFormat(metadata.format)
       .toFile(validatedPath);
     const stats = await fs.stat(validatedPath);
-    if (stats.size > config.upload.maxSize) throw new Error('Processed image exceeds upload size limit');
+    if (stats.size > config.upload.maxSize)
+      throw new Error('Processed image exceeds upload size limit');
     return { validatedPath, format, size: stats.size, fileModifiedMs: Math.round(stats.mtimeMs) };
   } catch (error) {
     if (validatedPath) await fs.unlink(validatedPath).catch(() => {});
@@ -123,9 +153,12 @@ async function commitUpload({ file, productId, imageKind, imageId }) {
   try {
     await fs.mkdir(imageDirectory(productId, imageKind), { recursive: true });
     await fs.unlink(file.path);
-    const prefix = imageKind === 'images' ? `image_${imageId}` : `${IMAGE_KINDS[imageKind].prefix}_${productId}`;
-    destination = path.join(imageDirectory(productId, imageKind),
-      `${prefix}_${crypto.randomUUID()}.${format.extension}`);
+    const prefix =
+      imageKind === 'images' ? `image_${imageId}` : `${IMAGE_KINDS[imageKind].prefix}_${productId}`;
+    destination = path.join(
+      imageDirectory(productId, imageKind),
+      `${prefix}_${crypto.randomUUID()}.${format.extension}`
+    );
     await fs.rename(validatedPath, destination);
     return {
       filename: path.basename(destination),
@@ -159,15 +192,53 @@ async function discardStoredImage(relativePath) {
   }
 }
 
-async function discardUploads(files) {
-  await Promise.all(files.map(async file => {
-    try {
-      await fs.unlink(file.path);
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
-  }));
+async function discardRetiredImage({ productId, relativePath }) {
+  const parts = relativePath.split('/');
+  const [resource, kind, directoryId, filename] = parts;
+  if (
+    parts.length !== 4 ||
+    resource !== 'products' ||
+    !Object.hasOwn(IMAGE_KINDS, kind) ||
+    directoryId !== String(productId)
+  )
+    return false;
+  const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+  const prefix = kind === 'images' ? 'image_[1-9][0-9]*' : kind + '_' + directoryId;
+  const generatedName = new RegExp('^' + prefix + '_' + uuid + '\\.(jpg|png|gif|webp)$');
+  if (!generatedName.test(filename)) return false;
+
+  const root = await fs.realpath(getUploadRoot());
+  const filePath = path.join(root, relativePath);
+  try {
+    if ((await fs.realpath(path.dirname(filePath))) !== path.dirname(filePath)) return false;
+    const stats = await fs.lstat(filePath);
+    if (!stats.isFile()) return false;
+    await fs.unlink(filePath);
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  return true;
 }
 
-module.exports = { findImage, listImages, commitUpload, discardUploads, discardStoredImage, resolveStoragePath,
-  getUploadRoot };
+async function discardUploads(files) {
+  await Promise.all(
+    files.map(async (file) => {
+      try {
+        await fs.unlink(file.path);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    })
+  );
+}
+
+module.exports = {
+  findImage,
+  listImages,
+  commitUpload,
+  discardUploads,
+  discardStoredImage,
+  discardRetiredImage,
+  resolveStoragePath,
+  getUploadRoot
+};

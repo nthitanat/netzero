@@ -68,7 +68,7 @@ async function getEventsByProductId(req, res) {
   });
   return sendSuccess(res, {
     message: 'Events for product retrieved successfully',
-    data: events.map(event => ({
+    data: events.map((event) => ({
       event_id: event.eventId,
       event_title: event.eventTitle,
       event_date: event.eventDate,
@@ -90,7 +90,7 @@ async function getProductsByEventId(req, res) {
   });
   return sendSuccess(res, {
     message: 'Products for event retrieved successfully',
-    data: products.map(product => ({
+    data: products.map((product) => ({
       product_id: product.productId,
       product_title: product.productTitle,
       description: product.description,
@@ -108,15 +108,18 @@ async function getProductsByEventId(req, res) {
 
 async function createEventProduct(req, res) {
   const body = req.validated.body;
-  const item = await EventProductService.createEventProduct({
-    actor: req.user,
-    data: {
-      eventId: body.event_id,
-      productId: body.product_id,
-      eventPrice: body.event_price,
-      stockQuantity: body.stock_quantity
-    }
-  });
+  const item = await EventProductService.createEventProduct(
+    {
+      actor: req.user,
+      data: {
+        eventId: body.event_id,
+        productId: body.product_id,
+        eventPrice: body.event_price,
+        stockQuantity: body.stock_quantity
+      }
+    },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: `Event product created successfully with status: ${item.status}`,
     data: serializeEventProduct(item),
@@ -125,11 +128,14 @@ async function createEventProduct(req, res) {
 }
 
 async function updateEventProduct(req, res) {
-  const item = await EventProductService.updateEventProduct({
-    actor: req.user,
-    eventProductId: req.validated.params.id,
-    updates: mapUpdates(req.validated.body)
-  });
+  const item = await EventProductService.updateEventProduct(
+    {
+      actor: req.user,
+      eventProductId: req.validated.params.id,
+      updates: mapUpdates(req.validated.body)
+    },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: 'Event product updated successfully',
     data: serializeEventProduct(item)
@@ -137,12 +143,15 @@ async function updateEventProduct(req, res) {
 }
 
 async function patchEventProduct(req, res) {
-  const item = await EventProductService.updateEventProduct({
-    actor: req.user,
-    eventProductId: req.validated.params.id,
-    updates: mapUpdates(req.validated.body),
-    requireProductOwner: true
-  });
+  const item = await EventProductService.updateEventProduct(
+    {
+      actor: req.user,
+      eventProductId: req.validated.params.id,
+      updates: mapUpdates(req.validated.body),
+      requireProductOwner: true
+    },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: 'Event product updated successfully',
     data: serializeEventProductPatch(item)
@@ -150,10 +159,13 @@ async function patchEventProduct(req, res) {
 }
 
 async function deleteEventProduct(req, res) {
-  await EventProductService.deleteEventProduct({
-    actor: req.user,
-    eventProductId: req.validated.params.id
-  });
+  await EventProductService.deleteEventProduct(
+    {
+      actor: req.user,
+      eventProductId: req.validated.params.id
+    },
+    req.executionContext
+  );
   return sendSuccess(res, { message: 'Event product deleted successfully' });
 }
 

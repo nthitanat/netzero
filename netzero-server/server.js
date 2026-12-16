@@ -1,19 +1,15 @@
 const express = require('express');
+const http = require('node:http');
 const cors = require('cors');
 const helmet = require('helmet');
-const morgan = require('morgan');
 const config = require('./src/config/env');
 const { noStore } = require('./src/middleware/authTransport');
+const { createRequestLifecycle } = require('./src/middleware/requestLifecycle');
 
 // Import configuration and middleware
 const { errorHandler, notFound } = require('./src/middleware/errorHandler');
 const { apiLimiter } = require('./src/middleware/rateLimiter');
-const { 
-  requestLogger, 
-  corsOptions, 
-  securityHeaders, 
-  requestId 
-} = require('./src/middleware');
+const { corsOptions, securityHeaders } = require('./src/middleware');
 
 // Import routes
 const eventRoutes = require('./src/routes/eventRoutes');
@@ -34,28 +30,31 @@ const app = express();
 const port = config.port;
 const apiPrefix = config.apiPrefix;
 const apiVersion = config.apiVersion;
-app.use([`${apiPrefix}/${apiVersion}/auth`, `${apiPrefix}/${apiVersion}/users/:id/password`], noStore);
+app.use(createRequestLifecycle());
+app.use(
+  [`${apiPrefix}/${apiVersion}/auth`, `${apiPrefix}/${apiVersion}/users/:id/password`],
+  noStore
+);
 
 // Trust proxy for rate limiting behind reverse proxy
-app.set('trust proxy', 1);
+app.set('trust proxy', config.isProduction ? 1 : false);
 
 // Security middleware
-app.use(helmet({
-  contentSecurityPolicy: {
-    directives: {
-      defaultSrc: ["'self'"],
-      scriptSrc: ["'self'"],
-      styleSrc: ["'self'", "'unsafe-inline'"],
-      imgSrc: ["'self'", "data:", "https:"],
-    },
-  },
-}));
+app.use(
+  helmet({
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:', 'https:']
+      }
+    }
+  })
+);
 
 // Custom security headers
 app.use(securityHeaders);
-
-// Request ID middleware
-app.use(requestId);
 
 // CORS configuration
 app.use(cors(corsOptions));
@@ -64,15 +63,13 @@ app.use(cors(corsOptions));
 app.options('*', cors(corsOptions));
 
 // Rate limiting
-app.use(require('./src/middleware/apiAdmission').createApiAdmission({
-  apiLimiter, runtime: () => require('./src/config/federation').getFederationRuntime(), base: `${apiPrefix}/${apiVersion}`
-}));
-
-// Request logging
-if (config.isDevelopment) {
-  app.use(morgan('dev', { skip: req => req.sensitiveAuth === true }));
-}
-app.use(requestLogger);
+app.use(
+  require('./src/middleware/apiAdmission').createApiAdmission({
+    apiLimiter,
+    runtime: () => require('./src/config/federation').getFederationRuntime(),
+    base: `${apiPrefix}/${apiVersion}`
+  })
+);
 
 // Body parsing middleware
 app.use(express.json({ limit: config.bodyLimit }));
@@ -123,9 +120,15 @@ let server;
 async function startServer() {
   const profiles = require('./src/config/authProfiles').getAuthProfiles();
   const { featureFlags, getFederationRuntime } = require('./src/config/federation');
-  await require('./src/config/authReadiness').verifyAuthReadiness({
-    database: require('./src/config/database').pool,
-    features: featureFlags()
+  const { withDatabaseRead } = require('./src/config/database');
+  const { verifyPipelineReadiness } = require('./src/config/pipelineReadiness');
+  const { verifyAuthReadiness } = require('./src/config/authReadiness');
+  await withDatabaseRead(async (tx) => {
+    await verifyPipelineReadiness({
+      tx,
+      productImageRetirementEnabled: config.productImages.retirementEnabled
+    });
+    await verifyAuthReadiness({ database: tx, features: featureFlags() });
   });
   const federation = getFederationRuntime();
   if (federation) await federation.verify();
@@ -133,14 +136,23 @@ async function startServer() {
     const cleanup = setInterval(async () => {
       try {
         const local = profiles.localRefreshEnabled
-          ? await require('./src/services/SessionCleanup').cleanupLocalSessions(require('./src/config/database').pool) : 0;
+          ? await require('./src/services/SessionCleanup').cleanupLocalSessions(
+              require('./src/config/database').pool
+            )
+          : 0;
         const removed = local + (federation ? await federation.cleanup() : 0);
         if (removed) console.log('Expired sign-in records cleaned:', removed);
-      } catch { console.warn('Sign-in cleanup deferred'); }
+      } catch {
+        console.warn('Sign-in cleanup deferred');
+      }
     }, 60000);
     cleanup.unref();
   }
-  server = app.listen(port, process.env.HTTP_HOST || '0.0.0.0', () => {
+  server = http.createServer(
+    { requestTimeout: 120000, headersTimeout: 15000, connectionsCheckingInterval: 1000 },
+    app
+  );
+  server.listen(Number(port), process.env.HTTP_HOST || '0.0.0.0', () => {
     console.log('🚀 NetZero API Server Starting...');
     console.log('═══════════════════════════════════════');
     console.log(`📍 Environment: ${config.env}`);
@@ -153,7 +165,9 @@ async function startServer() {
     console.log(`🔐 Auth API: http://localhost:${port}${apiPrefix}/${apiVersion}/auth`);
     console.log(`👤 Users API: http://localhost:${port}${apiPrefix}/${apiVersion}/users`);
     console.log(`🛍️  Products API: http://localhost:${port}${apiPrefix}/${apiVersion}/products`);
-    console.log(`📝 Reservations API: http://localhost:${port}${apiPrefix}/${apiVersion}/reservations`);
+    console.log(
+      `📝 Reservations API: http://localhost:${port}${apiPrefix}/${apiVersion}/reservations`
+    );
     console.log('═══════════════════════════════════════');
     console.log('🎉 NetZero API Server is ready!');
   });
@@ -162,14 +176,20 @@ async function startServer() {
   server.on('error', (error) => {
     console.error('❌ Server startup error:', error.message);
     if (error.code === 'EADDRINUSE') {
-      console.error(`💥 Port ${port} is already in use. Please try a different port or stop the process using this port.`);
+      console.error(
+        `💥 Port ${port} is already in use. Please try a different port or stop the process using this port.`
+      );
     }
     process.exit(1);
   });
 }
-startServer().catch(async error => {
-  console.error('Authentication readiness failed:', error.code || 'STARTUP_FAILED');
-  try { await require('./src/config/database').closePool(); } finally { process.exitCode = 1; }
+startServer().catch(async (error) => {
+  console.error('NetZero startup readiness failed:', error.code || 'STARTUP_FAILED');
+  try {
+    await require('./src/config/database').closePool();
+  } finally {
+    process.exitCode = 1;
+  }
 });
 
 module.exports = app;

@@ -1,6 +1,10 @@
 # NetZero client architecture handoff
 
-**Updated:** 2026-11-12 Asia/Bangkok
+**Updated:** 2026-11-17 Asia/Bangkok
+
+- The Products API review links storefront request reductions to OWASP checks for public catalog fields, filter options and cache safety. [Canonical server-owned audit](../../server/architecture-logs/code-changes/2026-11-15-products-api-concurrency-review.md#owasp-plan-audit).
+
+- The published NetZero UI completed Login with ASEM, and Glocal completed independent NetZero registration and login. [Verification results](../../../../docs/server/architecture-logs/code-changes/2026-11-15-federation-feature-security-verification.md).
 
 - The NetZero frontend builds from this workspace checkout for local federation. [Shared integration outcome](../../../../docs/server/architecture-logs/code-changes/2026-11-12-federation-main-checkout-integration.md).
 

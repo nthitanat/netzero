@@ -2,16 +2,20 @@ const config = require('../config/env');
 const EventService = require('../services/EventService');
 const { sendSuccess } = require('../middleware/response');
 
-const IMAGE_CACHE_SECONDS = config.cache.imageMaxAgeSeconds;
+const { sendImage } = require('../middleware/imageResponse');
 
-function serializeEvent(event, req) {
-  const imageUrlBase = `${req.protocol}://${req.get('host')}${config.apiPrefix}/${config.apiVersion}/events/${event.eventId}`;
+function serializeEvent(event) {
+  const imageUrlBase = config.publicApiBase + '/events/' + event.eventId;
   return {
     id: event.eventId,
-    thumbnail_url: !config.imageMetadataReadsEnabled || event.images?.some(image => image.role === 'thumbnail')
-      ? `${imageUrlBase}/thumbnail` : null,
-    poster_url: !config.imageMetadataReadsEnabled || event.images?.some(image => image.role === 'poster')
-      ? `${imageUrlBase}/poster` : null,
+    thumbnail_url:
+      !config.imageMetadataReadsEnabled || event.images?.some((image) => image.role === 'thumbnail')
+        ? `${imageUrlBase}/thumbnail`
+        : null,
+    poster_url:
+      !config.imageMetadataReadsEnabled || event.images?.some((image) => image.role === 'poster')
+        ? `${imageUrlBase}/poster`
+        : null,
     title: event.title,
     description: event.description,
     event_date: event.eventDate,
@@ -56,14 +60,14 @@ async function getAllEvents(req, res) {
   const events = await EventService.listEvents({ page: req.validated.query });
   return sendSuccess(res, {
     message: 'Events retrieved successfully',
-    data: events.map(event => serializeEvent(event, req)),
+    data: events.map(serializeEvent),
     count: events.length
   });
 }
 
 async function getEventById(req, res) {
   const event = await EventService.getEventById({ eventId: req.validated.params.id });
-  return sendSuccess(res, { message: 'Event retrieved successfully', data: serializeEvent(event, req) });
+  return sendSuccess(res, { message: 'Event retrieved successfully', data: serializeEvent(event) });
 }
 
 async function getEventImage(req, res, next, imageType) {
@@ -71,16 +75,10 @@ async function getEventImage(req, res, next, imageType) {
     eventId: req.validated.params.id,
     imageType
   });
-  res.setHeader('Content-Type', image.mimetype);
-  res.setHeader('Cache-Control', `public, max-age=${IMAGE_CACHE_SECONDS}`);
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin, Cache-Control');
-  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-  res.sendFile(image.filePath, error => {
-    if (error && !res.headersSent) next(error);
-  });
+  req.executionContext?.signal.throwIfAborted();
+  const missingMessage =
+    imageType === 'poster' ? 'Poster image file not found' : 'Thumbnail image file not found';
+  return sendImage(res, next, { image, missingMessage });
 }
 
 async function getEventPosterImage(req, res, next) {
@@ -99,7 +97,7 @@ async function getEventsByCategory(req, res) {
   });
   return sendSuccess(res, {
     message: `Events in category '${category}' retrieved successfully`,
-    data: events.map(event => serializeEvent(event, req)),
+    data: events.map(serializeEvent),
     count: events.length,
     category
   });
@@ -110,7 +108,7 @@ async function getEventByName(req, res) {
   const events = await EventService.searchEventsByName({ name, page: req.validated.query });
   return sendSuccess(res, {
     message: `Events matching '${name}' retrieved successfully`,
-    data: events.map(event => serializeEvent(event, req)),
+    data: events.map(serializeEvent),
     count: events.length,
     searchTerm: name
   });
@@ -120,42 +118,54 @@ async function getRecommendedEvents(req, res) {
   const events = await EventService.listRecommendedEvents({ page: req.validated.query });
   return sendSuccess(res, {
     message: 'Recommended events retrieved successfully',
-    data: events.map(event => serializeEvent(event, req)),
+    data: events.map(serializeEvent),
     count: events.length
   });
 }
 
 async function createEvent(req, res) {
-  const event = await EventService.createEvent({
-    actor: req.user,
-    data: mapEventInput(req.validated.body)
-  });
+  const event = await EventService.createEvent(
+    {
+      actor: req.user,
+      data: mapEventInput(req.validated.body)
+    },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: 'Event created successfully',
-    data: serializeEvent(event, req),
+    data: serializeEvent(event),
     statusCode: 201
   });
 }
 
 async function deleteEvent(req, res) {
-  await EventService.deleteEvent({ actor: req.user, eventId: req.validated.params.id });
+  await EventService.deleteEvent(
+    { actor: req.user, eventId: req.validated.params.id },
+    req.executionContext
+  );
   return sendSuccess(res, { message: 'Event deleted successfully' });
 }
 
 async function cancelEvent(req, res) {
-  await EventService.cancelEvent({ actor: req.user, eventId: req.validated.params.id });
+  await EventService.cancelEvent(
+    { actor: req.user, eventId: req.validated.params.id },
+    req.executionContext
+  );
   return sendSuccess(res, { message: 'Event cancelled successfully' });
 }
 
 async function updateEvent(req, res) {
-  const event = await EventService.updateEvent({
-    actor: req.user,
-    eventId: req.validated.params.id,
-    updates: mapEventInput(req.validated.body)
-  });
+  const event = await EventService.updateEvent(
+    {
+      actor: req.user,
+      eventId: req.validated.params.id,
+      updates: mapEventInput(req.validated.body)
+    },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: 'Event updated successfully',
-    data: serializeEvent(event, req)
+    data: serializeEvent(event)
   });
 }
 

@@ -1,7 +1,7 @@
 const { pool } = require('../config/database');
 
 const EVENT_COLUMNS = `
-  id, title, description, event_date, location, category, organizer,
+  id, title, description, event_date, location, category, organizer, organizer_user_id,
   contact_email, contact_phone, max_participants, current_participants,
   registration_deadline, status, created_at, updated_at, isRecommended
 `;
@@ -33,6 +33,7 @@ function mapEvent(row) {
     location: row.location,
     category: row.category,
     organizer: row.organizer,
+    organizerId: row.organizer_user_id,
     contactEmail: row.contact_email,
     contactPhone: row.contact_phone,
     maxParticipants: row.max_participants,
@@ -56,64 +57,104 @@ async function findAll({ limit, offset } = {}, { tx } = {}) {
 
 async function findById(eventId, { tx } = {}) {
   const database = tx || pool;
-  const [rows] = await database.execute(
-    `SELECT ${EVENT_COLUMNS} FROM events WHERE id = ?`, [eventId]
-  );
+  const [rows] = await database.execute(`SELECT ${EVENT_COLUMNS} FROM events WHERE id = ?`, [
+    eventId
+  ]);
   return rows[0] ? mapEvent(rows[0]) : null;
 }
 
 async function findByCategory(category, { limit, offset } = {}, { tx } = {}) {
   const database = tx || pool;
-  const [rows] = await database.execute(`
+  const [rows] = await database.execute(
+    `
     SELECT ${EVENT_COLUMNS} FROM events WHERE category = ? AND status = 'active'
     ORDER BY created_at DESC LIMIT ? OFFSET ?
-  `, [category, String(limit), String(offset)]);
+  `,
+    [category, String(limit), String(offset)]
+  );
   return rows.map(mapEvent);
 }
 
 async function findByName(name, { limit, offset } = {}, { tx } = {}) {
   const database = tx || pool;
-  const [rows] = await database.execute(`
+  const [rows] = await database.execute(
+    `
     SELECT ${EVENT_COLUMNS} FROM events WHERE title LIKE ? AND status = 'active'
     ORDER BY created_at DESC LIMIT ? OFFSET ?
-  `, [`%${name}%`, String(limit), String(offset)]);
+  `,
+    [`%${name}%`, String(limit), String(offset)]
+  );
   return rows.map(mapEvent);
 }
 
 async function findRecommended({ limit, offset } = {}, { tx } = {}) {
   const database = tx || pool;
-  const [rows] = await database.execute(`
+  const [rows] = await database.execute(
+    `
     SELECT ${EVENT_COLUMNS} FROM events WHERE isRecommended = 1 AND status = 'active'
     ORDER BY created_at DESC LIMIT ? OFFSET ?
-  `, [String(limit), String(offset)]);
+  `,
+    [String(limit), String(offset)]
+  );
   return rows.map(mapEvent);
 }
 
 async function insert(event, { tx }) {
-  const [result] = await tx.execute(`
+  const [result] = await tx.execute(
+    `
     INSERT INTO events (
-      title, description, event_date, location, category, organizer,
+      title, description, event_date, location, category, organizer, organizer_user_id,
       contact_email, contact_phone, max_participants, registration_deadline,
       status, isRecommended
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `, [
-    event.title,
-    event.description ?? null,
-    formatDateTime(event.eventDate),
-    event.location ?? null,
-    event.category ?? null,
-    event.organizer ?? null,
-    event.contactEmail ?? null,
-    event.contactPhone ?? null,
-    event.maxParticipants ?? 0,
-    formatDateTime(event.registrationDeadline ?? null),
-    event.status,
-    event.isRecommended ? 1 : 0
-  ]);
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `,
+    [
+      event.title,
+      event.description ?? null,
+      formatDateTime(event.eventDate),
+      event.location ?? null,
+      event.category ?? null,
+      event.organizer ?? null,
+      event.organizerId,
+      event.contactEmail ?? null,
+      event.contactPhone ?? null,
+      event.maxParticipants ?? 0,
+      formatDateTime(event.registrationDeadline ?? null),
+      event.status,
+      event.isRecommended ? 1 : 0
+    ]
+  );
   return result.insertId;
 }
 
-async function updateByIdOwned({ eventId, actorId, updates }, { tx } = {}) {
+async function hasOrganizer({ eventId, userId }, { tx } = {}) {
+  const database = tx || pool;
+  const [rows] = await database.execute(
+    'SELECT 1 FROM events WHERE id = ? AND organizer_user_id = ?' + (tx ? ' FOR SHARE' : ''),
+    [eventId, userId]
+  );
+  return rows.length > 0;
+}
+
+async function lockById(eventId, { tx }) {
+  const [rows] = await tx.execute('SELECT id FROM events WHERE id = ? FOR UPDATE', [eventId]);
+  return rows.length > 0;
+}
+
+async function hasOutstandingStockOrReservations(eventId, { tx }) {
+  const [assignments] = await tx.execute(
+    'SELECT id FROM event_products WHERE event_id = ? AND stock_quantity > 0 LIMIT 1 FOR UPDATE',
+    [eventId]
+  );
+  if (assignments.length) return true;
+  const [reservations] = await tx.execute(
+    "SELECT reservation_id FROM product_reservations WHERE event_id = ? AND status IN ('pending', 'confirmed') LIMIT 1 FOR UPDATE",
+    [eventId]
+  );
+  return reservations.length > 0;
+}
+
+async function updateByIdOwned({ eventId, actorId, isAdmin, updates }, { tx } = {}) {
   const database = tx || pool;
   const fields = Object.entries(updates).filter(([name]) => UPDATE_COLUMNS[name]);
   if (fields.length === 0) return false;
@@ -121,34 +162,46 @@ async function updateByIdOwned({ eventId, actorId, updates }, { tx } = {}) {
   const values = fields.map(([name, value]) =>
     name === 'eventDate' || name === 'registrationDeadline' ? formatDateTime(value) : value
   );
-  const [result] = await database.execute(`
-    UPDATE events e JOIN user_events ue ON ue.event_id = e.id
+  const [result] = await database.execute(
+    `
+    UPDATE events e
     SET ${assignments}, e.updated_at = CURRENT_TIMESTAMP
-    WHERE e.id = ? AND ue.user_id = ?
-  `, [...values, eventId, actorId]);
+    WHERE e.id = ? AND (? OR e.organizer_user_id = ?)
+  `,
+    [...values, eventId, isAdmin, actorId]
+  );
   return result.affectedRows > 0;
 }
 
-async function cancelByIdOwned({ eventId, actorId }, { tx } = {}) {
+async function cancelByIdOwned({ eventId, actorId, isAdmin }, { tx } = {}) {
   const database = tx || pool;
-  const [result] = await database.execute(`
-    UPDATE events e JOIN user_events ue ON ue.event_id = e.id
+  const [result] = await database.execute(
+    `
+    UPDATE events e
     SET e.status = 'cancelled', e.updated_at = CURRENT_TIMESTAMP
-    WHERE e.id = ? AND ue.user_id = ? AND e.status <> 'cancelled'
-  `, [eventId, actorId]);
+    WHERE e.id = ? AND (? OR e.organizer_user_id = ?) AND e.status <> 'cancelled'
+  `,
+    [eventId, isAdmin, actorId]
+  );
   return result.affectedRows > 0;
 }
 
-async function deleteByIdOwned({ eventId, actorId }, { tx } = {}) {
+async function deleteByIdOwned({ eventId, actorId, isAdmin }, { tx } = {}) {
   const database = tx || pool;
-  const [result] = await database.execute(`
-    DELETE e FROM events e JOIN user_events ue ON ue.event_id = e.id
-    WHERE e.id = ? AND ue.user_id = ?
-  `, [eventId, actorId]);
+  const [result] = await database.execute(
+    `
+    DELETE FROM events
+    WHERE id = ? AND (? OR organizer_user_id = ?)
+  `,
+    [eventId, isAdmin, actorId]
+  );
   return result.affectedRows > 0;
 }
 
 module.exports = {
+  hasOrganizer,
+  lockById,
+  hasOutstandingStockOrReservations,
   findAll,
   findById,
   findByCategory,

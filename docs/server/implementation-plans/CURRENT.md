@@ -1,6 +1,9 @@
 # NetZero server implementation plans
 
-**Updated:** 2026-11-13 Asia/Bangkok
+**Updated:** 2026-11-17 Asia/Bangkok
+
+- [NetZero API pipeline reliability and security](2026-11-17-api-pipeline-reliability-and-security.md) — local lifecycle and CI standardization in both APIs. Route-family acceptance and rollout remain in progress.
+- [Products API first rollout](2026-11-17-products-api-reliability-and-security.md) — local server candidate for images, write admission and filter options. Storefront integration and staging remain open.
 
 - Glocal React forms for independent NetZero sign-in and registration use the local handoff JSON contract. [Shared plan](../../../../docs/server/implementation-plans/2026-11-13-glocal-netzero-react-forms.md).
 

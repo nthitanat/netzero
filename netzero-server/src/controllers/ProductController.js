@@ -1,22 +1,25 @@
 const ProductService = require('../services/ProductService');
 const { sendSuccess } = require('../middleware/response');
 const config = require('../config/env');
+const { sendImage } = require('../middleware/imageResponse');
 
-const IMAGE_CACHE_SECONDS = config.cache.imageMaxAgeSeconds;
-
-function generateFileUrl(req, productId, imageKind, imageId) {
-  const baseUrl = `${req.protocol}://${req.get('host')}`;
+function generateFileUrl({ productId, imageKind, imageId }) {
   const imagePath = imageKind === 'images' ? `images/${imageId}` : imageKind;
-  return `${baseUrl}${config.apiPrefix}/${config.apiVersion}/products/${productId}/${imagePath}`;
+  return `${config.publicApiBase}/products/${productId}/${imagePath}`;
 }
 
-function serializeProduct(product, req) {
+function serializeProduct(product) {
   return {
     id: product.productId,
-    thumbnail_url: !config.imageMetadataReadsEnabled || product.images?.some(image => image.role === 'thumbnail')
-      ? generateFileUrl(req, product.productId, 'thumbnail') : null,
-    cover_url: !config.imageMetadataReadsEnabled || product.images?.some(image => image.role === 'cover')
-      ? generateFileUrl(req, product.productId, 'cover') : null,
+    thumbnail_url:
+      !config.productImages.readsEnabled ||
+      product.images?.some((image) => image.role === 'thumbnail')
+        ? generateFileUrl({ productId: product.productId, imageKind: 'thumbnail' })
+        : null,
+    cover_url:
+      !config.productImages.readsEnabled || product.images?.some((image) => image.role === 'cover')
+        ? generateFileUrl({ productId: product.productId, imageKind: 'cover' })
+        : null,
     project_id: product.projectId,
     title: product.title,
     description: product.description,
@@ -66,112 +69,146 @@ function mapProductFilters(query) {
   };
 }
 
-async function getAllProducts(req, res) {
-  const products = await ProductService.listProducts({ filters: mapProductFilters(req.validated.query) });
+async function listProducts(req, res) {
+  const products = await ProductService.listProducts(
+    { filters: mapProductFilters(req.validated.query) },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: 'Products retrieved successfully',
-    data: products.map(product => serializeProduct(product, req)),
+    data: products.map(serializeProduct),
     count: products.length,
     filters: req.validated.query
   });
 }
 
 async function getProductById(req, res) {
-  const product = await ProductService.getProductById({ productId: req.validated.params.id });
-  return sendSuccess(res, { message: 'Product retrieved successfully', data: serializeProduct(product, req) });
+  const product = await ProductService.getProductById(
+    { productId: req.validated.params.id },
+    req.executionContext
+  );
+  return sendSuccess(res, {
+    message: 'Product retrieved successfully',
+    data: serializeProduct(product)
+  });
 }
 
 async function createProduct(req, res) {
-  const product = await ProductService.createProduct({
-    actor: req.user,
-    data: mapProductInput(req.validated.body)
-  });
+  const product = await ProductService.createProduct(
+    {
+      actor: req.user,
+      data: mapProductInput(req.validated.body)
+    },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: 'Product created successfully',
-    data: serializeProduct(product, req),
+    data: serializeProduct(product),
     statusCode: 201
   });
 }
 
 async function updateProduct(req, res) {
-  const product = await ProductService.updateProduct({
-    actor: req.user,
-    productId: req.validated.params.id,
-    updates: mapProductInput(req.validated.body)
-  });
+  const product = await ProductService.updateProduct(
+    {
+      actor: req.user,
+      productId: req.validated.params.id,
+      updates: mapProductInput(req.validated.body)
+    },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: 'Product updated successfully',
-    data: serializeProduct(product, req)
+    data: serializeProduct(product)
   });
 }
 
 async function deleteProduct(req, res) {
-  await ProductService.deleteProduct({ actor: req.user, productId: req.validated.params.id });
+  await ProductService.deleteProduct(
+    { actor: req.user, productId: req.validated.params.id },
+    req.executionContext
+  );
   return sendSuccess(res, { message: 'Product deleted successfully' });
 }
 
 async function getMyProducts(req, res) {
-  const products = await ProductService.getMyProducts({
-    actor: req.user,
-    filters: req.validated.query
-  });
+  const products = await ProductService.getMyProducts(
+    {
+      actor: req.user,
+      filters: req.validated.query
+    },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: 'User products retrieved successfully',
-    data: products.map(product => serializeProduct(product, req)),
+    data: products.map(serializeProduct),
     count: products.length
   });
 }
 
 async function searchProducts(req, res) {
   const searchTerm = req.validated.params.searchTerm;
-  const products = await ProductService.searchProducts({
-    searchTerm,
-    filters: req.validated.query
-  });
+  const products = await ProductService.searchProducts(
+    {
+      searchTerm,
+      filters: req.validated.query
+    },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: `Products matching '${searchTerm}' retrieved successfully`,
-    data: products.map(product => serializeProduct(product, req)),
+    data: products.map(serializeProduct),
     count: products.length,
     searchTerm
   });
 }
 
 async function getRecommendedProducts(req, res) {
-  const products = await ProductService.getRecommendedProducts({ page: req.validated.query });
+  const products = await ProductService.getRecommendedProducts(
+    { page: req.validated.query },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: 'Recommended products retrieved successfully',
-    data: products.map(product => serializeProduct(product, req)),
+    data: products.map(serializeProduct),
     count: products.length
   });
 }
 
 async function getProductsByType(req, res) {
   const type = req.validated.params.type;
-  const products = await ProductService.getProductsByType({ type, page: req.validated.query });
+  const products = await ProductService.getProductsByType(
+    { type, page: req.validated.query },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: `Products of type '${type}' retrieved successfully`,
-    data: products.map(product => serializeProduct(product, req)),
+    data: products.map(serializeProduct),
     count: products.length,
     type
   });
 }
 
+async function listProductFilterOptions(req, res) {
+  const data = await ProductService.listProductFilterOptions(
+    { type: req.validated.query.type },
+    req.executionContext
+  );
+  return sendSuccess(res, { message: 'Product filter options retrieved successfully', data });
+}
+
 async function sendProductImage(req, res, next, imageKind) {
-  const image = await ProductService.getProductImagePath({
-    productId: req.validated.params.id,
-    imageKind,
-    imageId: req.validated.params.imageId
-  });
-  res.setHeader('Content-Type', image.mimetype);
-  res.setHeader('Cache-Control', `public, max-age=${IMAGE_CACHE_SECONDS}`);
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin, Cache-Control');
-  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-  res.sendFile(image.filePath, error => {
-    if (error && !res.headersSent) next(error);
-  });
+  res.setHeader('Cache-Control', 'no-store');
+  const image = await ProductService.getProductImagePath(
+    {
+      productId: req.validated.params.id,
+      imageKind,
+      imageId: req.validated.params.imageId
+    },
+    req.executionContext
+  );
+  req.executionContext?.signal.throwIfAborted();
+  return sendImage(res, next, { image, missingMessage: 'Product image file not found' });
 }
 
 async function getProductThumbnail(req, res, next) {
@@ -186,19 +223,23 @@ async function getProductImages(req, res, next) {
   return sendProductImage(req, res, next, 'images');
 }
 
-async function getAllProductImages(req, res) {
+async function listProductImages(req, res) {
   const productId = req.validated.params.id;
-  const images = await ProductService.listProductImages({ productId });
-  const baseUrl = `${req.protocol}://${req.get('host')}`;
-  const imageUrlBase = `${baseUrl}${config.apiPrefix}/${config.apiVersion}/products/${productId}/images`;
+  const images = await ProductService.listProductImages({ productId }, req.executionContext);
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Accept, Origin, Cache-Control');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Authorization, X-Requested-With, Accept, Origin, Cache-Control'
+  );
   return sendSuccess(res, {
     message: 'Product images metadata retrieved successfully',
     data: {
       productId,
-      images: images.map(image => ({ ...image, url: `${imageUrlBase}/${image.imageId}` })),
+      images: images.map((image) => ({
+        ...image,
+        url: generateFileUrl({ productId, imageKind: 'images', imageId: image.imageId })
+      })),
       totalImages: images.length
     }
   });
@@ -206,17 +247,20 @@ async function getAllProductImages(req, res) {
 
 async function uploadProductImage(req, res, imageKind) {
   const productId = req.validated.params.id;
-  const files = imageKind === 'images' ? (req.files || []) : (req.file ? [req.file] : []);
-  const uploadedFiles = await ProductService.uploadProductImages({
-    actor: req.user,
-    productId,
-    files,
-    imageKind
-  });
-  const responseFiles = uploadedFiles.map(file => ({
+  const files = imageKind === 'images' ? req.files || [] : req.file ? [req.file] : [];
+  const uploadedFiles = await ProductService.uploadProductImages(
+    {
+      actor: req.user,
+      productId,
+      files,
+      imageKind
+    },
+    req.executionContext
+  );
+  const responseFiles = uploadedFiles.map((file) => ({
     filename: file.filename,
     path: file.relativePath,
-    url: generateFileUrl(req, productId, imageKind, file.index),
+    url: generateFileUrl({ productId, imageKind, imageId: file.index }),
     size: file.size,
     mimetype: file.mimetype,
     ...(file.index !== undefined && { index: file.index })
@@ -228,9 +272,10 @@ async function uploadProductImage(req, res, imageKind) {
     });
   }
   return sendSuccess(res, {
-    message: imageKind === 'thumbnail'
-      ? 'Product thumbnail uploaded successfully'
-      : 'Product cover uploaded successfully',
+    message:
+      imageKind === 'thumbnail'
+        ? 'Product thumbnail uploaded successfully'
+        : 'Product cover uploaded successfully',
     data: { productId, ...responseFiles[0] }
   });
 }
@@ -248,7 +293,7 @@ async function uploadProductImages(req, res) {
 }
 
 module.exports = {
-  getAllProducts,
+  listProducts,
   getProductById,
   createProduct,
   updateProduct,
@@ -257,9 +302,10 @@ module.exports = {
   searchProducts,
   getRecommendedProducts,
   getProductsByType,
+  listProductFilterOptions,
   getProductThumbnail,
   getProductCover,
-  getAllProductImages,
+  listProductImages,
   getProductImages,
   uploadProductThumbnail,
   uploadProductCover,

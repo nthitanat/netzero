@@ -44,6 +44,8 @@ bash scripts/client-command.sh production netzero build
 
 The shared volume holds `netzero_dev` with the canonical CREATE/INSERT files and development users fixture loaded on first initialization. App rebuilds reuse its records. The previous `netzero-dev-mysql-data` volume is available for recovery. `scripts/reset-dev-database.sh` directs database maintenance to the workspace workflow. [Fixture details](../../netzero-server/sql/seed/README.md).
 
+If the main API logs `PIPELINE_SCHEMA_NOT_READY` after updating an existing development stack, check whether `events.organizer_user_id` and the unique `user_events (user_id, event_id)` index are present in `netzero_dev`. Rebuilding the stack does not upgrade the existing volume. Back up the database and follow the [API pipeline schema prerequisites](#api-pipeline-rollout-prerequisites) for the missing changes. Restart the main API, then check `/health`, `/db-test`, and `/api/v1/events?limit=1` on its configured development port.
+
 ## Production preparation
 
 Frontend-only deployment requires `NODE_ENV=production`, repository/SSH/sudo settings, and NetZero's public API/chat/tree inputs. `REACT_APP_NETZERO_ASEM_LOGIN_ENABLED` defaults to `false`. Backend deployment requires the full production Compose settings, including `JWT_ISSUER`, `OPENAI_API_KEY` and `CHAT_VECTOR_STORE_ID`. An omitted backend does not require its configuration or invoke Docker.
@@ -106,6 +108,28 @@ The [manual production pipeline](../../deploy/Jenkinsfile.production) calls the 
 ## Continuous integration
 
 GitHub pushes to `main` trigger [`netzero-main`](https://engagement.chula.ac.th/jenkins-ci/job/netzero-main/) on the separate CI controller. Jenkins loads the [Jenkinsfile](../../Jenkinsfile) from the pushed commit and runs the [build and test script](../../scripts/jenkins-ci.sh). CI uses isolated build settings. Start production releases from the manual job above.
+
+The CI script checks both API source trees with the same formatter and syntax-based dependency checks. It compares Express route declarations with the reviewed inventory. When an API changes, review inventory and legacy exceptions alongside the code. Run `npm ci --prefix tests/architecture` before the local checks.
+
+```bash
+node --test tests/architecture/*.test.cjs
+node tests/architecture/checkApiConventions.cjs
+node tests/architecture/checkApiConventions.cjs --routes
+```
+
+### API pipeline rollout prerequisites
+
+Apply the reviewed [event organizer schema](../../netzero-server/sql/upgrades/2026-11-17-event-management.sql) and [membership uniqueness upgrade](../../netzero-server/sql/upgrades/2026-11-17-event-membership-unique.sql) before starting the candidate on an existing database. Reconcile duplicate memberships from the upgrade's preflight query. Assign historic organizers using verified records. Events with a pending organizer assignment are managed by admins. The main API checks the organizer column and the unique membership index before it starts.
+
+Set `NETZERO_PUBLIC_API_BASE_URL` to the externally routed main API mount. A fully versioned base is also supported. Production requires HTTPS and can use the configured `NETZERO_AUTH_EXTERNAL_BASE_URL` for compatibility. Configure the actual external proxy host and mount in staging. Confirm that the last trusted proxy overwrites forwarded headers and that both production API ports are accessed through the intended proxy.
+
+Apply the [image retirement table](../../netzero-server/sql/upgrades/2026-11-17-product-image-retirements.sql) before enabling `PRODUCT_IMAGE_RETIREMENT_ENABLED`. The Products read and upload flags inherit the existing global image flags and can be configured independently. Use `PRODUCT_UPLOAD_MAX_BYTES` to set the aggregate multipart budget. Tune `PRODUCT_MAX_OFFSET` after the existing client pagination traffic fits the tested window.
+
+Run `node scripts/cleanupProductImages.js` from the main API app to report due work. Use `--apply` when the release enables retirement cleanup. The worker checks current references before unlinking tracked generated files. Use the image backfill command's `--audit` to inventory orphans from an unconfirmed commit. Reconcile those files against current metadata with uploads paused before any manual removal.
+
+Apply the [Chat survey receipt upgrade](../../netzero-server/sql/upgrades/2026-11-17-chat-survey-operation-receipts.sql) before enabling `CHAT_SURVEY_IDEMPOTENCY_ENABLED`. Authenticated callers may then repeat an identical submission using the same `Idempotency-Key`. Run `node scripts/reviewStaleSurveys.js` in the Chat app to report stale evaluations. With `--apply` it marks a bounded batch for review. This recovery transition preserves the submitted answers and the receipt.
+
+Use the [API pipeline verification record](architecture-logs/code-changes/2026-11-17-api-pipeline-implementation.md) for isolated test results and the outstanding staging gates. Public `/health` is a process liveness check. `/db-test` returns redacted database reachability, and the main API's startup check supplies schema readiness.
 
 ## On-premises backups
 

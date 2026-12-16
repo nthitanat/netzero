@@ -1,7 +1,10 @@
 const mysql = require('mysql2/promise');
 const config = require('./env');
+const { createTransactionRunner, createReadRunner } = require('./withTransaction');
 
 const pool = mysql.createPool(config.database);
+const withTransaction = createTransactionRunner(pool);
+const withDatabaseRead = createReadRunner(pool);
 
 // Database setup scripts use these single-statement helpers outside HTTP workflows.
 async function executeQuery(query, params = []) {
@@ -16,27 +19,11 @@ async function executeCommand(command, params = []) {
 
 async function testConnection() {
   try {
-    const connection = await pool.getConnection();
-    connection.release();
+    await withDatabaseRead((tx) => tx.query('SELECT 1'));
     return true;
   } catch (error) {
-    console.error('Chat Server database connection failed:', error.message);
+    console.error('Chat Server database connection failed:', error.code || 'DATABASE_ERROR');
     return false;
-  }
-}
-
-async function withTransaction(operation) {
-  const connection = await pool.getConnection();
-  try {
-    await connection.beginTransaction();
-    const value = await operation(connection);
-    await connection.commit();
-    return value;
-  } catch (error) {
-    await connection.rollback();
-    throw error;
-  } finally {
-    connection.release();
   }
 }
 
@@ -50,5 +37,6 @@ module.exports = {
   executeCommand,
   testConnection,
   withTransaction,
+  withDatabaseRead,
   closePool
 };

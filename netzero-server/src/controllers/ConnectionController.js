@@ -36,10 +36,6 @@ async function testDatabaseConnection(req, res) {
     data: {
       database: {
         status: 'connected',
-        host: database.host,
-        port: database.port,
-        database: database.database,
-        user: database.user,
         connectionTime: database.connectionTime
       },
       timestamp: new Date().toISOString()
@@ -67,7 +63,10 @@ function echo(req, res) {
   const data = ConnectionService.echo({
     method: req.method,
     url: req.url,
-    headers: req.headers,
+    headers: {
+      'content-type': req.get('Content-Type'),
+      accept: req.get('Accept')
+    },
     query: req.query,
     body: req.body,
     params: req.params,

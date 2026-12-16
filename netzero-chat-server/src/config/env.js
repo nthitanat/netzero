@@ -29,30 +29,35 @@ const config = {
   env: DEPLOYMENT_MODE,
   isProduction,
   isDevelopment,
-  
+
   // Server configuration
   port: process.env.CHAT_PORT || 3004,
   apiPrefix: process.env.API_PREFIX || '/api',
   apiVersion: process.env.API_VERSION || 'v1',
   bodyLimit: getEnvVar('CHAT_HTTP_BODY_LIMIT', '10mb'),
-  
+
   // Database configuration
   database: {
     host: getEnvVar('CHAT_DB_HOST', 'localhost'),
     port: parseInt(getEnvVar('CHAT_DB_PORT', '3306')),
     user: getEnvVar('CHAT_DB_USER', 'netzeroadmin'),
     password: databasePasswordFile
-      ? readFileSync(resolve(__dirname, '../../..', databasePasswordFile), 'utf8').replace(/\r?\n$/, '')
+      ? readFileSync(resolve(__dirname, '../../..', databasePasswordFile), 'utf8').replace(
+          /\r?\n$/,
+          ''
+        )
       : getEnvVar('CHAT_DB_PASSWORD'),
     database: getEnvVar('CHAT_DB_NAME', 'netzero'),
     waitForConnections: true,
     connectionLimit: 10,
-    queueLimit: 0
+    connectTimeout: 5000,
+    queueLimit: 60
   },
-  
 
   cors: {
-    origins: getEnvVar('CHAT_CORS_ORIGINS', 'http://localhost:3000').split(',').map(origin => origin.trim())
+    origins: getEnvVar('CHAT_CORS_ORIGINS', 'http://localhost:3000')
+      .split(',')
+      .map((origin) => origin.trim())
   },
 
   welcomeChat: {
@@ -66,10 +71,11 @@ const config = {
   },
 
   productSurvey: {
+    idempotencyEnabled: process.env.CHAT_SURVEY_IDEMPOTENCY_ENABLED === 'true',
     model: getEnvVar('CHAT_SURVEY_MODEL', 'gpt-4o'),
     maxOutputTokens: Number(getEnvVar('CHAT_SURVEY_MAX_OUTPUT_TOKENS', '4000'))
   },
-  
+
   // OpenAI configuration
   openai: {
     apiKey: getEnvVar('OPENAI_API_KEY')
@@ -78,18 +84,14 @@ const config = {
 
 // Validate required configuration
 function validateConfig() {
-  const required = [
-    'database.password',
-    'openai.apiKey',
-    'welcomeChat.vectorStoreId'
-  ];
-  
+  const required = ['database.password', 'openai.apiKey', 'welcomeChat.vectorStoreId'];
+
   const missing = [];
-  
+
   for (const path of required) {
     const keys = path.split('.');
     let value = config;
-    
+
     for (const key of keys) {
       value = value[key];
       if (value === undefined) {
@@ -98,10 +100,10 @@ function validateConfig() {
       }
     }
   }
-  
+
   if (missing.length > 0) {
     console.error('❌ Chat Server - Missing required environment variables:');
-    missing.forEach(key => console.error(`   - ${key}`));
+    missing.forEach((key) => console.error(`   - ${key}`));
     if (isProduction) {
       throw new Error('Missing required production environment variables');
     } else {

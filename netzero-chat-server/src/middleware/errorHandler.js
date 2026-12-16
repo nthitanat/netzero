@@ -7,18 +7,24 @@ function notFound(req, res) {
 }
 
 function errorHandler(error, req, res, next) {
+  if (res.destroyed) return;
+  if (res.headersSent) return res.destroy();
   console.error('Chat Server error:', {
-    code: error.code,
+    requestId: req.id,
+    code: error.statusCode ? error.code : 'REQUEST_FAILED',
     name: error.name,
-    message: error.message,
-    method: req.method,
-    url: req.url
+    method: req.method
   });
 
+  if (error.code === 'SERVICE_BUSY') res.set('Retry-After', '1');
   let statusCode = error.statusCode || 500;
   let message = error.statusCode ? error.message : 'Internal Server Error';
-  let code = error.statusCode ? error.code : undefined;
-  if (error.code === 'ER_DUP_ENTRY') {
+  let code = error.statusCode && !error.validationIssues ? error.code : undefined;
+  if (error.type === 'entity.too.large') {
+    statusCode = 413;
+    message = 'Request body is too large';
+    code = 'PAYLOAD_TOO_LARGE';
+  } else if (error.code === 'ER_DUP_ENTRY') {
     statusCode = 409;
     message = 'Duplicate entry';
     code = 'CONFLICT';
@@ -36,23 +42,17 @@ function errorHandler(error, req, res, next) {
     success: false,
     message,
     ...(code && { code }),
+    ...(error.validationIssues && { errors: error.validationIssues }),
     timestamp: new Date().toISOString()
   });
 }
 
-function requestLogger(req, res, next) {
-  const startedAt = Date.now();
-  console.log(`${req.method} ${req.originalUrl} - Chat Server`);
-  res.on('finish', () => {
-    console.log(`${req.method} ${req.originalUrl} status=${res.statusCode} durationMs=${Date.now() - startedAt}`);
-  });
-  next();
-}
-
 function asyncHandler(handler) {
   return (req, res, next) => {
-    Promise.resolve(handler(req, res, next)).catch(next);
+    Promise.resolve()
+      .then(() => handler(req, res, next))
+      .catch(next);
   };
 }
 
-module.exports = { notFound, errorHandler, requestLogger, asyncHandler };
+module.exports = { notFound, errorHandler, asyncHandler };

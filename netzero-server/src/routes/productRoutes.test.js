@@ -1,3 +1,5 @@
+process.env.NETZERO_PUBLIC_API_BASE_URL = 'https://api.example.test';
+
 jest.mock('../middleware/auth', () => ({
   authenticateToken: (req, res, next) => {
     req.user = { userId: 7, role: 'user' };
@@ -5,8 +7,14 @@ jest.mock('../middleware/auth', () => ({
   }
 }));
 jest.mock('../services/ProductService', () => ({
-  createProduct: jest.fn(), getProductById: jest.fn(),
-  listProducts: jest.fn(), getProductImagePath: jest.fn(), listProductImages: jest.fn()
+  createProduct: jest.fn(),
+  getProductById: jest.fn(),
+  listProducts: jest.fn(),
+  getProductImagePath: jest.fn(),
+  listProductImages: jest.fn(),
+  authorizeProductImageUpload: jest.fn(),
+  searchProducts: jest.fn(),
+  listProductFilterOptions: jest.fn()
 }));
 
 const path = require('path');
@@ -23,11 +31,22 @@ app.use('/api/v1/products', productRoutes);
 app.use(errorHandler);
 
 const product = {
-  productId: 2, projectId: null, title: 'Item', description: 'Description',
-  price: '10.00', category: 'other', type: 'market', address: null,
-  coordinate: null, stockQuantity: 5, unassignedStockQuantity: 5,
-  isRecommended: false, createdAt: '2026-09-24', updatedAt: '2026-09-24',
-  ownerId: 7, owner: { firstName: 'A', lastName: 'B', email: 'a@example.com' },
+  productId: 2,
+  projectId: null,
+  title: 'Item',
+  description: 'Description',
+  price: '10.00',
+  category: 'other',
+  type: 'market',
+  address: null,
+  coordinate: null,
+  stockQuantity: 5,
+  unassignedStockQuantity: 5,
+  isRecommended: false,
+  createdAt: '2026-09-24',
+  updatedAt: '2026-09-24',
+  ownerId: 7,
+  owner: { firstName: 'A', lastName: 'B', email: 'a@example.com' },
   images: [{ role: 'thumbnail' }, { role: 'cover' }]
 };
 
@@ -36,18 +55,27 @@ beforeEach(() => jest.clearAllMocks());
 test('create maps legacy fields into service input and response', async () => {
   ProductService.createProduct.mockResolvedValue(product);
   const response = await request(app).post('/api/v1/products').send({
-    title: 'Item', description: 'Description', price: 10,
-    category: 'other', type: 'market', stock_quantity: 5
+    title: 'Item',
+    description: 'Description',
+    price: 10,
+    category: 'other',
+    type: 'market',
+    stock_quantity: 5
   });
   expect(response.status).toBe(201);
   expect(response.body.data).toMatchObject({
-    id: 2, stock_quantity: 5, unassigned_stock_quantity: 5,
+    id: 2,
+    stock_quantity: 5,
+    unassigned_stock_quantity: 5,
     user_id: 7
   });
-  expect(ProductService.createProduct).toHaveBeenCalledWith({
-    actor: { userId: 7, role: 'user' },
-    data: expect.objectContaining({ stockQuantity: 5, price: 10 })
-  });
+  expect(ProductService.createProduct).toHaveBeenCalledWith(
+    {
+      actor: { userId: 7, role: 'user' },
+      data: expect.objectContaining({ stockQuantity: 5, price: 10 })
+    },
+    undefined
+  );
 });
 
 test('absent product images have null URLs', async () => {
@@ -68,10 +96,12 @@ test('gallery metadata keeps public image numbers and display order', async () =
     { imageId: 9, displayPosition: 1, filename: 'image_9.png', exists: true },
     { imageId: 3, displayPosition: 2, filename: 'image_3.jpg', exists: true }
   ]);
-  const response = await request(app).get('/api/v1/products/2/images').set('Host', 'api.example.test');
-  expect(response.body.data.images.map(image => image.url)).toEqual([
-    'http://api.example.test/api/v1/products/2/images/9',
-    'http://api.example.test/api/v1/products/2/images/3'
+  const response = await request(app)
+    .get('/api/v1/products/2/images')
+    .set('Host', 'api.example.test');
+  expect(response.body.data.images.map((image) => image.url)).toEqual([
+    'https://api.example.test/api/v1/products/2/images/9',
+    'https://api.example.test/api/v1/products/2/images/3'
   ]);
   expect(response.body.data.totalImages).toBe(2);
 });
@@ -86,14 +116,18 @@ test('list and detail image links reach the matching product image routes', asyn
   ProductService.listProducts.mockResolvedValue([product]);
   ProductService.getProductById.mockResolvedValue(product);
   ProductService.getProductImagePath.mockResolvedValue({
-    filePath: path.resolve(__dirname, '../../../netzero-client/public/assets/images/events/event-1/poster.png'),
+    filePath: path.resolve(
+      __dirname,
+      '../../../netzero-client/public/assets/images/events/event-1/poster.png'
+    ),
     mimetype: 'image/png'
   });
 
   for (const endpoint of ['/api/v1/products', '/api/v1/products/2']) {
-    const response = await request(app).get(endpoint)
-      .set('Host', 'api.example.test')
-      .set('X-Forwarded-Proto', 'https');
+    const response = await request(app)
+      .get(endpoint)
+      .set('Host', 'inject.example.test')
+      .set('X-Forwarded-Proto', 'http');
     expect(response.status).toBe(200);
     const data = Array.isArray(response.body.data) ? response.body.data[0] : response.body.data;
     expect(data).toMatchObject({
@@ -101,13 +135,73 @@ test('list and detail image links reach the matching product image routes', asyn
       thumbnail_url: 'https://api.example.test/api/v1/products/2/thumbnail',
       cover_url: 'https://api.example.test/api/v1/products/2/cover'
     });
-    for (const [field, imageKind] of [['thumbnail_url', 'thumbnail'], ['cover_url', 'cover']]) {
+    for (const [field, imageKind] of [
+      ['thumbnail_url', 'thumbnail'],
+      ['cover_url', 'cover']
+    ]) {
       const imageResponse = await request(app).get(new URL(data[field]).pathname);
       expect(imageResponse.status).toBe(200);
       expect(imageResponse.headers['content-type']).toMatch(/^image\/png/);
-      expect(ProductService.getProductImagePath).toHaveBeenCalledWith({
-        productId: 2, imageKind, imageId: undefined
-      });
+      expect(ProductService.getProductImagePath).toHaveBeenCalledWith(
+        {
+          productId: 2,
+          imageKind,
+          imageId: undefined
+        },
+        undefined
+      );
     }
   }
+});
+
+test('a missing image responds with private JSON and no binary metadata', async () => {
+  ProductService.getProductImagePath.mockResolvedValue({
+    filePath: '/nonexistent/private-folder/thumbnail.jpg',
+    mimetype: 'image/jpeg'
+  });
+  const response = await request(app).get('/api/v1/products/2/thumbnail');
+  expect(response.status).toBe(404);
+  expect(response.body.message).toBe('Product image file not found');
+  expect(response.headers['cache-control']).toBe('no-store');
+  expect(response.headers['content-type']).toMatch(/^application\/json/);
+  expect(response.headers['accept-ranges']).toBeUndefined();
+});
+
+test('rejects an oversized search term before invoking the service', async () => {
+  ProductService.searchProducts.mockResolvedValue([]);
+  const response = await request(app).get(
+    '/api/v1/products/search/' + encodeURIComponent('ก'.repeat(256))
+  );
+  expect(response.status).toBe(400);
+  expect(ProductService.searchProducts).not.toHaveBeenCalled();
+});
+
+test('stored ownership denial happens before the uploader processes an invalid multipart body', async () => {
+  const { applicationError } = require('../errors/applicationError');
+  ProductService.authorizeProductImageUpload.mockRejectedValue(
+    applicationError('FORBIDDEN', 'Product not found or access denied')
+  );
+  const response = await request(app)
+    .post('/api/v1/products/2/upload/thumbnail')
+    .attach('invalidField', Buffer.from('unexpected field'), 'test.png');
+  expect(response.status).toBe(403);
+});
+
+test('category options use the selected product type and expose only facet fields', async () => {
+  ProductService.listProductFilterOptions.mockResolvedValue({
+    categories: ['Fixture'],
+    hasMoreCategories: false,
+    regions: []
+  });
+  const response = await request(app).get('/api/v1/products/filter-options?type=market');
+  expect(response.status).toBe(200);
+  expect(response.body.data).toEqual({
+    categories: ['Fixture'],
+    hasMoreCategories: false,
+    regions: []
+  });
+  expect(ProductService.listProductFilterOptions).toHaveBeenCalledWith(
+    { type: 'market' },
+    undefined
+  );
 });

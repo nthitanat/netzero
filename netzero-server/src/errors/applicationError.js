@@ -6,6 +6,13 @@ const ERROR_STATUS = Object.freeze({
   CONFLICT: 409,
   EXTERNAL: 503,
   DATABASE_UNAVAILABLE: 500,
+  DATABASE_TIMEOUT: 503,
+  SERVICE_BUSY: 503,
+  REQUEST_TIMEOUT: 504,
+  REQUEST_ABORTED: 499,
+  INVALID_RANGE: 416,
+  PAYLOAD_TOO_LARGE: 413,
+  IMAGE_UNAVAILABLE: 503,
   INVALID_REQUEST: 400,
   INVALID_PROOF: 400,
   CSRF_REJECTED: 403,
@@ -31,4 +38,8 @@ function applicationError(code, message, options = {}) {
   return error;
 }
 
-module.exports = { applicationError, ERROR_STATUS };
+function authenticationError(code, message = 'Sign-in request could not proceed') {
+  return applicationError(code, message);
+}
+
+module.exports = { applicationError, authenticationError, ERROR_STATUS };

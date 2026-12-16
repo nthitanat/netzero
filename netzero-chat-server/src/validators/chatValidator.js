@@ -1,28 +1,29 @@
 const config = require('../config/env');
+const { applicationError } = require('../errors/applicationError');
 
 const MAX_MESSAGE_LENGTH = config.welcomeChat.maxMessageLength;
 const MAX_CHAT_ID_LENGTH = config.welcomeChat.maxChatIdLength;
 
-function validateChatId(req, res, next) {
-  const chatId = req.params.chatid;
+function chatIdParams(params) {
+  const chatId = params.chatid;
   if (!chatId || chatId.length > MAX_CHAT_ID_LENGTH) {
-    return res.status(400).json({ success: false, message: 'Invalid chat ID', timestamp: new Date().toISOString() });
+    throw applicationError('VALIDATION', 'Invalid chat ID', { omitCode: true });
   }
-  req.validated = { ...(req.validated || {}), params: { chatId } };
-  next();
+  return { chatId };
 }
 
-function validateMessage(req, res, next) {
-  const message = req.body?.message;
+function messageBody(body) {
+  const message = body?.message;
   if (typeof message !== 'string' || !message.trim() || message.length > MAX_MESSAGE_LENGTH) {
-    return res.status(400).json({
-      success: false,
-      message: `Message must be between 1 and ${MAX_MESSAGE_LENGTH} characters`,
-      timestamp: new Date().toISOString()
-    });
+    throw applicationError(
+      'VALIDATION',
+      'Message must be between 1 and ' + MAX_MESSAGE_LENGTH + ' characters',
+      {
+        omitCode: true
+      }
+    );
   }
-  req.validated = { ...(req.validated || {}), body: { message } };
-  next();
+  return { message };
 }
 
-module.exports = { validateChatId, validateMessage };
+module.exports = { chatIdParams, messageBody };

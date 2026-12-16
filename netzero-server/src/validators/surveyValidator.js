@@ -10,14 +10,20 @@ const listSurveyQuery = Joi.object({
   offset: Joi.number().integer().min(0)
 }).with('offset', 'limit');
 const responseQuery = Joi.object({
-  limit: Joi.number().integer().positive().max(config.survey.maxPageSize),
-  offset: Joi.number().integer().min(0),
+  limit: Joi.number()
+    .integer()
+    .positive()
+    .max(config.survey.maxPageSize)
+    .default(Math.min(50, config.survey.maxPageSize)),
+  offset: Joi.number().integer().min(0).max(2000).default(0),
   startDate: Joi.date().iso(),
   endDate: Joi.date().iso()
-}).with('offset', 'limit');
+});
 const questionBody = Joi.object({
   question_text: Joi.string().trim().min(1).required(),
-  question_type: Joi.string().valid('text', 'multiple_choice', 'yes_no', 'rating', 'checkbox').default('text'),
+  question_type: Joi.string()
+    .valid('text', 'multiple_choice', 'yes_no', 'rating', 'checkbox')
+    .default('text'),
   order_in_survey: Joi.number().integer().positive().allow(null).default(null)
 });
 const createSurveyBody = Joi.object({
@@ -38,11 +44,16 @@ const submitSurveyBody = Joi.object({
     Joi.string().trim().max(255).allow('', null),
     Joi.number().integer().positive()
   ),
-  answers: Joi.array().min(1).items(Joi.object({
-    question_id: Joi.number().integer().positive().required(),
-    answer_text: Joi.string().allow('', null),
-    answer_choice_id: Joi.number().integer().positive().allow(null)
-  })).required()
+  answers: Joi.array()
+    .min(1)
+    .items(
+      Joi.object({
+        question_id: Joi.number().integer().positive().required(),
+        answer_text: Joi.string().allow('', null),
+        answer_choice_id: Joi.number().integer().positive().allow(null)
+      })
+    )
+    .required()
 });
 
 module.exports = {

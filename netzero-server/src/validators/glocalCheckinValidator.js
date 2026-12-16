@@ -23,8 +23,14 @@ const updateCheckinBody = Joi.object({
 const webhookBody = Joi.object({
   event_type: Joi.string().valid('response_completed').required(),
   resources: Joi.object({
-    survey_id: Joi.string().required(),
-    response_id: Joi.string().required()
+    survey_id: Joi.string()
+      .max(64)
+      .pattern(/^[A-Za-z0-9_-]+$/)
+      .required(),
+    response_id: Joi.string()
+      .max(64)
+      .pattern(/^[A-Za-z0-9_-]+$/)
+      .required()
   }).required()
 });
 

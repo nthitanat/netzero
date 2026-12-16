@@ -137,6 +137,10 @@ For a protected JSON write:
 
 A public read omits authentication only when its route is intentionally public. A webhook uses its dedicated credential check instead of JWT. A multipart upload adds upload parsing after authentication and before the controller; the service still authorizes the resource and coordinates metadata/storage.
 
+The two API apps use the same execution-context fields. HTTP middleware creates `{ requestId, signal, deadlineAt }` and supplies it separately from business inputs. Each app owns its copy of the runtime helpers inside its Docker build context. The database runner checks cancellation before dispatch and before commit, keeps every statement on the admitted connection, and releases or discards it after cleanup. Services preserve security transitions and recovery state according to their owning protocol.
+
+The [API convention check](../tests/architecture/checkApiConventions.cjs) runs in CI for both apps. It checks common formatting, source syntax, import and filename casing, named route handlers and allowed layer dependencies. Update the [route inventory](../tests/architecture/routeInventory.txt) for intentional changes and review each route's service responsibilities and public contract. [Implementation and verification record](server/architecture-logs/code-changes/2026-11-17-api-pipeline-implementation.md).
+
 ### Target route/controller/service/model sketch
 
 The following illustrates target responsibilities and schematic interfaces. The repository has `withTransaction` and resource services, but the example validation helper and method signatures are not a claim about existing exports; inspect the affected implementation before using them.

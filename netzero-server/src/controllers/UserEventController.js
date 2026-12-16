@@ -25,7 +25,10 @@ function serializeEventUser(user) {
 }
 
 async function getUserEvents(req, res) {
-  const events = await UserEventService.getUserEvents({ userId: req.validated.params.userId });
+  const events = await UserEventService.getUserEvents({
+    actor: req.user,
+    userId: req.validated.params.userId
+  });
   return sendSuccess(res, {
     message: 'User events retrieved successfully',
     data: events.map(serializeUserEvent)
@@ -57,7 +60,10 @@ async function leaveEvent(req, res) {
 }
 
 async function getEventUsers(req, res) {
-  const users = await UserEventService.getEventUsers({ eventId: req.validated.params.eventId });
+  const users = await UserEventService.getEventUsers({
+    actor: req.user,
+    eventId: req.validated.params.eventId
+  });
   return sendSuccess(res, {
     message: 'Event users retrieved successfully',
     data: users.map(serializeEventUser)

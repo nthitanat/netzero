@@ -8,9 +8,7 @@ function getHealth() {
     service: 'netzero-chat-server',
     environment: config.env,
     version: packageInfo.version,
-    port: config.port,
-    uptime: process.uptime(),
-    memory: process.memoryUsage()
+    uptime: process.uptime()
   };
 }
 
@@ -25,15 +23,10 @@ function getApiInfo() {
 }
 
 async function checkDatabase() {
-  if (!await testConnection()) {
+  if (!(await testConnection())) {
     throw applicationError('DATABASE_UNAVAILABLE', 'Chat Server - Database connection failed');
   }
-  return {
-    host: config.database.host,
-    port: config.database.port,
-    database: config.database.database,
-    user: config.database.user
-  };
+  return { status: 'connected' };
 }
 
 module.exports = { getHealth, getApiInfo, checkDatabase };

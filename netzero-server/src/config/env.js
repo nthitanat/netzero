@@ -5,6 +5,7 @@
 
 const { readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
+const { getPublicApiBase } = require('./publicApiBase');
 
 const DEPLOYMENT_MODE = process.env.NODE_ENV || 'development';
 const isProduction = DEPLOYMENT_MODE === 'production';
@@ -29,7 +30,7 @@ const config = {
   env: DEPLOYMENT_MODE,
   isProduction,
   isDevelopment,
-  
+
   // Server configuration
   port: process.env.PORT || 3001,
   apiPrefix: process.env.API_PREFIX || '/api',
@@ -47,23 +48,28 @@ const config = {
   },
 
   // Set false for the first image-metadata rollout, then true after backfill/audit.
-  imageMetadataReadsEnabled: getEnvVar('IMAGE_METADATA_READS_ENABLED', isProduction ? 'false' : 'true') !== 'false',
-  imageMetadataUploadsEnabled: getEnvVar('IMAGE_METADATA_UPLOADS_ENABLED', isProduction ? 'false' : 'true') !== 'false',
-  
+  imageMetadataReadsEnabled:
+    getEnvVar('IMAGE_METADATA_READS_ENABLED', isProduction ? 'false' : 'true') !== 'false',
+  imageMetadataUploadsEnabled:
+    getEnvVar('IMAGE_METADATA_UPLOADS_ENABLED', isProduction ? 'false' : 'true') !== 'false',
+
   // Database configuration
   database: {
     host: getEnvVar('DB_HOST', 'localhost'),
     port: parseInt(getEnvVar('DB_PORT', '3306')),
     user: getEnvVar('DB_USER', 'netzeroadmin'),
     password: databasePasswordFile
-      ? readFileSync(resolve(__dirname, '../../..', databasePasswordFile), 'utf8').replace(/\r?\n$/, '')
+      ? readFileSync(resolve(__dirname, '../../..', databasePasswordFile), 'utf8').replace(
+          /\r?\n$/,
+          ''
+        )
       : getEnvVar('DB_PASSWORD'),
     database: getEnvVar('DB_NAME', 'netzero'),
     waitForConnections: true,
     connectionLimit: 10,
-    queueLimit: 0
+    connectTimeout: 5000,
+    queueLimit: 60
   },
-  
 
   auth: {
     bcryptSaltRounds: Number(getEnvVar('BCRYPT_SALT_ROUNDS', '12')),
@@ -84,17 +90,19 @@ const config = {
     analyticsTextLimit: Number(getEnvVar('SURVEY_ANALYTICS_TEXT_LIMIT', '50')),
     maxPageSize: Number(getEnvVar('SURVEY_MAX_PAGE_SIZE', '1000'))
   },
-  
+
   // File upload configuration
   upload: {
     dir: process.env.UPLOAD_DIR || (isProduction ? '/srv/netzero' : './files'),
     maxSize: Number(getEnvVar('MAX_FILE_SIZE', '104857600')),
     maxFiles: Number(getEnvVar('MAX_UPLOAD_FILES', '10'))
   },
-  
+
   // CORS configuration
   cors: {
-    origin: getEnvVar('CORS_ORIGIN', 'http://localhost:3000').split(',').map(origin => origin.trim()),
+    origin: getEnvVar('CORS_ORIGIN', 'http://localhost:3000')
+      .split(',')
+      .map((origin) => origin.trim()),
     maxAgeSeconds: Number(getEnvVar('CORS_MAX_AGE_SECONDS', '86400'))
   },
 
@@ -111,18 +119,47 @@ const config = {
   }
 };
 
+config.publicApiBase = getPublicApiBase(config);
+config.upload.maxProductRequestBytes = Number(
+  process.env.PRODUCT_UPLOAD_MAX_BYTES || config.upload.maxSize + 1048576
+);
+if (
+  !Number.isSafeInteger(config.upload.maxProductRequestBytes) ||
+  config.upload.maxProductRequestBytes < 1
+) {
+  throw new Error('PRODUCT_UPLOAD_MAX_BYTES must be a positive safe integer');
+}
+config.productPagination = {
+  maxOffset: Number(process.env.PRODUCT_MAX_OFFSET || Number.MAX_SAFE_INTEGER)
+};
+if (
+  !Number.isSafeInteger(config.productPagination.maxOffset) ||
+  config.productPagination.maxOffset < 0
+) {
+  throw new Error('PRODUCT_MAX_OFFSET must be a nonnegative safe integer');
+}
+config.productImages = {
+  retirementEnabled: process.env.PRODUCT_IMAGE_RETIREMENT_ENABLED === 'true',
+  readsEnabled:
+    getEnvVar('PRODUCT_IMAGE_METADATA_READS_ENABLED') === 'true' ||
+    (getEnvVar('PRODUCT_IMAGE_METADATA_READS_ENABLED') !== 'false' &&
+      config.imageMetadataReadsEnabled),
+  uploadsEnabled:
+    getEnvVar('PRODUCT_IMAGE_METADATA_UPLOADS_ENABLED') === 'true' ||
+    (getEnvVar('PRODUCT_IMAGE_METADATA_UPLOADS_ENABLED') !== 'false' &&
+      config.imageMetadataUploadsEnabled)
+};
+
 // Validate required configuration
 function validateConfig() {
-  const required = [
-    'database.password'
-  ];
-  
+  const required = ['database.password'];
+
   const missing = [];
-  
+
   for (const path of required) {
     const keys = path.split('.');
     let value = config;
-    
+
     for (const key of keys) {
       value = value[key];
       if (value === undefined) {
@@ -131,10 +168,10 @@ function validateConfig() {
       }
     }
   }
-  
+
   if (missing.length > 0) {
     console.error('❌ Missing required environment variables:');
-    missing.forEach(key => console.error(`   - ${key}`));
+    missing.forEach((key) => console.error(`   - ${key}`));
     if (isProduction) {
       throw new Error('Missing required production environment variables');
     } else {

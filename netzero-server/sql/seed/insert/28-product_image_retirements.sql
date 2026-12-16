@@ -1,0 +1,1 @@
+-- No preset image retirement records.

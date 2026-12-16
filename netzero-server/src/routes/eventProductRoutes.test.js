@@ -5,7 +5,8 @@ jest.mock('../middleware/auth', () => ({
   }
 }));
 jest.mock('../services/EventProductService', () => ({
-  createEventProduct: jest.fn(), updateEventProduct: jest.fn()
+  createEventProduct: jest.fn(),
+  updateEventProduct: jest.fn()
 }));
 
 const express = require('express');
@@ -20,8 +21,14 @@ app.use('/api/v1/event-products', eventProductRoutes);
 app.use(errorHandler);
 
 const item = {
-  eventProductId: 8, eventId: 3, productId: 2, eventPrice: '10.00',
-  stockQuantity: 2, status: 'confirmed', createdAt: '2026-09-24', updatedAt: '2026-09-24'
+  eventProductId: 8,
+  eventId: 3,
+  productId: 2,
+  eventPrice: '10.00',
+  stockQuantity: 2,
+  status: 'confirmed',
+  createdAt: '2026-09-24',
+  updatedAt: '2026-09-24'
 };
 
 beforeEach(() => jest.clearAllMocks());
@@ -29,21 +36,34 @@ beforeEach(() => jest.clearAllMocks());
 test('create preserves v1 field names and passes named domain input', async () => {
   EventProductService.createEventProduct.mockResolvedValue(item);
   const response = await request(app).post('/api/v1/event-products').send({
-    event_id: 3, product_id: 2, event_price: 10, stock_quantity: 2
+    event_id: 3,
+    product_id: 2,
+    event_price: 10,
+    stock_quantity: 2
   });
   expect(response.status).toBe(201);
   expect(response.body.data).toMatchObject({
-    id: 8, event_id: 3, product_id: 2, event_price: 10, stock_quantity: 2
+    id: 8,
+    event_id: 3,
+    product_id: 2,
+    event_price: 10,
+    stock_quantity: 2
   });
-  expect(EventProductService.createEventProduct).toHaveBeenCalledWith({
-    actor: { userId: 5, role: 'user' },
-    data: { eventId: 3, productId: 2, eventPrice: 10, stockQuantity: 2 }
-  });
+  expect(EventProductService.createEventProduct).toHaveBeenCalledWith(
+    {
+      actor: { userId: 5, role: 'user' },
+      data: { eventId: 3, productId: 2, eventPrice: 10, stockQuantity: 2 }
+    },
+    undefined
+  );
 });
 
 test('negative stock is rejected before service execution', async () => {
   const response = await request(app).post('/api/v1/event-products').send({
-    event_id: 3, product_id: 2, event_price: 10, stock_quantity: -1
+    event_id: 3,
+    product_id: 2,
+    event_price: 10,
+    stock_quantity: -1
   });
   expect(response.status).toBe(400);
   expect(EventProductService.createEventProduct).not.toHaveBeenCalled();

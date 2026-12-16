@@ -27,7 +27,8 @@ function mapProduct(row) {
 
 async function findProductById(productId, { tx } = {}) {
   const database = tx || pool;
-  const [rows] = await database.execute(`
+  const [rows] = await database.execute(
+    `
     SELECT p.id, p.project_id, p.title, p.description, p.price, p.category,
       p.type, p.address, p.coordinate, p.stock_quantity,
       p.unassigned_stock_quantity, p.isRecommend, p.user_id,
@@ -35,14 +36,17 @@ async function findProductById(productId, { tx } = {}) {
       u.email AS owner_email
     FROM products p LEFT JOIN users u ON p.user_id = u.id
     WHERE p.id = ?
-  `, [productId]);
+  `,
+    [productId]
+  );
   return rows[0] ? mapProduct(rows[0]) : null;
 }
 
 async function findEventStock({ eventId, productId }, { tx } = {}) {
   const database = tx || pool;
   const [rows] = await database.execute(
-    `SELECT stock_quantity FROM event_products WHERE event_id = ? AND product_id = ?
+    `SELECT ep.stock_quantity FROM event_products ep JOIN events e ON e.id = ep.event_id
+     WHERE ep.event_id = ? AND ep.product_id = ? AND ep.status = 'confirmed' AND e.status = 'active'
      ${tx ? 'FOR UPDATE' : ''}`,
     [eventId, productId]
   );
@@ -64,10 +68,15 @@ async function decrementProductStock({ productId, quantity, isEvent }, { tx }) {
 }
 
 async function decrementEventStock({ eventId, productId, quantity }, { tx }) {
-  const [result] = await tx.execute(`
-    UPDATE event_products SET stock_quantity = stock_quantity - ?, updated_at = CURRENT_TIMESTAMP
-    WHERE event_id = ? AND product_id = ? AND stock_quantity >= ?
-  `, [quantity, eventId, productId, quantity]);
+  const [result] = await tx.execute(
+    `
+    UPDATE event_products ep JOIN events e ON e.id = ep.event_id
+    SET ep.stock_quantity = ep.stock_quantity - ?, ep.updated_at = CURRENT_TIMESTAMP
+    WHERE ep.event_id = ? AND ep.product_id = ? AND ep.stock_quantity >= ?
+      AND ep.status = 'confirmed' AND e.status = 'active'
+  `,
+    [quantity, eventId, productId, quantity]
+  );
   return result.affectedRows > 0;
 }
 

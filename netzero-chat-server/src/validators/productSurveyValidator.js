@@ -1,60 +1,90 @@
-function rejectValidation(res, message) {
-  return res.status(400).json({
-    success: false,
-    message: 'Validation error',
-    errors: [{ msg: message }],
-    timestamp: new Date().toISOString()
+const { applicationError } = require('../errors/applicationError');
+
+const MAX_ID_LENGTH = 36;
+const MAX_QUESTION_ID_LENGTH = 50;
+const MAX_ANSWERS = 100;
+const MAX_COMMENT_LENGTH = 4000;
+const DEFAULT_PAGE_SIZE = 50;
+const MAX_PAGE_SIZE = 100;
+const MAX_OFFSET = 2000;
+
+function validationFailure(message) {
+  return applicationError('VALIDATION', 'Validation error', {
+    validationIssues: [{ msg: message }]
   });
 }
 
-function validateProductId(req, res, next) {
-  const productId = req.params.productId;
-  if (typeof productId !== 'string' || !productId.trim()) {
-    return rejectValidation(res, 'Product ID is required');
-  }
-  req.validated = { ...(req.validated || {}), params: { productId: productId.trim() } };
-  next();
+function productIdParams(params) {
+  const productId = params.productId?.trim();
+  if (!productId || productId.length > MAX_ID_LENGTH)
+    throw validationFailure('Product ID is required');
+  return { productId };
 }
 
-function validateSurveyResponseId(req, res, next) {
-  const surveyResponseId = req.params.surveyResponseId;
-  if (typeof surveyResponseId !== 'string' || !surveyResponseId.trim()) {
-    return rejectValidation(res, 'Survey response ID is required');
+function surveyResponseIdParams(params) {
+  const surveyResponseId = params.surveyResponseId?.trim();
+  if (!surveyResponseId || surveyResponseId.length > MAX_ID_LENGTH) {
+    throw validationFailure('Survey response ID is required');
   }
-  req.validated = { ...(req.validated || {}), params: { surveyResponseId: surveyResponseId.trim() } };
-  next();
+  return { surveyResponseId };
 }
 
-function validateSurveySubmission(req, res, next) {
-  const requestBody = req.body || {};
-  if (!Array.isArray(requestBody.answers) || requestBody.answers.length === 0) {
-    return rejectValidation(res, 'Answers must be a non-empty array');
+function surveyHistoryQuery(query) {
+  function pageValue(value, minimum, maximum, fallback) {
+    if (value === undefined) return fallback;
+    if (typeof value !== 'string' || !/^\d+$/.test(value)) return null;
+    const number = Number(value);
+    return Number.isSafeInteger(number) && number >= minimum && number <= maximum ? number : null;
   }
-  const answers = [];
-  for (const answer of requestBody.answers) {
-    if (!answer || typeof answer.questionId !== 'string' || !answer.questionId.trim()) {
-      return rejectValidation(res, 'Question ID is required for each answer');
+  const limit = pageValue(query.limit, 1, MAX_PAGE_SIZE, DEFAULT_PAGE_SIZE);
+  const offset = pageValue(query.offset, 0, MAX_OFFSET, 0);
+  if (limit === null || offset === null) throw validationFailure('Invalid survey history page');
+  return { limit, offset };
+}
+
+function surveySubmissionBody(body) {
+  if (!Array.isArray(body?.answers) || body.answers.length === 0) {
+    throw validationFailure('Answers must be a non-empty array');
+  }
+  if (body.answers.length > MAX_ANSWERS) throw validationFailure('Too many answers');
+  const answers = body.answers.map((answer) => {
+    const questionId = typeof answer?.questionId === 'string' ? answer.questionId.trim() : '';
+    if (!questionId || questionId.length > MAX_QUESTION_ID_LENGTH) {
+      throw validationFailure('Question ID is required for each answer');
     }
     const score = Number(answer.score);
-    if (!['number', 'string'].includes(typeof answer.score)
-      || !Number.isFinite(score) || score < 1 || score > 10) {
-      return rejectValidation(res, 'Score must be a number between 1 and 10');
+    if (
+      !['number', 'string'].includes(typeof answer.score) ||
+      !Number.isFinite(score) ||
+      score < 1 ||
+      score > 10
+    ) {
+      throw validationFailure('Score must be a number between 1 and 10');
     }
     if (answer.comment != null && typeof answer.comment !== 'string') {
-      return rejectValidation(res, 'Comment must be text');
+      throw validationFailure('Comment must be text');
     }
-    answers.push({
-      questionId: answer.questionId.trim(),
-      score,
-      comment: answer.comment ?? null
-    });
+    if (answer.comment?.length > MAX_COMMENT_LENGTH) throw validationFailure('Comment is too long');
+    return { questionId, score, comment: answer.comment ?? null };
+  });
+  return { answers };
+}
+
+function surveySubmissionHeaders(headers) {
+  const idempotencyKey = headers['idempotency-key'];
+  if (
+    idempotencyKey !== undefined &&
+    (typeof idempotencyKey !== 'string' || !/^[A-Za-z0-9._~-]{16,128}$/.test(idempotencyKey))
+  ) {
+    throw validationFailure('Invalid Idempotency-Key');
   }
-  req.validated = { ...(req.validated || {}), body: { answers } };
-  next();
+  return { idempotencyKey };
 }
 
 module.exports = {
-  validateProductId,
-  validateSurveyResponseId,
-  validateSurveySubmission
+  productIdParams,
+  surveyResponseIdParams,
+  surveySubmissionBody,
+  surveyHistoryQuery,
+  surveySubmissionHeaders
 };

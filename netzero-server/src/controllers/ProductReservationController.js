@@ -120,10 +120,13 @@ async function getReservationById(req, res) {
 }
 
 async function createReservation(req, res) {
-  const reservation = await ReservationService.createReservation({
-    actor: req.user,
-    data: mapReservationInput(req.validated.body)
-  });
+  const reservation = await ReservationService.createReservation(
+    {
+      actor: req.user,
+      data: mapReservationInput(req.validated.body)
+    },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: 'Reservation created successfully',
     data: serializeReservation(reservation),
@@ -132,11 +135,14 @@ async function createReservation(req, res) {
 }
 
 async function updateReservation(req, res) {
-  const reservation = await ReservationService.updateReservation({
-    actor: req.user,
-    reservationId: req.validated.params.id,
-    updates: mapReservationUpdates(req.validated.body)
-  });
+  const reservation = await ReservationService.updateReservation(
+    {
+      actor: req.user,
+      reservationId: req.validated.params.id,
+      updates: mapReservationUpdates(req.validated.body)
+    },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: 'Reservation updated successfully',
     data: serializeReservation(reservation)
@@ -144,10 +150,13 @@ async function updateReservation(req, res) {
 }
 
 async function deleteReservation(req, res) {
-  await ReservationService.deleteReservation({
-    actor: req.user,
-    reservationId: req.validated.params.id
-  });
+  await ReservationService.deleteReservation(
+    {
+      actor: req.user,
+      reservationId: req.validated.params.id
+    },
+    req.executionContext
+  );
   return sendSuccess(res, { message: 'Reservation deleted successfully' });
 }
 
@@ -176,10 +185,13 @@ async function getMyProductReservations(req, res) {
 }
 
 async function confirmReservation(req, res) {
-  const reservation = await ReservationService.confirmReservation({
-    actor: req.user,
-    reservationId: req.validated.params.id
-  });
+  const reservation = await ReservationService.confirmReservation(
+    {
+      actor: req.user,
+      reservationId: req.validated.params.id
+    },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: 'Reservation confirmed successfully',
     data: serializeReservation(reservation)
@@ -187,10 +199,13 @@ async function confirmReservation(req, res) {
 }
 
 async function cancelReservation(req, res) {
-  const reservation = await ReservationService.cancelReservation({
-    actor: req.user,
-    reservationId: req.validated.params.id
-  });
+  const reservation = await ReservationService.cancelReservation(
+    {
+      actor: req.user,
+      reservationId: req.validated.params.id
+    },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: 'Reservation cancelled successfully',
     data: serializeReservation(reservation)
@@ -198,11 +213,14 @@ async function cancelReservation(req, res) {
 }
 
 async function updateReservationStatus(req, res) {
-  const reservation = await ReservationService.updateReservationStatus({
-    actor: req.user,
-    reservationId: req.validated.params.id,
-    status: req.validated.body.status
-  });
+  const reservation = await ReservationService.updateReservationStatus(
+    {
+      actor: req.user,
+      reservationId: req.validated.params.id,
+      status: req.validated.body.status
+    },
+    req.executionContext
+  );
   return sendSuccess(res, {
     message: 'Reservation status updated successfully',
     data: serializeReservation(reservation)

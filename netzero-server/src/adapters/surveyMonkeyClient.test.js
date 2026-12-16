@@ -1,4 +1,18 @@
-const { _private } = require('./surveyMonkeyClient');
+const { _private, getResponse } = require('./surveyMonkeyClient');
+
+test('a provider failure never exposes its response body', async () => {
+  const previous = global.fetch;
+  global.fetch = jest.fn(async () => new Response('synthetic sensitive payload', { status: 500 }));
+  try {
+    await expect(getResponse('fixture', 'response')).rejects.toThrow(
+      /^SurveyMonkey API error \(500\)$/
+    );
+    expect(global.fetch.mock.calls[0][1].redirect).toBe('error');
+    expect(global.fetch.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  } finally {
+    global.fetch = previous;
+  }
+});
 
 describe('surveyMonkeyClient email extraction', () => {
   test('prefers custom_variables.email when present', () => {

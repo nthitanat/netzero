@@ -12,7 +12,8 @@ function assertCanActForUser(actor, userId) {
   }
 }
 
-async function getUserEvents({ userId }) {
+async function getUserEvents({ actor, userId }) {
+  assertCanActForUser(actor, userId);
   return UserEvent.listEventsByUserId(userId);
 }
 
@@ -28,7 +29,9 @@ async function joinEvent({ actor, userId, eventId }) {
     return await UserEvent.insert({ userId, eventId });
   } catch (error) {
     if (error.code === 'ER_DUP_ENTRY') {
-      throw applicationError('CONFLICT', 'User is already associated with this event', { cause: error });
+      throw applicationError('CONFLICT', 'User is already associated with this event', {
+        cause: error
+      });
     }
     throw error;
   }
@@ -40,12 +43,15 @@ async function leaveEvent({ actor, userId, eventId }) {
   if (!didRemove) throw applicationError('NOT_FOUND', 'User-event relationship not found');
 }
 
-async function getEventUsers({ eventId }) {
+async function getEventUsers({ actor, eventId }) {
+  if (actor.role !== 'admin' && !(await Event.hasOrganizer({ userId: actorId(actor), eventId }))) {
+    throw applicationError('FORBIDDEN', 'Event management access is required');
+  }
   return UserEvent.listUsersByEventId(eventId);
 }
 
 async function checkOwnership({ userId, eventId }) {
-  return UserEvent.hasAssociation({ userId, eventId });
+  return Event.hasOrganizer({ userId, eventId });
 }
 
 module.exports = {
