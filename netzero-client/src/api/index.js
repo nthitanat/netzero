@@ -11,6 +11,7 @@ import { authService } from './auth.js';
 import { userService } from './users.js';
 import { surveysService } from './surveys.js';
 import { productSurveyService } from './productSurveys.js';
+import { communitiesService } from './communities.js';
 
 // API Services Export
 export { axiosInstance } from './client.js';
@@ -26,6 +27,7 @@ export { authService } from './auth.js';
 export { userService } from './users.js';
 export { surveysService } from './surveys.js';
 export { productSurveyService } from './productSurveys.js';
+export { communitiesService } from './communities.js';
 export { 
   ApiResponse, 
   PaginatedResponse, 
@@ -50,4 +52,5 @@ export const api = {
   users: userService,
   surveys: surveysService,
   productSurveys: productSurveyService,
+  communities: communitiesService,
 };

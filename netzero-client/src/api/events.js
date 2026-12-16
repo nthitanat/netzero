@@ -1,5 +1,6 @@
 import axiosInstance from './client.js';
 import { ApiResponse, ApiError, API_ERROR_TYPES, apiCache } from './types.js';
+import { fetchAllPages } from './paging.js';
 
 // Events API Service
 class EventsService {
@@ -346,6 +347,17 @@ class EventsService {
         error.response?.status || 500,
         { originalError: error.message }
       );
+    }
+  }
+
+  // Every event the caller can manage, read page by page and never cached (P19)
+  async getManagedEvents() {
+    try {
+      const events = await fetchAllPages(async params =>
+        (await axiosInstance.get(`${this.baseUrl}/my`, { params })).data.data);
+      return ApiResponse.success(events, 'Managed events retrieved successfully');
+    } catch (error) {
+      throw ApiError.fromAxiosError(error);
     }
   }
 

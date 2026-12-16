@@ -1,5 +1,6 @@
 import axiosInstance from './client.js';
 import { ApiResponse, ApiError, API_ERROR_TYPES, apiCache } from './types.js';
+import { fetchAllPages } from './paging.js';
 
 // Product Reservations API Service
 class ReservationsService {
@@ -151,6 +152,17 @@ class ReservationsService {
         error.response?.status || 500,
         { originalError: error.message }
       );
+    }
+  }
+
+  // Every reservation of the products the caller can manage, read page by page (P12, P18)
+  async getAllMyProductReservations() {
+    try {
+      const reservations = await fetchAllPages(async params =>
+        (await axiosInstance.get(`${this.baseUrl}/my-products`, { params })).data.data);
+      return ApiResponse.success(reservations, 'Managed product reservations retrieved successfully');
+    } catch (error) {
+      throw ApiError.fromAxiosError(error);
     }
   }
 

@@ -1,5 +1,6 @@
 import axiosInstance from './client.js';
 import { ApiResponse, PaginatedResponse, ApiError, API_ERROR_TYPES, apiCache } from './types.js';
+import { fetchAllPages } from './paging.js';
 
 // Products API Service
 class ProductsService {
@@ -228,6 +229,37 @@ class ProductsService {
         error.response?.status || 500,
         { originalError: error.message }
       );
+    }
+  }
+
+  // Every product the caller can manage, read page by page (P12)
+  async getAllMyProducts() {
+    try {
+      const products = await fetchAllPages(async params =>
+        (await axiosInstance.get(`${this.baseUrl}/my`, { params })).data.data);
+      return ApiResponse.success(products, 'Managed products retrieved successfully');
+    } catch (error) {
+      throw ApiError.fromAxiosError(error);
+    }
+  }
+
+  // A product's Glocal listing, or null when it has none (P5)
+  async getGlocalListing(productId) {
+    try {
+      const response = await axiosInstance.get(`${this.baseUrl}/${productId}/glocal-listing`);
+      return response.data.data ?? null;
+    } catch (error) {
+      throw ApiError.fromAxiosError(error);
+    }
+  }
+
+  // Creates or replaces a product's Glocal listing; the body omits productId
+  async saveGlocalListing(productId, listing) {
+    try {
+      const response = await axiosInstance.put(`${this.baseUrl}/${productId}/glocal-listing`, listing);
+      return response.data.data;
+    } catch (error) {
+      throw ApiError.fromAxiosError(error);
     }
   }
 
