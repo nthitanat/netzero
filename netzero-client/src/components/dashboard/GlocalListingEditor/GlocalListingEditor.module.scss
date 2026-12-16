@@ -1,0 +1,75 @@
+.Editor {
+  margin: 0 1.5rem 1.5rem;
+  padding: 1.25rem;
+  border-radius: 12px;
+  border: 1px solid #dfe8e3;
+  background: #f7faf8;
+
+  h3 {
+    margin: 0 0 0.75rem;
+    font-size: 1.125rem;
+  }
+
+  input:not([type="checkbox"]),
+  select,
+  textarea {
+    padding: 0.5rem 0.625rem;
+    border: 1px solid #c9d6cf;
+    border-radius: 8px;
+    font: inherit;
+    width: 100%;
+    box-sizing: border-box;
+  }
+}
+
+.Toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin-bottom: 0.75rem;
+
+  label {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+}
+
+.Grid {
+  display: grid;
+  grid-template-columns: minmax(9rem, max-content) 1fr;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+
+  @media (max-width: 600px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.Error {
+  color: #b3261e;
+}
+
+.Saved {
+  color: #2e7d4f;
+}
+
+.Actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.75rem;
+
+  button {
+    padding: 0.5rem 1rem;
+    border: none;
+    border-radius: 8px;
+    background: #2e7d4f;
+    color: #fff;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: not-allowed;
+    }
+  }
+}

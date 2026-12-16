@@ -16,3 +16,4 @@ export { default as EventStatsPanel } from './EventStatsPanel/EventStatsPanel';
 export { default as EventModal } from './EventModal/EventModal';
 // Community Components
 export { default as CommunitySelect } from './CommunitySelect/CommunitySelect';
+export { default as GlocalListingEditor } from './GlocalListingEditor/GlocalListingEditor';

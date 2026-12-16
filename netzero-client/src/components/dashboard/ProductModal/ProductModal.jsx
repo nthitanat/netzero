@@ -6,6 +6,9 @@ import { GoogleIcon } from "../../common";
 import ProductSurveyForm from "../ProductSurveyForm/ProductSurveyForm";
 import ProductSurveyResult from "../ProductSurveyResult/ProductSurveyResult";
 import CommunitySelect from "../CommunitySelect/CommunitySelect";
+import GlocalListingEditor from "../GlocalListingEditor/GlocalListingEditor";
+import { useAuth } from "../../../contexts/AuthContext";
+import { canEditGlocalListing } from "../../../utils/communityAccess";
 
 export default function ProductModal({
     isOpen = false,
@@ -52,6 +55,9 @@ export default function ProductModal({
     };
     
     const handlers = ProductModalHandler(stateProductModal, hookFunctions, onSave, onClose);
+    const { user, memberships } = useAuth();
+    // Works on the saved product: its saved community decides who may edit the listing (P5).
+    const showGlocalListing = mode === "edit" && Boolean(product?.id) && canEditGlocalListing(user, memberships, product);
 
     // Lock body scroll when modal is open
     useEffect(() => {
@@ -455,6 +461,8 @@ export default function ProductModal({
                         </button>
                     </div>
                 </form>
+
+                {showGlocalListing && <GlocalListingEditor productId={product.id} />}
             </div>
         </div>
     );
