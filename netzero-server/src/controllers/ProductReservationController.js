@@ -184,6 +184,19 @@ async function getMyProductReservations(req, res) {
   });
 }
 
+async function getEventReservations(req, res) {
+  const reservations = await ReservationService.getEventReservations({
+    actor: req.user,
+    eventId: req.validated.params.eventId,
+    status: req.validated.query.status
+  });
+  return sendSuccess(res, {
+    message: 'Event reservations retrieved successfully',
+    data: reservations.map(serializeReservation),
+    count: reservations.length
+  });
+}
+
 async function confirmReservation(req, res) {
   const reservation = await ReservationService.confirmReservation(
     {
@@ -261,6 +274,7 @@ module.exports = {
   deleteReservation,
   getMyReservations,
   getMyProductReservations,
+  getEventReservations,
   confirmReservation,
   cancelReservation,
   updateReservationStatus,

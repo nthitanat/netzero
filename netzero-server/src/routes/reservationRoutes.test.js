@@ -6,7 +6,8 @@ jest.mock('../middleware/auth', () => ({
 }));
 jest.mock('../services/ReservationService', () => ({
   createReservation: jest.fn(),
-  getReservationById: jest.fn()
+  getReservationById: jest.fn(),
+  getEventReservations: jest.fn()
 }));
 
 const express = require('express');
@@ -72,4 +73,18 @@ test('invalid ID is rejected before the service is called', async () => {
   const response = await request(app).get('/api/v1/reservations/not-an-id');
   expect(response.status).toBe(400);
   expect(ReservationService.getReservationById).not.toHaveBeenCalled();
+});
+
+test('GET /reservations/event/:eventId lists event reservations privately', async () => {
+  ReservationService.getEventReservations.mockResolvedValue([reservation]);
+  const response = await request(app).get('/api/v1/reservations/event/41?status=pending');
+  expect(response.status).toBe(200);
+  expect(response.headers['cache-control']).toBe('no-store');
+  expect(response.body.count).toBe(1);
+  expect(response.body.data[0].reservation_id).toBe(8);
+  expect(ReservationService.getEventReservations).toHaveBeenCalledWith({
+    actor: { userId: 9, role: 'user' },
+    eventId: 41,
+    status: 'pending'
+  });
 });

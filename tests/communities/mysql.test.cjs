@@ -173,7 +173,8 @@ test(
         ['products', 'product'],
         ['events', 'event'],
         ['user-events', 'userEvent'],
-        ['event-products', 'eventProduct']
+        ['event-products', 'eventProduct'],
+        ['reservations', 'reservation']
       ]
     });
     const productTitle = async (productId) =>
@@ -388,6 +389,98 @@ test(
           .status,
         403
       );
+    });
+
+    const reserve = (actor, body) => request('reservations', { method: 'POST', actor, body });
+
+    await t.test(
+      'a head confirms a community product reservation another head cannot see',
+      async () => {
+        const created = await reserve('outsider', {
+          product_id: 40,
+          quantity: 1,
+          reserved_unit_price: 90,
+          option_of_delivery: 'delivery'
+        });
+        assert.equal(created.status, 201);
+        const reservationId = (await created.json()).data.reservation_id;
+        assert.equal(
+          (await request('reservations/' + reservationId, { actor: 'head2' })).status,
+          403
+        );
+        assert.equal(
+          (await request('reservations/' + reservationId, { actor: 'head1' })).status,
+          200
+        );
+        const confirmed = await request('reservations/' + reservationId + '/confirm', {
+          method: 'POST',
+          actor: 'head1'
+        });
+        assert.equal(confirmed.status, 200);
+        const [[stock]] = await pool.execute('SELECT stock_quantity FROM products WHERE id = 40');
+        assert.equal(stock.stock_quantity, 4);
+      }
+    );
+
+    await t.test('a head cannot reserve a community product', async () => {
+      const response = await reserve('head1', {
+        product_id: 40,
+        quantity: 1,
+        reserved_unit_price: 90,
+        option_of_delivery: 'delivery'
+      });
+      assert.equal(response.status, 400);
+      assert.equal((await response.json()).message, 'Cannot reserve your own product');
+    });
+
+    await t.test(
+      'event reservations hide buyer details for products the viewer does not manage',
+      async () => {
+        await pool.query(
+          'INSERT INTO event_products (event_id, product_id, event_price, stock_quantity, status) ' +
+            "VALUES (41, 12, 60, 2, 'confirmed')"
+        );
+        await pool.query(
+          'UPDATE products SET unassigned_stock_quantity = unassigned_stock_quantity - 2 WHERE id = 12'
+        );
+        for (const [productId, price] of [
+          [40, 90],
+          [12, 60]
+        ]) {
+          const response = await reserve('outsider', {
+            product_id: productId,
+            event_id: 41,
+            quantity: 1,
+            reserved_unit_price: price,
+            option_of_delivery: 'event',
+            shipping_address: 'Buyer street 1'
+          });
+          assert.equal(response.status, 201, 'reserve product ' + productId);
+        }
+        const listed = await request('reservations/event/41', { actor: 'head2' });
+        assert.equal(listed.status, 200);
+        assert.equal(listed.headers.get('cache-control'), 'no-store');
+        const rows = (await listed.json()).data;
+        const byProduct = Object.fromEntries(rows.map((row) => [row.product_id, row]));
+        assert.equal(byProduct[12].customer.email, 'outsider@example.test');
+        assert.equal(byProduct[12].shipping_address, 'Buyer street 1');
+        assert.equal(byProduct[40].customer, null);
+        assert.equal(byProduct[40].shipping_address, null);
+        assert.equal(byProduct[40].quantity, 1);
+        assert.equal((await request('reservations/event/41', { actor: 'outsider' })).status, 403);
+      }
+    );
+
+    await t.test('my-products and stats include community products', async () => {
+      const mine = await (await request('reservations/my-products', { actor: 'head1' })).json();
+      assert.ok(mine.data.length >= 2);
+      assert.ok(mine.data.every((row) => row.product_id === 40));
+      const stats = await (await request('reservations/stats', { actor: 'head1' })).json();
+      assert.equal(stats.data.total_reservations, mine.data.length);
+      const outsider = await (
+        await request('reservations/my-products', { actor: 'outsider' })
+      ).json();
+      assert.deepEqual(outsider.data, []);
     });
   }
 );

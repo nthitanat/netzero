@@ -2,7 +2,15 @@ const config = require('../config/env');
 const Reservation = require('../models/ProductReservation');
 const ReservationStock = require('../models/ReservationStock');
 const { withTransaction } = require('../config/database');
+const Event = require('../models/Event');
 const { applicationError } = require('../errors/applicationError');
+const {
+  canManageProduct,
+  assertCanManageEvent,
+  isProductCreatorOrHead,
+  isProductManager,
+  listHeadCommunityIds
+} = require('./CommunityAccessService');
 
 const DEFAULT_PAGE_SIZE = config.pagination.defaultPageSize;
 const MAX_PAGE_SIZE = config.pagination.maxPageSize;
@@ -20,26 +28,40 @@ function isAdmin(actor) {
   return actor.role === 'admin';
 }
 
-function canAccessReservation(actor, reservation) {
-  const userId = actorId(actor);
-  return (
-    isAdmin(actor) || reservation.customerId === userId || reservation.product.ownerId === userId
-  );
+// P18: the seller side of a reservation is anyone who can manage its product.
+async function canAccessReservation(actor, reservation, context) {
+  if (isAdmin(actor) || reservation.customerId === actorId(actor)) return true;
+  return canManageProduct({ actor, product: reservation.product }, context);
 }
 
-function assertCanAccess(actor, reservation) {
-  if (!canAccessReservation(actor, reservation)) {
+async function assertCanAccess(actor, reservation, context) {
+  if (!(await canAccessReservation(actor, reservation, context))) {
     throw applicationError('FORBIDDEN', 'Access denied');
   }
 }
 
-function assertOwnerOrAdmin(actor, reservation) {
-  if (!isAdmin(actor) && reservation.product.ownerId !== actorId(actor)) {
+async function assertSellerSide(actor, reservation, context) {
+  if (!(await canManageProduct({ actor, product: reservation.product }, context))) {
     throw applicationError(
       'FORBIDDEN',
       'Access denied. Only product owner can update reservation status'
     );
   }
+}
+
+// O1: event managers see buyer details only for products they manage.
+function withoutBuyerDetails(reservation) {
+  return {
+    ...reservation,
+    customer: null,
+    owner: null,
+    shippingAddress: null,
+    note: null,
+    userNote: null,
+    sellerNote: null,
+    pickupDate: null,
+    reservedUnitPrice: null
+  };
 }
 
 async function requireReservation(reservationId, context) {
@@ -93,7 +115,7 @@ async function listReservations({ actor, filters = {} }) {
 
 async function getReservationById({ actor, reservationId }) {
   const reservation = await requireReservation(reservationId);
-  assertCanAccess(actor, reservation);
+  await assertCanAccess(actor, reservation);
   return reservation;
 }
 
@@ -101,7 +123,8 @@ async function createReservation({ actor, data }, context) {
   return withTransaction(async (tx) => {
     const product = await ReservationStock.findProductById(data.productId, { tx });
     if (!product) throw applicationError('NOT_FOUND', 'Product not found');
-    if (product.ownerId === actorId(actor)) {
+    // O2: the creator and the heads of the product's community cannot reserve it.
+    if (await isProductCreatorOrHead({ actor, product }, { tx, lock: 'share' })) {
       throw applicationError('VALIDATION', 'Cannot reserve your own product');
     }
     const usesListedPrice =
@@ -137,7 +160,7 @@ async function createReservation({ actor, data }, context) {
 }
 
 async function confirmWithinTransaction({ actor, reservation, tx }) {
-  assertOwnerOrAdmin(actor, reservation);
+  await assertSellerSide(actor, reservation, { tx, lock: 'share' });
   if (reservation.status !== STATUS.PENDING) {
     throw applicationError('CONFLICT', 'Only pending reservations can be confirmed');
   }
@@ -169,7 +192,7 @@ async function confirmWithinTransaction({ actor, reservation, tx }) {
 }
 
 async function cancelWithinTransaction({ actor, reservation, tx }) {
-  assertCanAccess(actor, reservation);
+  await assertCanAccess(actor, reservation, { tx, lock: 'share' });
   if (reservation.status !== STATUS.PENDING) {
     throw applicationError('CONFLICT', 'Only pending reservations can be cancelled');
   }
@@ -198,7 +221,7 @@ async function updateReservationStatus({ actor, reservationId, status }, context
   if (status === STATUS.CONFIRMED) return confirmReservation({ actor, reservationId }, context);
   if (status === STATUS.CANCELLED) return cancelReservation({ actor, reservationId }, context);
   const reservation = await requireReservation(reservationId);
-  assertOwnerOrAdmin(actor, reservation);
+  await assertSellerSide(actor, reservation);
   if (reservation.status !== STATUS.PENDING) {
     throw applicationError('CONFLICT', 'Reservation cannot return to pending');
   }
@@ -208,7 +231,7 @@ async function updateReservationStatus({ actor, reservationId, status }, context
 async function updateReservation({ actor, reservationId, updates }, context) {
   return withTransaction(async (tx) => {
     let reservation = await requireLockedReservation(reservationId, tx);
-    assertCanAccess(actor, reservation);
+    await assertCanAccess(actor, reservation, { tx, lock: 'share' });
     const { status, ...fieldUpdates } = updates;
     if (fieldUpdates.quantity !== undefined && reservation.status !== STATUS.PENDING) {
       throw applicationError('CONFLICT', 'Only pending reservation quantity can be updated');
@@ -253,7 +276,7 @@ async function updateReservation({ actor, reservationId, updates }, context) {
 async function deleteReservation({ actor, reservationId }, context) {
   return withTransaction(async (tx) => {
     const reservation = await requireLockedReservation(reservationId, tx);
-    assertCanAccess(actor, reservation);
+    await assertCanAccess(actor, reservation, { tx, lock: 'share' });
     return Reservation.deleteById(reservationId, { tx });
   }, context);
 }
@@ -263,17 +286,17 @@ async function getMyReservations({ actor, status }) {
 }
 
 async function getMyProductReservations({ actor, status }) {
-  return Reservation.findAll({ ownerId: actorId(actor), status, limit: DEFAULT_PAGE_SIZE });
+  return Reservation.findAll({ managedBy: actorId(actor), status, limit: DEFAULT_PAGE_SIZE });
 }
 
 async function getReservationStats({ actor }) {
-  return Reservation.getOwnerStats(actorId(actor));
+  return Reservation.getManagedStats({ userId: actorId(actor) });
 }
 
 async function getProductReservations({ actor, productId }) {
   const product = await ReservationStock.findProductById(productId);
   if (!product) throw applicationError('NOT_FOUND', 'Product not found');
-  if (!isAdmin(actor) && product.ownerId !== actorId(actor)) {
+  if (!(await canManageProduct({ actor, product }))) {
     throw applicationError(
       'FORBIDDEN',
       'Access denied. You can only view reservations for your own products.'
@@ -281,6 +304,19 @@ async function getProductReservations({ actor, productId }) {
   }
   const reservations = await Reservation.findAll({ productId, limit: DEFAULT_PAGE_SIZE });
   return { product, reservations };
+}
+
+async function getEventReservations({ actor, eventId, status }) {
+  const event = await Event.findById(eventId);
+  if (!event) throw applicationError('NOT_FOUND', 'Event not found');
+  await assertCanManageEvent({ actor, event });
+  const headCommunityIds = await listHeadCommunityIds({ actor });
+  const reservations = await Reservation.findAll({ eventId, status, limit: DEFAULT_PAGE_SIZE });
+  return reservations.map((reservation) =>
+    isProductManager({ actor, product: reservation.product, headCommunityIds })
+      ? reservation
+      : withoutBuyerDetails(reservation)
+  );
 }
 
 module.exports = {
@@ -295,5 +331,6 @@ module.exports = {
   cancelReservation,
   updateReservationStatus,
   getReservationStats,
-  getProductReservations
+  getProductReservations,
+  getEventReservations
 };

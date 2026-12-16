@@ -8,6 +8,7 @@ const RESERVATION_STATUSES = Object.freeze(['pending', 'confirmed', 'cancelled']
 const positiveId = Joi.number().integer().positive();
 const reservationIdParams = Joi.object({ id: positiveId.required() });
 const productIdParams = Joi.object({ productId: positiveId.required() });
+const eventIdParams = Joi.object({ eventId: positiveId.required() });
 const reservationFilters = Joi.object({
   user_id: positiveId,
   product_id: positiveId,
@@ -24,7 +25,9 @@ const createReservationBody = Joi.object({
   reserved_unit_price: Joi.number().positive().required(),
   note: Joi.string().allow('', null),
   shipping_address: Joi.string().allow('', null),
-  option_of_delivery: Joi.string().valid(...DELIVERY_OPTIONS).default('delivery'),
+  option_of_delivery: Joi.string()
+    .valid(...DELIVERY_OPTIONS)
+    .default('delivery'),
   user_note: Joi.string().allow('', null),
   pickup_date: Joi.date().allow(null)
 }).custom((value, helpers) => {
@@ -46,9 +49,14 @@ const updateReservationBody = Joi.object({
   pickup_date: Joi.date().allow(null),
   status: Joi.string().valid(...RESERVATION_STATUSES)
 }).min(1);
-const updateStatusBody = Joi.object({ status: Joi.string().valid(...RESERVATION_STATUSES).required() });
+const updateStatusBody = Joi.object({
+  status: Joi.string()
+    .valid(...RESERVATION_STATUSES)
+    .required()
+});
 
 module.exports = {
+  eventIdParams,
   reservationIdParams,
   productIdParams,
   reservationFilters,

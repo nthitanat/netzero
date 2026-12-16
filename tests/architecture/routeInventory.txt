@@ -98,6 +98,7 @@ netzero-server
   GET /api/v1/reservations | src/routes/reservationRoutes.js | authenticateToken -> validateRequest({ query: reservationFilters }) -> asyncHandler(ReservationController.getAllReservations)
   GET /api/v1/reservations/my | src/routes/reservationRoutes.js | authenticateToken -> validateRequest({ query: statusFilter }) -> asyncHandler(ReservationController.getMyReservations)
   GET /api/v1/reservations/my-products | src/routes/reservationRoutes.js | authenticateToken -> validateRequest({ query: statusFilter }) -> asyncHandler(ReservationController.getMyProductReservations)
+  GET /api/v1/reservations/event/:eventId | src/routes/reservationRoutes.js | authenticateToken -> privateNoStore -> validateRequest({ params: eventIdParams, query: statusFilter }) -> asyncHandler(ReservationController.getEventReservations)
   GET /api/v1/reservations/stats | src/routes/reservationRoutes.js | authenticateToken -> asyncHandler(ReservationController.getReservationStats)
   GET /api/v1/reservations/:id | src/routes/reservationRoutes.js | authenticateToken -> validateRequest({ params: reservationIdParams }) -> asyncHandler(ReservationController.getReservationById)
   POST /api/v1/reservations | src/routes/reservationRoutes.js | authenticateToken -> validateRequest({ body: createReservationBody }) -> asyncHandler(ReservationController.createReservation)

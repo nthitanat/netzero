@@ -1,4 +1,5 @@
 const { pool } = require('../config/database');
+const CommunityMember = require('./CommunityMember');
 
 const RESERVATION_COLUMNS = `
   pr.reservation_id, pr.user_id, pr.product_id, pr.event_id,
@@ -7,6 +8,7 @@ const RESERVATION_COLUMNS = `
   pr.status, pr.created_at, pr.updated_at,
   p.title AS product_title, p.price AS product_price,
   p.type AS product_type, p.user_id AS product_owner_id,
+  p.community_id AS product_community_id,
   u.firstName AS customer_firstName, u.lastName AS customer_lastName,
   u.email AS customer_email, u.phoneNumber AS customer_phone,
   owner.firstName AS owner_firstName, owner.lastName AS owner_lastName,
@@ -53,7 +55,8 @@ function mapReservation(row) {
       title: row.product_title,
       price: row.product_price,
       type: row.product_type,
-      ownerId: row.product_owner_id
+      ownerId: row.product_owner_id,
+      communityId: row.product_community_id ?? null
     },
     customer: {
       firstName: row.customer_firstName,
@@ -66,28 +69,40 @@ function mapReservation(row) {
       lastName: row.owner_lastName,
       email: row.owner_email
     },
-    event: row.event_id ? {
-      id: row.event_id,
-      title: row.event_title,
-      location: row.event_location,
-      eventDate: row.event_date
-    } : null
+    event: row.event_id
+      ? {
+          id: row.event_id,
+          title: row.event_title,
+          location: row.event_location,
+          eventDate: row.event_date
+        }
+      : null
   };
 }
 
 async function insert(reservation, { tx } = {}) {
   const database = tx || pool;
-  const [result] = await database.execute(`
+  const [result] = await database.execute(
+    `
     INSERT INTO product_reservations (
       user_id, product_id, event_id, quantity, reserved_unit_price,
       note, shipping_address, option_of_delivery, user_note, pickup_date, status
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `, [
-    reservation.customerId, reservation.productId, reservation.eventId,
-    reservation.quantity, reservation.reservedUnitPrice, reservation.note ?? null,
-    reservation.shippingAddress ?? null, reservation.optionOfDelivery,
-    reservation.userNote ?? null, reservation.pickupDate ?? null, reservation.status
-  ]);
+  `,
+    [
+      reservation.customerId,
+      reservation.productId,
+      reservation.eventId,
+      reservation.quantity,
+      reservation.reservedUnitPrice,
+      reservation.note ?? null,
+      reservation.shippingAddress ?? null,
+      reservation.optionOfDelivery,
+      reservation.userNote ?? null,
+      reservation.pickupDate ?? null,
+      reservation.status
+    ]
+  );
   return result.insertId;
 }
 
@@ -99,6 +114,7 @@ async function findAll(filters = {}, { tx } = {}) {
     customerId: 'pr.user_id',
     productId: 'pr.product_id',
     ownerId: 'p.user_id',
+    eventId: 'pr.event_id',
     status: 'pr.status'
   };
   for (const [name, column] of Object.entries(filterColumns)) {
@@ -106,9 +122,21 @@ async function findAll(filters = {}, { tx } = {}) {
     query += ` AND ${column} = ?`;
     values.push(filters[name]);
   }
+  if (filters.managedBy !== undefined) {
+    const managed = CommunityMember.managedProductCondition({
+      alias: 'p',
+      userId: filters.managedBy
+    });
+    query += ` AND ${managed.clause}`;
+    values.push(...managed.values);
+  }
   if (filters.visibleToActorId !== undefined) {
-    query += ' AND (pr.user_id = ? OR p.user_id = ?)';
-    values.push(filters.visibleToActorId, filters.visibleToActorId);
+    const managed = CommunityMember.managedProductCondition({
+      alias: 'p',
+      userId: filters.visibleToActorId
+    });
+    query += ` AND (pr.user_id = ? OR ${managed.clause})`;
+    values.push(filters.visibleToActorId, ...managed.values);
   }
   query += ' ORDER BY pr.created_at DESC';
   if (filters.limit !== undefined) {
@@ -163,24 +191,27 @@ async function transitionPending(reservationId, status, { tx }) {
 }
 
 async function deleteById(reservationId, { tx }) {
-  const [result] = await tx.execute(
-    'DELETE FROM product_reservations WHERE reservation_id = ?',
-    [reservationId]
-  );
+  const [result] = await tx.execute('DELETE FROM product_reservations WHERE reservation_id = ?', [
+    reservationId
+  ]);
   return result.affectedRows > 0;
 }
 
-async function getOwnerStats(ownerId, { tx } = {}) {
+async function getManagedStats({ userId }, { tx } = {}) {
   const database = tx || pool;
-  const [rows] = await database.execute(`
+  const managed = CommunityMember.managedProductCondition({ alias: 'p', userId });
+  const [rows] = await database.execute(
+    `
     SELECT COUNT(*) AS total_reservations,
       SUM(CASE WHEN pr.status = 'pending' THEN 1 ELSE 0 END) AS pending_count,
       SUM(CASE WHEN pr.status = 'confirmed' THEN 1 ELSE 0 END) AS confirmed_count,
       SUM(CASE WHEN pr.status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled_count
     FROM product_reservations pr
     JOIN products p ON pr.product_id = p.id
-    WHERE p.user_id = ?
-  `, [ownerId]);
+    WHERE ${managed.clause}
+  `,
+    managed.values
+  );
   const row = rows[0];
   return {
     totalReservations: row.total_reservations,
@@ -198,5 +229,5 @@ module.exports = {
   updateFields,
   transitionPending,
   deleteById,
-  getOwnerStats
+  getManagedStats
 };
