@@ -172,7 +172,8 @@ test(
       mounts: [
         ['products', 'product'],
         ['events', 'event'],
-        ['user-events', 'userEvent']
+        ['user-events', 'userEvent'],
+        ['event-products', 'eventProduct']
       ]
     });
     const productTitle = async (productId) =>
@@ -348,6 +349,45 @@ test(
       assert.equal((await move('admin', 2)).status, 200);
       const [[row]] = await pool.execute('SELECT community_id FROM events WHERE id = 32');
       assert.equal(row.community_id, 2);
+    });
+
+    await t.test('cross-community event product flow', async () => {
+      await pool.query(
+        'INSERT INTO products (id, title, description, price, category, type, user_id, ' +
+          'stock_quantity, unassigned_stock_quantity, community_id) VALUES ' +
+          "(40, 'Community one weave', '', 90, 'textile', 'market', 1, 5, 5, 1)"
+      );
+      await pool.query(
+        'INSERT INTO events (id, title, event_date, organizer_user_id, community_id, status) ' +
+          "VALUES (41, 'Community two fair', '2030-04-01 10:00:00', 3, 2, 'active')"
+      );
+      const added = await request('event-products', {
+        method: 'POST',
+        actor: 'head1',
+        body: { event_id: 41, product_id: 40, event_price: 95, stock_quantity: 2 }
+      });
+      assert.equal(added.status, 201);
+      const [[pending]] = await pool.execute(
+        'SELECT id, status FROM event_products WHERE event_id = 41 AND product_id = 40'
+      );
+      assert.equal(pending.status, 'pending');
+      const confirm = (actor) =>
+        request('event-products/' + pending.id, {
+          method: 'PUT',
+          actor,
+          body: { status: 'confirmed' }
+        });
+      assert.equal((await confirm('head1')).status, 403);
+      assert.equal((await confirm('head2')).status, 200);
+      const [[confirmed]] = await pool.execute('SELECT status FROM event_products WHERE id = ?', [
+        pending.id
+      ]);
+      assert.equal(confirmed.status, 'confirmed');
+      assert.equal(
+        (await request('event-products/' + pending.id, { method: 'DELETE', actor: 'outsider' }))
+          .status,
+        403
+      );
     });
   }
 );

@@ -4,6 +4,7 @@ const ReservationStock = require('../models/ReservationStock');
 const Event = require('../models/Event');
 const { withTransaction } = require('../config/database');
 const { applicationError } = require('../errors/applicationError');
+const { canManageProduct, canManageEvent } = require('./CommunityAccessService');
 
 const DEFAULT_PAGE_SIZE = config.pagination.defaultPageSize;
 const MAX_PAGE_SIZE = config.pagination.maxPageSize;
@@ -12,18 +13,16 @@ const EVENT_PRODUCT_STATUS = Object.freeze({
   CONFIRMED: 'confirmed'
 });
 
-function actorId(actor) {
-  return actor.userId ?? actor.id;
-}
-
-function isAdmin(actor) {
-  return actor.role === 'admin';
-}
-
 async function requireEventProduct(eventProductId, context) {
   const eventProduct = await EventProduct.findById(eventProductId, context);
   if (!eventProduct) throw applicationError('NOT_FOUND', 'Event product not found');
   return eventProduct;
+}
+
+async function requireEvent(eventId, context) {
+  const event = await Event.findById(eventId, context);
+  if (!event) throw applicationError('NOT_FOUND', 'Event not found');
+  return event;
 }
 
 async function requireProduct(productId, context) {
@@ -59,11 +58,10 @@ async function getProductsByEventId({ eventId }) {
 
 async function createEventProduct({ actor, data }, context) {
   return withTransaction(async (tx) => {
-    const event = await EventProduct.findEventById(data.eventId, { tx });
-    if (!event) throw applicationError('NOT_FOUND', 'Event not found');
+    const event = await requireEvent(data.eventId, { tx });
     const product = await requireProduct(data.productId, { tx });
-    const doesOwnProduct = product.ownerId === actorId(actor);
-    if (!doesOwnProduct && !isAdmin(actor)) {
+    const shared = { tx, lock: 'share' };
+    if (!(await canManageProduct({ actor, product }, shared))) {
       throw applicationError(
         'FORBIDDEN',
         'Only the product owner or admin can add this product to an event'
@@ -78,15 +76,7 @@ async function createEventProduct({ actor, data }, context) {
     );
     if (existing)
       throw applicationError('CONFLICT', 'This product is already assigned to this event');
-    const hasEventAccess =
-      isAdmin(actor) ||
-      (await Event.hasOrganizer(
-        {
-          userId: actorId(actor),
-          eventId: data.eventId
-        },
-        { tx }
-      ));
+    const hasEventAccess = await canManageEvent({ actor, event }, shared);
     const stockQuantity = data.stockQuantity ?? 0;
     if (stockQuantity > 0) {
       const didAssignStock = await EventProduct.adjustUnassignedStock(
@@ -132,16 +122,10 @@ async function updateEventProduct(
     }
     const existing = await requireEventProduct(eventProductId, { tx });
     const product = await requireProduct(existing.productId, { tx });
-    const canChangeProduct = isAdmin(actor) || product.ownerId === actorId(actor);
-    const canChangeStatus =
-      isAdmin(actor) ||
-      (await Event.hasOrganizer(
-        {
-          userId: actorId(actor),
-          eventId: existing.eventId
-        },
-        { tx }
-      ));
+    const event = await requireEvent(existing.eventId, { tx });
+    const shared = { tx, lock: 'share' };
+    const canChangeProduct = await canManageProduct({ actor, product }, shared);
+    const canChangeStatus = await canManageEvent({ actor, event }, shared);
     if (requireProductOwner && !canChangeProduct) {
       throw applicationError('FORBIDDEN', 'Only the product owner can update event products');
     }
@@ -194,14 +178,10 @@ async function deleteEventProduct({ actor, eventProductId }, context) {
     }
     const existing = await requireEventProduct(eventProductId, { tx });
     const product = await requireProduct(existing.productId, { tx });
-    const hasEventAccess = await Event.hasOrganizer(
-      {
-        userId: actorId(actor),
-        eventId: existing.eventId
-      },
-      { tx }
-    );
-    if (!isAdmin(actor) && product.ownerId !== actorId(actor) && !hasEventAccess) {
+    const event = await requireEvent(existing.eventId, { tx });
+    const shared = { tx, lock: 'share' };
+    const hasProductAccess = await canManageProduct({ actor, product }, shared);
+    if (!hasProductAccess && !(await canManageEvent({ actor, event }, shared))) {
       throw applicationError('FORBIDDEN', 'Access denied');
     }
     const pendingCount = await EventProduct.countPendingReservations(
