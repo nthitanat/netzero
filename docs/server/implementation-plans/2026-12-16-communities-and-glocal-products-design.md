@@ -400,10 +400,10 @@ Add every new route to the [route inventory](../../../tests/architecture/routeIn
 | Item | Needed by | Status |
 | --- | --- | --- |
 | Which community each of the 11 current heads leads | Step 4 | Only user 20 can be inferred (it owns the tie-dye products). Must come from someone who knows these people. |
-| Thai and English names, type, region and province for the 5 communities Glocal references but does not list | Step 4 | Missing. |
-| Confirmation of the product → community mapping derived from product titles | Step 4 | Draft exists in the 2026-12-16 analysis; three groups are inferred, and the doll and chilli products are unknown. Test products 43 and 44 stay unassigned and unpublished. |
-| Which price wins where a Glocal dummy product matches a NetZero product at a different price | Step 7 | Open. |
-| Whether Glocal's two event items (the TOGA trip and the Index Creative Village booth) become NetZero events, published products, or stay in Glocal's JSON | Step 7 | Open. |
+| Thai and English names, type, region and province for the 5 communities Glocal references but does not list | Step 4 | Decided 2026-12-16 by the user: named from Glocal's own product text as canonical presets 10–14; where no Thai name is known, the Thai name repeats the English one. Admins can correct them on the community management page. |
+| Confirmation of the product → community mapping derived from product titles | Step 4 | Partly decided 2026-12-16: the 9 live products that Glocal already lists (12, 14–19, 31, 32) take the community Glocal's JSON gives them and get a published listing (`sql/upgrades/2026-12-16-glocal-catalog-data.sql`). Every other product stays unassigned until the draft mapping is confirmed; the doll and chilli products are unknown, and test products 43 and 44 stay unassigned and unpublished. |
+| Which price wins where a Glocal dummy product matches a NetZero product at a different price | Step 7 | Decided 2026-12-16 by the user: NetZero's. Glocal lists the existing NetZero product, so its live price, stock and Thai text apply. ManeeManao, which production lacked, is a new product with price on request. |
+| Whether Glocal's two event items (the TOGA trip and the Index Creative Village booth) become NetZero events, published products, or stay in Glocal's JSON | Step 7 | Decided 2026-12-16 by the user: NetZero events, marked completed because both ran in December 2025, with no organizer account (admins manage them). Glocal does not show NetZero events; showing them would be a separate feature. Community members are added later, with consent, by heads or admins. |
 
 ## 12. Verification
 

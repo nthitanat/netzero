@@ -31,10 +31,6 @@ INSERT INTO product_images (product_id, role, relative_path, mime_type, size_byt
 -- Glocal dummy product images. Copy each file from glocal-project/public/images/products/ to the
 -- matching relative path under netzero-server/files (the first image becomes the cover and the thumbnail).
 INSERT IGNORE INTO `product_images` (`id`, `product_id`, `role`, `image_number`, `display_position`, `relative_path`, `mime_type`, `size_bytes`, `file_modified_ms`, `version`, `created_at`, `updated_at`) VALUES
-  (9001, 9001, 'cover', NULL, NULL, 'products/cover/9001/cover_9001.jpg', 'image/jpeg', 777672, 1790759680111, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
-  (9002, 9001, 'thumbnail', NULL, NULL, 'products/thumbnail/9001/thumbnail_9001.jpg', 'image/jpeg', 777672, 1790759680111, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
-  (9003, 9002, 'cover', NULL, NULL, 'products/cover/9002/cover_9002.jpg', 'image/jpeg', 190415, 1790759680107, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
-  (9004, 9002, 'thumbnail', NULL, NULL, 'products/thumbnail/9002/thumbnail_9002.jpg', 'image/jpeg', 190415, 1790759680107, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
   (9005, 9003, 'cover', NULL, NULL, 'products/cover/9003/cover_9003.jpg', 'image/jpeg', 115748, 1790759680103, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
   (9006, 9003, 'thumbnail', NULL, NULL, 'products/thumbnail/9003/thumbnail_9003.jpg', 'image/jpeg', 115748, 1790759680103, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
   (9007, 9004, 'cover', NULL, NULL, 'products/cover/9004/cover_9004.jpg', 'image/jpeg', 263794, 1790759680104, 1, '2026-12-16 00:00:00', '2026-12-16 00:00:00'),
