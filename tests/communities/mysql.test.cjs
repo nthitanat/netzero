@@ -1,11 +1,13 @@
 const assert = require('node:assert/strict');
-const { mkdtemp, readFile } = require('node:fs/promises');
+const { mkdir, mkdtemp, readdir, readFile } = require('node:fs/promises');
 const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
 const test = require('node:test');
 const {
   startDatabase,
   applyCanonicalSchema,
-  bindFixturePool
+  bindFixturePool,
+  createHttpFixture
 } = require('../support/isolatedMysql.cjs');
 
 const root = path.join(__dirname, '../..');
@@ -54,12 +56,15 @@ test(
   'isolated MySQL exercises communities, members and community rights',
   {
     skip: !mysqld && 'Set NETZERO_TEST_MYSQLD to a local MySQL server binary',
-    timeout: 60000
+    timeout: 120000
   },
   async (t) => {
     process.env.NODE_ENV = 'test';
     process.env.NETZERO_PUBLIC_API_BASE_URL = 'https://fixture.example.test/netzero-api';
     const scratch = await mkdtemp('/tmp/netzero-communities-');
+    // Set before config/env loads, so uploads never reach the development files folder.
+    process.env.UPLOAD_DIR = path.join(scratch, 'uploads');
+    await mkdir(process.env.UPLOAD_DIR);
     const pool = await startDatabase(t, scratch);
     t.after(() => pool.end());
     await applyCanonicalSchema(pool);
@@ -153,5 +158,144 @@ test(
         );
       }
     );
+
+    const request = await createHttpFixture(t, scratch, {
+      actors: {
+        creator: { userId: 1, role: 'seller' },
+        outsider: { userId: 2, role: 'user' },
+        admin: { userId: 3, role: 'admin' },
+        head1: { userId: 4, role: 'seller' },
+        head2: { userId: 5, role: 'seller' },
+        member1: { userId: 6, role: 'user' },
+        inactive: { userId: 7, role: 'seller' }
+      },
+      mounts: [['products', 'product']]
+    });
+    const productTitle = async (productId) =>
+      (await pool.execute('SELECT title FROM products WHERE id = ?', [productId]))[0][0].title;
+
+    await t.test('heads edit their community products and nobody else does', async () => {
+      const edit = (actor) =>
+        request('products/10', { method: 'PUT', actor, body: { title: 'Edited by ' + actor } });
+      assert.equal((await edit('head1')).status, 200);
+      assert.equal(await productTitle(10), 'Edited by head1');
+      for (const actor of ['head2', 'member1', 'inactive', 'outsider']) {
+        assert.equal((await edit(actor)).status, 403, actor);
+      }
+      assert.equal(await productTitle(10), 'Edited by head1');
+    });
+
+    await t.test('a head of another community gets 403 and no file', async () => {
+      const sharp = fromMain('node_modules/sharp');
+      const png = await sharp({
+        create: { width: 4, height: 4, channels: 3, background: '#2a7' }
+      })
+        .png()
+        .toBuffer();
+      const upload = (actor) => {
+        const form = new FormData();
+        form.append('cover', new Blob([png], { type: 'image/png' }), 'cover.png');
+        return request('products/10/upload/cover', { method: 'POST', actor, rawBody: form });
+      };
+      assert.equal((await upload('head1')).status, 200);
+      const folder = path.join(process.env.UPLOAD_DIR, 'products/cover/10');
+      const afterHead = await readdir(folder);
+      assert.equal(afterHead.length, 1);
+      assert.equal((await upload('head2')).status, 403);
+      assert.deepEqual(await readdir(folder), afterHead);
+    });
+
+    await t.test('/products/my includes head-community products', async () => {
+      const mine = async (actor) =>
+        (await (await request('products/my', { actor })).json()).data.map((item) => item.id);
+      assert.deepEqual(await mine('head1'), [10]);
+      assert.deepEqual(await mine('outsider'), []);
+      assert.deepEqual((await mine('creator')).sort(), [10, 11]);
+    });
+
+    await t.test('only members put products into a community', async () => {
+      await pool.execute(
+        "INSERT INTO communities (id, slug, name_th, name_en, status) VALUES (20, 'archived-one', 'เก็บ', 'Archived', 'archived')"
+      );
+      const create = (actor, communityId) =>
+        request('products', {
+          method: 'POST',
+          actor,
+          body: {
+            title: 'New item',
+            description: '',
+            price: 30,
+            category: 'vegetable',
+            type: 'market',
+            community_id: communityId
+          }
+        });
+      const created = await create('member1', 1);
+      assert.equal(created.status, 201);
+      const body = await created.json();
+      assert.equal(body.data.community_id, 1);
+      assert.equal(body.data.community.slug, 'chula-glocalized-market-community');
+      assert.equal((await create('outsider', 1)).status, 403);
+      assert.equal((await create('admin', 20)).status, 409);
+    });
+
+    await t.test('a demotion committed mid-write stops the write', async () => {
+      const before = await productTitle(10);
+      const demotion = await pool.getConnection();
+      try {
+        await demotion.beginTransaction();
+        await demotion.query(
+          "UPDATE community_members SET role = 'member' WHERE community_id = 1 AND user_id = 4"
+        );
+        const pending = request('products/10', {
+          method: 'PUT',
+          actor: 'head1',
+          body: { title: 'During demotion' }
+        });
+        let isWaiting = false;
+        for (let attempt = 0; attempt < 100 && !isWaiting; attempt += 1) {
+          const [[row]] = await pool.query(
+            'SELECT COUNT(*) AS waits FROM performance_schema.data_lock_waits'
+          );
+          isWaiting = row.waits > 0;
+          if (!isWaiting) await delay(20);
+        }
+        assert.ok(isWaiting, 'the write did not wait for the membership row');
+        await demotion.commit();
+        const response = await pending;
+        assert.equal(response.status, 403);
+        assert.equal(await productTitle(10), before);
+      } finally {
+        demotion.release();
+        await pool.execute(
+          "UPDATE community_members SET role = 'head' WHERE community_id = 1 AND user_id = 4"
+        );
+      }
+    });
+
+    await t.test('moving a product unpublishes its listing', async () => {
+      await pool.execute(
+        "INSERT INTO product_glocal_listings (product_id, is_published, glocal_category) VALUES (10, 1, 'vegetable')"
+      );
+      const move = (actor) =>
+        request('products/10', { method: 'PUT', actor, body: { community_id: 2 } });
+      assert.equal((await move('head1')).status, 403);
+      const [[stillPublished]] = await pool.execute(
+        'SELECT is_published FROM product_glocal_listings WHERE product_id = 10'
+      );
+      assert.equal(stillPublished.is_published, 1);
+      assert.equal((await move('admin')).status, 200);
+      const [[listing]] = await pool.execute(
+        'SELECT is_published FROM product_glocal_listings WHERE product_id = 10'
+      );
+      assert.equal(listing.is_published, 0);
+      const [[product]] = await pool.execute(
+        'SELECT community_id, stock_quantity, unassigned_stock_quantity FROM products WHERE id = 10'
+      );
+      assert.deepEqual(
+        { ...product },
+        { community_id: 2, stock_quantity: 5, unassigned_stock_quantity: 5 }
+      );
+    });
   }
 );

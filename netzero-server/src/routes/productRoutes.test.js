@@ -205,3 +205,59 @@ test('category options use the selected product type and expose only facet field
     undefined
   );
 });
+
+const communityProduct = {
+  ...product,
+  communityId: 3,
+  community: {
+    communityId: 3,
+    slug: 'hmong-nan-khun-sathan',
+    nameTh: 'ชุมชนชาวม้งน่าน บ้านขุนสถาน',
+    nameEn: 'Hmong Community of Nan, Ban Khun Sathan'
+  }
+};
+
+test('product responses carry community_id and community', async () => {
+  ProductService.getProductById.mockResolvedValue(communityProduct);
+  const response = await request(app).get('/api/v1/products/2');
+  expect(response.status).toBe(200);
+  expect(response.body.data.community_id).toBe(3);
+  expect(response.body.data.community).toEqual({
+    id: 3,
+    slug: 'hmong-nan-khun-sathan',
+    name_th: 'ชุมชนชาวม้งน่าน บ้านขุนสถาน',
+    name_en: 'Hmong Community of Nan, Ban Khun Sathan'
+  });
+});
+
+test('a product without a community has null community fields', async () => {
+  ProductService.getProductById.mockResolvedValue({
+    ...product,
+    communityId: null,
+    community: null
+  });
+  const response = await request(app).get('/api/v1/products/2');
+  expect(response.body.data.community_id).toBeNull();
+  expect(response.body.data.community).toBeNull();
+});
+
+test('create passes community_id to the service as communityId', async () => {
+  ProductService.createProduct.mockResolvedValue(communityProduct);
+  const response = await request(app).post('/api/v1/products').send({
+    title: 'Item',
+    description: 'Description',
+    price: 10,
+    category: 'other',
+    type: 'market',
+    community_id: 3
+  });
+  expect(response.status).toBe(201);
+  expect(ProductService.createProduct.mock.calls[0][0].data.communityId).toBe(3);
+});
+
+test('the list accepts a community_id filter', async () => {
+  ProductService.listProducts.mockResolvedValue([]);
+  const response = await request(app).get('/api/v1/products?community_id=3');
+  expect(response.status).toBe(200);
+  expect(ProductService.listProducts.mock.calls[0][0].filters.communityId).toBe(3);
+});

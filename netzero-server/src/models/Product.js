@@ -1,13 +1,16 @@
 const { pool } = require('../config/database');
+const CommunityMember = require('./CommunityMember');
 
 const PRODUCT_COLUMNS = `
   p.id, p.project_id, p.title, p.description, p.price, p.category,
   p.type, p.address, p.coordinate, p.stock_quantity,
   p.unassigned_stock_quantity, p.isRecommend, p.user_id,
   p.created_at, p.updated_at, u.firstName, u.lastName,
-  u.email AS owner_email
+  u.email AS owner_email, p.community_id, c.slug AS community_slug,
+  c.name_th AS community_name_th, c.name_en AS community_name_en
 `;
-const PRODUCT_JOINS = 'FROM products p LEFT JOIN users u ON p.user_id = u.id';
+const PRODUCT_JOINS = `FROM products p LEFT JOIN users u ON p.user_id = u.id
+  LEFT JOIN communities c ON c.id = p.community_id`;
 const UPDATE_COLUMNS = Object.freeze({
   projectId: 'project_id',
   title: 'title',
@@ -19,7 +22,8 @@ const UPDATE_COLUMNS = Object.freeze({
   coordinate: 'coordinate',
   stockQuantity: 'stock_quantity',
   unassignedStockQuantity: 'unassigned_stock_quantity',
-  isRecommended: 'isRecommend'
+  isRecommended: 'isRecommend',
+  communityId: 'community_id'
 });
 
 function mapProduct(row) {
@@ -43,7 +47,16 @@ function mapProduct(row) {
       firstName: row.firstName,
       lastName: row.lastName,
       email: row.owner_email
-    }
+    },
+    communityId: row.community_id ?? null,
+    community: row.community_id
+      ? {
+          communityId: row.community_id,
+          slug: row.community_slug,
+          nameTh: row.community_name_th,
+          nameEn: row.community_name_en
+        }
+      : null
   };
 }
 
@@ -53,7 +66,8 @@ function buildProductFilters(filters) {
   const columns = {
     category: 'p.category',
     type: 'p.type',
-    ownerId: 'p.user_id'
+    ownerId: 'p.user_id',
+    communityId: 'p.community_id'
   };
   for (const [name, column] of Object.entries(columns)) {
     if (filters[name] === undefined) continue;
@@ -65,6 +79,14 @@ function buildProductFilters(filters) {
     values.push(filters.isRecommended ? 1 : 0);
   }
   if (filters.inStock) clause += ' AND p.stock_quantity > 0';
+  if (filters.managedBy !== undefined) {
+    const managed = CommunityMember.managedProductCondition({
+      alias: 'p',
+      userId: filters.managedBy
+    });
+    clause += ` AND ${managed.clause}`;
+    values.push(...managed.values);
+  }
   if (filters.searchTerm !== undefined) {
     clause += ' AND (p.title LIKE ? OR p.description LIKE ?)';
     values.push(`%${filters.searchTerm}%`, `%${filters.searchTerm}%`);
@@ -118,8 +140,8 @@ async function insert(product, { tx } = {}) {
     INSERT INTO products (
       project_id, title, description, price, category, type,
       address, coordinate, stock_quantity, unassigned_stock_quantity,
-      isRecommend, user_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      isRecommend, user_id, community_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
     [
       product.projectId ?? null,
@@ -133,7 +155,8 @@ async function insert(product, { tx } = {}) {
       product.stockQuantity ?? 0,
       product.stockQuantity ?? 0,
       product.isRecommended ? 1 : 0,
-      product.ownerId
+      product.ownerId,
+      product.communityId ?? null
     ]
   );
   return result.insertId;

@@ -2,6 +2,8 @@ const config = require('../config/env');
 const Product = require('../models/Product');
 const ProductImage = require('../models/ProductImage');
 const ProductImageRetirement = require('../models/ProductImageRetirement');
+const ProductGlocalListing = require('../models/ProductGlocalListing');
+const { assertCanManageProduct, assertCanUseCommunity } = require('./CommunityAccessService');
 const imageStorage = require('../adapters/productImageStorage');
 const { withProductDatabaseWork } = require('../config/productDatabaseWork');
 const { applicationError } = require('../errors/applicationError');
@@ -26,12 +28,6 @@ async function requireProduct(productId, context) {
   const product = await Product.findById(productId, context);
   if (!product) throw applicationError('NOT_FOUND', 'Product not found');
   return product;
-}
-
-function assertCanEdit(actor, product) {
-  if (actor.role !== 'admin' && product.ownerId !== actorId(actor)) {
-    throw applicationError('FORBIDDEN', 'Product not found or access denied');
-  }
 }
 
 async function listProducts({ filters = {} }, context) {
@@ -87,6 +83,12 @@ async function createProduct({ actor, data }, context) {
     {
       kind: 'write',
       async operation(tx) {
+        if (data.communityId !== undefined && data.communityId !== null) {
+          await assertCanUseCommunity(
+            { actor, communityId: data.communityId, requiredRole: 'member' },
+            { tx }
+          );
+        }
         const productId = await Product.insert({ ...data, ownerId: actorId(actor) }, { tx });
         return attachOne(await requireProduct(productId, { tx }), { tx });
       }
@@ -100,7 +102,7 @@ async function lockProductForWrite({ productId, actor }, { tx }) {
     throw applicationError('NOT_FOUND', 'Product not found');
   }
   const product = await requireProduct(productId, { tx });
-  assertCanEdit(actor, product);
+  await assertCanManageProduct({ actor, product }, { tx, lock: 'share' });
   return product;
 }
 
@@ -110,6 +112,14 @@ async function updateProduct({ actor, productId, updates }, context) {
       kind: 'write',
       async operation(tx) {
         const current = await lockProductForWrite({ productId, actor }, { tx });
+        const isChangingCommunity =
+          updates.communityId !== undefined && updates.communityId !== current.communityId;
+        if (isChangingCommunity && updates.communityId !== null) {
+          await assertCanUseCommunity(
+            { actor, communityId: updates.communityId, requiredRole: 'member' },
+            { tx }
+          );
+        }
         const nextUpdates = { ...updates };
         if (updates.stockQuantity !== undefined) {
           const assignedQuantity = current.stockQuantity - current.unassignedStockQuantity;
@@ -130,6 +140,8 @@ async function updateProduct({ actor, productId, updates }, context) {
         ) {
           throw applicationError('NOT_FOUND', 'Product not found or access denied');
         }
+        // P13: a product never stays published under a community whose head did not publish it.
+        if (isChangingCommunity) await ProductGlocalListing.unpublishByProductId(productId, { tx });
         return attachOne(await requireProduct(productId, { tx }), { tx });
       }
     },
@@ -164,7 +176,7 @@ async function deleteProduct({ actor, productId }, context) {
 }
 
 async function getMyProducts({ actor, filters = {} }, context) {
-  return listProducts({ filters: { ...filters, ownerId: actorId(actor) } }, context);
+  return listProducts({ filters: { ...filters, managedBy: actorId(actor) } }, context);
 }
 
 async function searchProducts({ searchTerm, filters = {} }, context) {
@@ -270,7 +282,7 @@ async function authorizeProductImageUpload({ actor, productId }, context) {
       kind: 'read',
       async operation(tx) {
         const product = await requireProduct(productId, { tx });
-        assertCanEdit(actor, product);
+        await assertCanManageProduct({ actor, product }, { tx });
       }
     },
     context

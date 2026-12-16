@@ -2,11 +2,7 @@ const ProductService = require('../services/ProductService');
 const { sendSuccess } = require('../middleware/response');
 const config = require('../config/env');
 const { sendImage } = require('../middleware/imageResponse');
-
-function generateFileUrl({ productId, imageKind, imageId }) {
-  const imagePath = imageKind === 'images' ? `images/${imageId}` : imageKind;
-  return `${config.publicApiBase}/products/${productId}/${imagePath}`;
-}
+const { productImageUrl, serializeCommunityRef } = require('./productSerializer');
 
 function serializeProduct(product) {
   return {
@@ -14,11 +10,11 @@ function serializeProduct(product) {
     thumbnail_url:
       !config.productImages.readsEnabled ||
       product.images?.some((image) => image.role === 'thumbnail')
-        ? generateFileUrl({ productId: product.productId, imageKind: 'thumbnail' })
+        ? productImageUrl({ productId: product.productId, imageKind: 'thumbnail' })
         : null,
     cover_url:
       !config.productImages.readsEnabled || product.images?.some((image) => image.role === 'cover')
-        ? generateFileUrl({ productId: product.productId, imageKind: 'cover' })
+        ? productImageUrl({ productId: product.productId, imageKind: 'cover' })
         : null,
     project_id: product.projectId,
     title: product.title,
@@ -34,7 +30,9 @@ function serializeProduct(product) {
     created_at: product.createdAt,
     updated_at: product.updatedAt,
     user_id: product.ownerId,
-    owner: product.owner
+    owner: product.owner,
+    community_id: product.communityId ?? null,
+    community: serializeCommunityRef(product.community)
   };
 }
 
@@ -49,7 +47,8 @@ function mapProductInput(body) {
     address: 'address',
     coordinate: 'coordinate',
     stock_quantity: 'stockQuantity',
-    isRecommend: 'isRecommended'
+    isRecommend: 'isRecommended',
+    community_id: 'communityId'
   };
   return Object.fromEntries(
     Object.entries(fields)
@@ -64,6 +63,7 @@ function mapProductFilters(query) {
     type: query.type,
     isRecommended: query.isRecommend,
     inStock: query.inStock,
+    communityId: query.community_id,
     limit: query.limit,
     offset: query.offset
   };
@@ -238,7 +238,7 @@ async function listProductImages(req, res) {
       productId,
       images: images.map((image) => ({
         ...image,
-        url: generateFileUrl({ productId, imageKind: 'images', imageId: image.imageId })
+        url: productImageUrl({ productId, imageKind: 'images', imageId: image.imageId })
       })),
       totalImages: images.length
     }
@@ -260,7 +260,7 @@ async function uploadProductImage(req, res, imageKind) {
   const responseFiles = uploadedFiles.map((file) => ({
     filename: file.filename,
     path: file.relativePath,
-    url: generateFileUrl({ productId, imageKind, imageId: file.index }),
+    url: productImageUrl({ productId, imageKind, imageId: file.index }),
     size: file.size,
     mimetype: file.mimetype,
     ...(file.index !== undefined && { index: file.index })

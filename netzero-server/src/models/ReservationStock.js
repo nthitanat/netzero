@@ -21,7 +21,16 @@ function mapProduct(row) {
       firstName: row.firstName,
       lastName: row.lastName,
       email: row.owner_email
-    }
+    },
+    communityId: row.community_id ?? null,
+    community: row.community_id
+      ? {
+          communityId: row.community_id,
+          slug: row.community_slug,
+          nameTh: row.community_name_th,
+          nameEn: row.community_name_en
+        }
+      : null
   };
 }
 
@@ -33,8 +42,10 @@ async function findProductById(productId, { tx } = {}) {
       p.type, p.address, p.coordinate, p.stock_quantity,
       p.unassigned_stock_quantity, p.isRecommend, p.user_id,
       p.created_at, p.updated_at, u.firstName, u.lastName,
-      u.email AS owner_email
+      u.email AS owner_email, p.community_id, c.slug AS community_slug,
+      c.name_th AS community_name_th, c.name_en AS community_name_en
     FROM products p LEFT JOIN users u ON p.user_id = u.id
+      LEFT JOIN communities c ON c.id = p.community_id
     WHERE p.id = ?
   `,
     [productId]

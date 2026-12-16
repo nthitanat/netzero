@@ -26,6 +26,7 @@ const productFilters = Joi.object({
   type: Joi.string().valid(...PRODUCT_TYPES),
   isRecommend: Joi.boolean(),
   inStock: Joi.boolean(),
+  community_id: Joi.number().integer().positive(),
   limit: Joi.number().integer().min(1).max(MAX_PAGE_SIZE),
   offset: productOffset
 });
@@ -56,7 +57,8 @@ const productFields = {
   address: Joi.string().allow('', null),
   coordinate: Joi.string().allow('', null),
   stock_quantity: Joi.number().integer().min(0),
-  isRecommend: Joi.boolean()
+  isRecommend: Joi.boolean(),
+  community_id: Joi.number().integer().positive().allow(null)
 };
 const createProductBody = Joi.object({
   ...productFields,

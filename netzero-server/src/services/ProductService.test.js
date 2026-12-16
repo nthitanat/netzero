@@ -27,6 +27,17 @@ jest.mock('../config/database', () => ({
   withDatabaseRead: jest.fn()
 }));
 jest.mock('../models/ProductImageRetirement', () => ({ enqueue: jest.fn() }), { virtual: true });
+jest.mock('../models/ProductGlocalListing', () => ({ unpublishByProductId: jest.fn() }), {
+  virtual: true
+});
+jest.mock('./CommunityAccessService', () => {
+  const actual = jest.requireActual('./CommunityAccessService');
+  return {
+    ...actual,
+    assertCanManageProduct: jest.fn(actual.assertCanManageProduct),
+    assertCanUseCommunity: jest.fn()
+  };
+});
 
 const Product = require('../models/Product');
 const ProductImage = require('../models/ProductImage');
@@ -34,6 +45,8 @@ const imageStorage = require('../adapters/productImageStorage');
 const retirement = require('../models/ProductImageRetirement');
 const config = require('../config/env');
 const { withTransaction, withDatabaseRead } = require('../config/database');
+const ProductGlocalListing = require('../models/ProductGlocalListing');
+const Access = require('./CommunityAccessService');
 const Service = require('./ProductService');
 
 const actor = { userId: 7, role: 'user' };
@@ -60,6 +73,7 @@ beforeEach(() => {
   ProductImage.findForProducts.mockResolvedValue([]);
   ProductImage.findFixedRolesForProducts.mockResolvedValue([]);
   ProductImage.reserveGalleryNumbers.mockResolvedValue([3, 4]);
+  Access.assertCanUseCommunity.mockResolvedValue({ communityId: 4, status: 'active' });
 });
 
 test('migration pause rejects uploads and removes staged files', async () => {
@@ -248,4 +262,75 @@ test('replacing a fixed image records retirement on the metadata transaction', a
     { tx }
   );
   expect(imageStorage.discardStoredImage).not.toHaveBeenCalled();
+});
+
+test('updateProduct checks rights with the transaction and a shared lock', async () => {
+  await Service.updateProduct({ actor, productId: 2, updates: { title: 'Renamed' } });
+  expect(Access.assertCanManageProduct).toHaveBeenCalledWith(
+    { actor, product },
+    { tx, lock: 'share' }
+  );
+});
+
+test('moving a product into another community checks membership and unpublishes the listing', async () => {
+  Product.findById.mockResolvedValue({ ...product, communityId: 3 });
+  await Service.updateProduct({ actor, productId: 2, updates: { communityId: 4 } });
+  expect(Access.assertCanUseCommunity).toHaveBeenCalledWith(
+    { actor, communityId: 4, requiredRole: 'member' },
+    { tx }
+  );
+  expect(ProductGlocalListing.unpublishByProductId).toHaveBeenCalledWith(2, { tx });
+  expect(Product.updateById).toHaveBeenCalledWith(
+    { productId: 2, ownerId: 7, updates: { communityId: 4 } },
+    { tx }
+  );
+});
+
+test('removing a product from its community unpublishes without a membership check', async () => {
+  Product.findById.mockResolvedValue({ ...product, communityId: 3 });
+  await Service.updateProduct({ actor, productId: 2, updates: { communityId: null } });
+  expect(Access.assertCanUseCommunity).not.toHaveBeenCalled();
+  expect(ProductGlocalListing.unpublishByProductId).toHaveBeenCalledWith(2, { tx });
+});
+
+test('an update that keeps the community does not unpublish', async () => {
+  Product.findById.mockResolvedValue({ ...product, communityId: 3 });
+  await Service.updateProduct({
+    actor,
+    productId: 2,
+    updates: { communityId: 3, title: 'Renamed' }
+  });
+  expect(Access.assertCanUseCommunity).not.toHaveBeenCalled();
+  expect(ProductGlocalListing.unpublishByProductId).not.toHaveBeenCalled();
+});
+
+test('getMyProducts lists products the caller manages', async () => {
+  Product.findAll.mockResolvedValue([]);
+  await Service.getMyProducts({ actor, filters: {} });
+  expect(Product.findAll).toHaveBeenCalledWith(expect.objectContaining({ managedBy: 7 }), { tx });
+  expect(Product.findAll.mock.calls[0][0]).not.toHaveProperty('ownerId');
+});
+
+test('createProduct in a community requires membership', async () => {
+  Product.insert.mockResolvedValue(2);
+  await Service.createProduct({ actor, data: { title: 'New', communityId: 4 } });
+  expect(Access.assertCanUseCommunity).toHaveBeenCalledWith(
+    { actor, communityId: 4, requiredRole: 'member' },
+    { tx }
+  );
+  expect(Product.insert).toHaveBeenCalledWith(
+    expect.objectContaining({ communityId: 4, ownerId: 7 }),
+    { tx }
+  );
+});
+
+test('createProduct without a community skips the membership check', async () => {
+  Product.insert.mockResolvedValue(2);
+  await Service.createProduct({ actor, data: { title: 'New' } });
+  expect(Access.assertCanUseCommunity).not.toHaveBeenCalled();
+});
+
+test('image upload admission checks rights on the read connection', async () => {
+  await Service.authorizeProductImageUpload({ actor, productId: 2 });
+  expect(Access.assertCanManageProduct).toHaveBeenCalledWith({ actor, product }, { tx });
 });
