@@ -48,7 +48,7 @@ const useSellerDashboard = (initialProps = {}) => {
   const loadProducts = async () => {
     try {
       console.log("🔄 Loading seller's products...");
-      const response = await productsService.getMyProducts();
+      const response = await productsService.getAllMyProducts();
       
       setState(prevState => ({
         ...prevState,
@@ -70,7 +70,7 @@ const useSellerDashboard = (initialProps = {}) => {
   const loadReservations = async () => {
     try {
       console.log("🔄 Loading seller's reservations...");
-      const response = await reservationsService.getMyProductReservations();
+      const response = await reservationsService.getAllMyProductReservations();
       
       setState(prevState => ({
         ...prevState,

@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { eventsService, userEventsService } from "../../api";
+import { eventsService } from "../../api";
 import { useAuth } from "../../contexts/AuthContext";
 import { canUseEventDashboard } from "../../utils/communityAccess";
 
@@ -23,7 +23,7 @@ const EventDashboardHandler = (stateEventDashboard, setEventDashboard, navigate)
       setEventDashboard("error", null);
 
       // Get user's events
-      const response = await userEventsService.getMyEvents();
+      const response = await eventsService.getManagedEvents();
       setEventDashboard("events", response.data || []);
       
     } catch (error) {
@@ -41,7 +41,7 @@ const EventDashboardHandler = (stateEventDashboard, setEventDashboard, navigate)
       setEventDashboard("error", null);
 
       // Get user's events for stats calculation
-      const eventsResponse = await userEventsService.getMyEvents();
+      const eventsResponse = await eventsService.getManagedEvents();
       const events = eventsResponse.data || [];
 
       // Calculate stats

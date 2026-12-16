@@ -4,6 +4,7 @@ import { GoogleIcon } from "../../common";
 import { productsService } from "../../../api";
 import { getImagePlaceholderUrl, handleImageError, resolveImageUrl } from "../../../utils/imageUtils";
 import DeleteConfirmationDialog from "../DeleteConfirmationDialog/DeleteConfirmationDialog";
+import { groupByCommunity } from "../../../utils/communityGrouping";
 
 export default function ProductManagementPanel({ 
     products = [],
@@ -20,6 +21,9 @@ export default function ProductManagementPanel({
     className = "" 
 }) {
     // Pure presentation component - all state managed by parent
+    // Heads see their communities' products beside their own, grouped by community (P12).
+    const groups = groupByCommunity(products, (product) => product.community);
+    const showGroupHeadings = !(groups.length === 1 && groups[0].key === "none");
     
     if (isLoading) {
         return (
@@ -70,80 +74,91 @@ export default function ProductManagementPanel({
                     </button>
                 </div>
             ) : (
-                <div className={styles.ProductsList}>
-                    {products.map((product) => (
-                        <div key={product.id} className={styles.ProductCard}>
-                            <div className={styles.ProductImage}>
-                                <img 
-                                    src={resolveImageUrl(product.thumbnail_url, () => productsService.getProductThumbnailUrl(product.id)) || getImagePlaceholderUrl()}
-                                    alt={product.title}
-                                    onError={handleImageError}
-                                />
-                                <div className={styles.ProductBadges}>
-                                    <span className={`${styles.TypeBadge} ${styles[product.type]}`}>
-                                        {product.type}
-                                    </span>
-                                    {product.stock_quantity === 0 && (
-                                        <span className={styles.OutOfStockBadge}>
-                                            หมด
-                                        </span>
-                                    )}
-                                    {product.isRecommend && (
-                                        <span className={styles.RecommendBadge}>
-                                            แนะนำ
-                                        </span>
-                                    )}
-                                </div>
-                            </div>
+                <div className={styles.Groups}>
+                    {groups.map((group) => (
+                        <section key={group.key} className={styles.CommunityGroup}>
+                            {showGroupHeadings && (
+                                <h3 className={styles.GroupTitle}>
+                                    {group.community ? group.community.nameTh : "ไม่สังกัดชุมชน"}
+                                </h3>
+                            )}
+                            <div className={styles.ProductsList}>
+                                {group.items.map((product) => (
+                                <div key={product.id} className={styles.ProductCard}>
+                                    <div className={styles.ProductImage}>
+                                        <img 
+                                            src={resolveImageUrl(product.thumbnail_url, () => productsService.getProductThumbnailUrl(product.id)) || getImagePlaceholderUrl()}
+                                            alt={product.title}
+                                            onError={handleImageError}
+                                        />
+                                        <div className={styles.ProductBadges}>
+                                            <span className={`${styles.TypeBadge} ${styles[product.type]}`}>
+                                                {product.type}
+                                            </span>
+                                            {product.stock_quantity === 0 && (
+                                                <span className={styles.OutOfStockBadge}>
+                                                    หมด
+                                                </span>
+                                            )}
+                                            {product.isRecommend && (
+                                                <span className={styles.RecommendBadge}>
+                                                    แนะนำ
+                                                </span>
+                                            )}
+                                        </div>
+                                    </div>
                             
-                            <div className={styles.ProductInfo}>
-                                <h3 className={styles.ProductTitle}>{product.title}</h3>
+                                    <div className={styles.ProductInfo}>
+                                        <h3 className={styles.ProductTitle}>{product.title}</h3>
                                 
-                                <div className={styles.ProductMeta}>
-                                    <div className={styles.MetaItem}>
-                                        <GoogleIcon iconType="monetization_on" size="small" />
-                                        <span>{productsService.formatPrice(product.price)}</span>
+                                        <div className={styles.ProductMeta}>
+                                            <div className={styles.MetaItem}>
+                                                <GoogleIcon iconType="monetization_on" size="small" />
+                                                <span>{productsService.formatPrice(product.price)}</span>
+                                            </div>
+                                            <div className={styles.MetaItem}>
+                                                <GoogleIcon iconType="inventory" size="small" />
+                                                <span>คงเหลือทั้งหมด: {product.stock_quantity}</span>
+                                            </div>
+                                            <div className={styles.MetaItem}>
+                                                <GoogleIcon iconType="inventory_2" size="small" />
+                                                <span>ยังไม่จัดสรร: {product.unassigned_stock_quantity || 0}</span>
+                                            </div>
+                                            <div className={styles.MetaItem}>
+                                                <GoogleIcon iconType="category" size="small" />
+                                                <span>{product.category}</span>
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div className={styles.MetaItem}>
-                                        <GoogleIcon iconType="inventory" size="small" />
-                                        <span>คงเหลือทั้งหมด: {product.stock_quantity}</span>
-                                    </div>
-                                    <div className={styles.MetaItem}>
-                                        <GoogleIcon iconType="inventory_2" size="small" />
-                                        <span>ยังไม่จัดสรร: {product.unassigned_stock_quantity || 0}</span>
-                                    </div>
-                                    <div className={styles.MetaItem}>
-                                        <GoogleIcon iconType="category" size="small" />
-                                        <span>{product.category}</span>
+                            
+                                    <div className={styles.ProductActions}>
+                                        <button 
+                                            className={styles.AddToEventButton}
+                                            onClick={() => onAddToEvent(product)}
+                                            title="เพิ่มสินค้าไปยังอีเวนท์"
+                                            disabled={!product.unassigned_stock_quantity || product.unassigned_stock_quantity === 0}
+                                        >
+                                            <GoogleIcon iconType="event" size="small" />
+                                        </button>
+                                        <button 
+                                            className={styles.EditButton}
+                                            onClick={() => onEditProduct(product)}
+                                            title="แก้ไขสินค้า"
+                                        >
+                                            <GoogleIcon iconType="edit" size="small" />
+                                        </button>
+                                        <button 
+                                            className={styles.DeleteButton}
+                                            onClick={() => onDeleteProduct(product)}
+                                            title="ลบสินค้า"
+                                        >
+                                            <GoogleIcon iconType="delete" size="small" />
+                                        </button>
                                     </div>
                                 </div>
+                                ))}
                             </div>
-                            
-                            <div className={styles.ProductActions}>
-                                <button 
-                                    className={styles.AddToEventButton}
-                                    onClick={() => onAddToEvent(product)}
-                                    title="เพิ่มสินค้าไปยังอีเวนท์"
-                                    disabled={!product.unassigned_stock_quantity || product.unassigned_stock_quantity === 0}
-                                >
-                                    <GoogleIcon iconType="event" size="small" />
-                                </button>
-                                <button 
-                                    className={styles.EditButton}
-                                    onClick={() => onEditProduct(product)}
-                                    title="แก้ไขสินค้า"
-                                >
-                                    <GoogleIcon iconType="edit" size="small" />
-                                </button>
-                                <button 
-                                    className={styles.DeleteButton}
-                                    onClick={() => onDeleteProduct(product)}
-                                    title="ลบสินค้า"
-                                >
-                                    <GoogleIcon iconType="delete" size="small" />
-                                </button>
-                            </div>
-                        </div>
+                        </section>
                     ))}
                 </div>
             )}

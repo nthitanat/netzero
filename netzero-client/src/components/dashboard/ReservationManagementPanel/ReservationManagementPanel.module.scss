@@ -471,3 +471,12 @@
     margin: 0;
   }
 }
+.CommunityGroup + .CommunityGroup {
+  margin-top: 1.5rem;
+}
+
+.GroupTitle {
+  margin: 0 0 0.75rem;
+  font-size: 1rem;
+  font-weight: 600;
+}

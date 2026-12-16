@@ -90,6 +90,7 @@ export default function SellerDashboard() {
                 {stateSellerDashboard.activeTab === 'reservations' && (
                     <ReservationManagementPanel
                         reservations={stateSellerDashboard.reservations}
+                        products={stateSellerDashboard.products}
                         isLoading={stateSellerDashboard.isLoading}
                         onConfirmReservation={handlers.handleConfirmReservation}
                         onCancelReservation={handlers.handleCancelReservation}

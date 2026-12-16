@@ -119,7 +119,7 @@ const SellerDashboardHandler = (stateSellerDashboard, setSellerDashboard, naviga
       
       // Refresh products to get updated unassigned_stock_quantity
       try {
-        const response = await productsService.getMyProducts();
+        const response = await productsService.getAllMyProducts();
         setSellerDashboard({
           products: response.data,
           showAddToEventDialog: false,
@@ -330,7 +330,7 @@ const SellerDashboardHandler = (stateSellerDashboard, setSellerDashboard, naviga
       try {
         setSellerDashboard("isLoading", true);
         
-        const response = await productsService.getMyProducts();
+        const response = await productsService.getAllMyProducts();
         
         setSellerDashboard({
           products: response.data,
@@ -349,7 +349,7 @@ const SellerDashboardHandler = (stateSellerDashboard, setSellerDashboard, naviga
       try {
         setSellerDashboard("isLoading", true);
         
-        const response = await reservationsService.getMyProductReservations();
+        const response = await reservationsService.getAllMyProductReservations();
         
         console.log('Refresh Reservations Response:', response);
         
