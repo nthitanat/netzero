@@ -79,22 +79,23 @@ test(
       await pool.execute('DELETE FROM communities');
     });
 
-    await t.test('presets load the nine Glocal communities', async () => {
+    await t.test('presets load the nine Glocal communities and the five its products reference', async () => {
       await applySqlFile(pool, 'netzero-server/sql/seed/insert/00-communities.sql');
-      const glocal = JSON.parse(
-        await readFile(
-          path.join(root, '../glocal-project/src/lib/catalog/data/communities.json'),
-          'utf8'
-        )
+      const glocalData = path.join(root, '../glocal-project/src/lib/catalog/data');
+      const glocal = JSON.parse(await readFile(path.join(glocalData, 'communities.json'), 'utf8'));
+      const products = JSON.parse(await readFile(path.join(glocalData, 'products.json'), 'utf8'));
+      const listed = glocal.map((community) => community.slug);
+      const referenced = [...new Set(products.map((product) => product.communityId))].filter(
+        (slug) => !listed.includes(slug)
       );
       const [rows] = await pool.execute('SELECT id, slug, status FROM communities ORDER BY id');
       assert.deepEqual(
         rows.map((row) => row.slug),
-        glocal.map((community) => community.slug)
+        [...listed, ...referenced]
       );
       assert.deepEqual(
         rows.map((row) => row.id),
-        [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
       );
       assert.ok(rows.every((row) => row.status === 'active'));
     });
