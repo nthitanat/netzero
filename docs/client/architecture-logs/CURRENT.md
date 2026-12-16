@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-16 Asia/Bangkok
 
-- The communities server API the NetZero client will use (memberships, community management, Glocal listings, `/events/my`) is built and tested in development; the client still gates menus on the old role until its plan lands. [Canonical server-owned result](../../server/architecture-logs/code-changes/2026-12-16-communities-server-dev.md).
+- Communities client (rollout step 3) is built and tested in development on branch `communities-client`: membership-based menus with the `community_head` fallback, community selectors, dashboards grouped by community, community management and the Glocal listing editor. Unit and build checks pass; the browser walk-through is not verified. [Development result](code-changes/2026-12-16-communities-client-dev.md), [canonical server-owned result](../../server/architecture-logs/code-changes/2026-12-16-communities-server-dev.md).
 
 - The Products API review links storefront request reductions to OWASP checks for public catalog fields, filter options and cache safety. [Canonical server-owned audit](../../server/architecture-logs/code-changes/2026-11-15-products-api-concurrency-review.md#owasp-plan-audit).
 
