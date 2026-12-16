@@ -17,6 +17,7 @@ CREATE TABLE `events` (
   `isRecommended` tinyint(1) DEFAULT '0',
   `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `community_id` int DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_events_event_date` (`event_date`),
   KEY `idx_events_category` (`category`),
@@ -24,5 +25,7 @@ CREATE TABLE `events` (
   KEY `idx_events_isRecommended` (`isRecommended`),
   KEY `idx_events_created_at` (`created_at`),
   KEY idx_events_organizer_user_id (organizer_user_id),
-  CONSTRAINT fk_events_organizer FOREIGN KEY (organizer_user_id) REFERENCES users (id) ON DELETE SET NULL
+  KEY `idx_events_community_id` (`community_id`),
+  CONSTRAINT fk_events_organizer FOREIGN KEY (organizer_user_id) REFERENCES users (id) ON DELETE SET NULL,
+  CONSTRAINT `fk_events_community` FOREIGN KEY (`community_id`) REFERENCES `communities` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

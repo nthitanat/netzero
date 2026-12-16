@@ -7,6 +7,11 @@ async function verifyPipelineReadiness({ tx, productImageRetirementEnabled }) {
         "GROUP BY INDEX_NAME HAVING GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) = 'user_id,event_id'"
     );
     if (!keys.length) throw new Error('Event membership uniqueness is required');
+    await tx.execute('SELECT community_id FROM products LIMIT 0');
+    await tx.execute('SELECT community_id FROM events LIMIT 0');
+    await tx.execute('SELECT slug FROM communities LIMIT 0');
+    await tx.execute('SELECT added_by FROM community_members LIMIT 0');
+    await tx.execute('SELECT price_on_request FROM product_glocal_listings LIMIT 0');
     if (productImageRetirementEnabled) {
       await tx.execute('SELECT delete_after, needs_review FROM product_image_retirements LIMIT 0');
     }

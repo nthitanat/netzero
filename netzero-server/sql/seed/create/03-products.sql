@@ -16,11 +16,14 @@ CREATE TABLE `products` (
   `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   `unassigned_stock_quantity` int DEFAULT '0' COMMENT 'Stock available for assignment to events',
   `next_gallery_image_number` int unsigned NOT NULL DEFAULT '1',
+  `community_id` int DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_products_user_id` (`user_id`),
   KEY `idx_products_category` (`category`),
   KEY `idx_products_type` (`type`),
   KEY `idx_products_isRecommend` (`isRecommend`),
   KEY `idx_products_created_at` (`created_at`),
-  CONSTRAINT `products_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+  KEY `idx_products_community_id` (`community_id`),
+  CONSTRAINT `products_ibfk_1` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_products_community` FOREIGN KEY (`community_id`) REFERENCES `communities` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

@@ -63,7 +63,9 @@ async function startDatabase(t, scratch) {
     database: 'netzero_fixture',
     connectionLimit: 10,
     queueLimit: 30,
-    timezone: 'Z'
+    timezone: 'Z',
+    // Seed files hold several statements; application models still use prepared statements.
+    multipleStatements: true
   });
 }
 
