@@ -9,8 +9,10 @@ import { useAuth } from "../../../contexts/AuthContext";
  * @returns {{ members, status: 'idle' | 'loading' | 'ready' | 'failed', error: string | null, pending: boolean,
  *   reload: () => Promise<void>, addMember: ({ email, role }) => Promise<boolean>,
  *   updateMember: (userId, updates) => Promise<boolean>, removeMember: (userId) => Promise<boolean> }}
- * Mutations resolve to true on success. They refuse to start while another is pending, keep the list
- * unchanged and set `error` to the server's message on failure, and reload the list on success.
+ * Mutations resolve to true when they succeeded for the community still selected. They refuse to start
+ * while another is pending, keep the list unchanged and set `error` to the server's message on failure,
+ * and reload the list on success. A change that finishes after another community was selected never
+ * touches the new community's list, status or notices.
  */
 const useCommunityMembers = (communityId) => {
   const { user, refreshMemberships } = useAuth();
@@ -28,6 +30,7 @@ const useCommunityMembers = (communityId) => {
       setStatus("idle");
       return;
     }
+    if (selected.current !== id) return;
     setStatus("loading");
     setError(null);
     try {
@@ -57,6 +60,7 @@ const useCommunityMembers = (communityId) => {
     try {
       await change(id);
       if (affectsSelf) refreshMemberships();
+      if (selected.current !== id) return false;
       await load(id);
       return true;
     } catch (failure) {

@@ -10,12 +10,12 @@ import { canUseSellerDashboard, resolveAccess } from "../../utils/communityAcces
 
 export default function SellerDashboard() {
     const navigate = useNavigate();
-    const { user, memberships, membershipStatus } = useAuth();
+    const { user, memberships, membershipStatus, isLoading } = useAuth();
     const { stateSellerDashboard, setSellerDashboard } = useSellerDashboard();
     const handlers = SellerDashboardHandler(stateSellerDashboard, setSellerDashboard, navigate);
     
     // Sellers, admins and community members; the server still decides every right.
-    const access = resolveAccess({ allowed: canUseSellerDashboard(user, memberships), user, membershipStatus });
+    const access = resolveAccess({ allowed: canUseSellerDashboard(user, memberships), user, membershipStatus, authLoading: isLoading });
     if (access !== 'allowed') {
         return (
             <div className={styles.Container}>

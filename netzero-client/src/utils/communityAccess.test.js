@@ -113,3 +113,8 @@ test('archived memberships are not choices', () => {
   const memberships = [{ community: named(4, 'ก', 'A', 'archived'), role: 'head' }];
   expect(communityChoices({ purpose: 'event', user: seller, memberships, activeCommunities: [], current: null })).toEqual([]);
 });
+
+test('reports checking while the session itself is still restoring', () => {
+  expect(resolveAccess({ allowed: false, user: null, membershipStatus: 'idle', authLoading: true })).toBe('checking');
+  expect(resolveAccess({ allowed: false, user: null, membershipStatus: 'idle', authLoading: false })).toBe('denied');
+});

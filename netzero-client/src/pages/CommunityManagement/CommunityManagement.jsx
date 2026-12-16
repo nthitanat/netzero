@@ -11,7 +11,7 @@ import { canManageCommunities, isAdmin, resolveAccess } from "../../utils/commun
 
 export default function CommunityManagement() {
     const navigate = useNavigate();
-    const { user, memberships, membershipStatus } = useAuth();
+    const { user, memberships, membershipStatus, isLoading } = useAuth();
     const admin = isAdmin(user);
     const adminState = useCommunityAdmin(admin);
     const { options, status, selectedId, select } = useCommunityManagement({
@@ -19,7 +19,7 @@ export default function CommunityManagement() {
         adminStatus: adminState.status
     });
     const [activeTab, setActiveTab] = useState("members");
-    const access = resolveAccess({ allowed: canManageCommunities(user, memberships), user, membershipStatus });
+    const access = resolveAccess({ allowed: canManageCommunities(user, memberships), user, membershipStatus, authLoading: isLoading });
     const selected = options.find((option) => option.id === selectedId);
 
     if (access !== "allowed") {

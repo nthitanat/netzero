@@ -35,14 +35,18 @@ const authReducer = (state, action) => {
         error: null
       };
 
-    case AUTH_ACTIONS.SET_USER:
+    case AUTH_ACTIONS.SET_USER: {
+      // A different account never inherits the previous account's memberships, not even for one render.
+      const accountChanged = (state.user?.id ?? null) !== (action.payload?.id ?? null);
       return {
         ...state,
         user: action.payload,
         isAuthenticated: !!action.payload,
         isLoading: false,
-        error: null
+        error: null,
+        ...(accountChanged && { memberships: [], membershipStatus: 'idle' })
       };
+    }
 
     case AUTH_ACTIONS.SET_ERROR:
       return {
@@ -63,7 +67,9 @@ const authReducer = (state, action) => {
         user: null,
         isAuthenticated: false,
         isLoading: false,
-        error: null
+        error: null,
+        memberships: [],
+        membershipStatus: 'idle'
       };
 
     case AUTH_ACTIONS.SET_MEMBERSHIPS:
@@ -225,21 +231,24 @@ export const AuthProvider = ({ children }) => {
     }
   }, []);
 
-  // Loads the signed-in account's community memberships. A result is dropped when the
+  // Loads the signed-in account's community memberships. Every result is dropped when the
   // session generation or account changed while it was pending, or when `isCurrent` says so.
-  // A failure never signs anyone out; it only leaves the community menus hidden.
-  const loadMemberships = useCallback(async (userId, isCurrent = () => true) => {
+  // A failure never signs anyone out; on first load it only leaves the community menus hidden.
+  // A refresh keeps the current memberships until its result arrives, and keeps them if it fails.
+  const loadMemberships = useCallback(async (userId, { isCurrent = () => true, refresh = false } = {}) => {
     const generation = authService.readSession().generation;
     const stillCurrent = () => isCurrent() && authService.readSession().generation === generation &&
       authService.readSession().user?.id === userId;
-    dispatch({ type: AUTH_ACTIONS.SET_MEMBERSHIPS, payload: { memberships: [], status: 'loading' } });
+    if (!refresh && stillCurrent()) {
+      dispatch({ type: AUTH_ACTIONS.SET_MEMBERSHIPS, payload: { memberships: [], status: 'loading' } });
+    }
     try {
       const memberships = await communitiesService.getMyMemberships();
       if (stillCurrent()) {
         dispatch({ type: AUTH_ACTIONS.SET_MEMBERSHIPS, payload: { memberships: memberships || [], status: 'ready' } });
       }
     } catch {
-      if (stillCurrent()) {
+      if (!refresh && stillCurrent()) {
         dispatch({ type: AUTH_ACTIONS.SET_MEMBERSHIPS, payload: { memberships: [], status: 'failed' } });
       }
     }
@@ -252,12 +261,12 @@ export const AuthProvider = ({ children }) => {
       return undefined;
     }
     let current = true;
-    loadMemberships(signedInUserId, () => current);
+    loadMemberships(signedInUserId, { isCurrent: () => current });
     return () => { current = false; };
   }, [signedInUserId, loadMemberships]);
 
   const refreshMemberships = useCallback(async () => {
-    if (signedInUserId) await loadMemberships(signedInUserId);
+    if (signedInUserId) await loadMemberships(signedInUserId, { refresh: true });
   }, [signedInUserId, loadMemberships]);
 
   // Clear error function

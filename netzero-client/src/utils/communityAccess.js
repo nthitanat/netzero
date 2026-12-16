@@ -57,11 +57,13 @@ export function canEditGlocalListing(user, memberships, product) {
 }
 
 /**
- * @returns {'allowed' | 'checking' | 'denied'} 'checking' while a signed-in user's memberships
- * may still grant access, so a page shows a loading state instead of "no access".
+ * @returns {'allowed' | 'checking' | 'denied'} 'checking' while the session is still being restored
+ * (authLoading) or a signed-in user's memberships may still grant access, so a page shows a loading
+ * state instead of "no access".
  */
-export function resolveAccess({ allowed, user, membershipStatus }) {
+export function resolveAccess({ allowed, user, membershipStatus, authLoading = false }) {
   if (allowed) return 'allowed';
+  if (authLoading) return 'checking';
   if (user && (membershipStatus === 'idle' || membershipStatus === 'loading')) return 'checking';
   return 'denied';
 }

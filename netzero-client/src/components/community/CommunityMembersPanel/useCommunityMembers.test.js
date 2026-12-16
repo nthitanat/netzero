@@ -78,3 +78,22 @@ test('refreshes the signed-in account memberships after changing itself', async 
 
   expect(auth.refreshMemberships).toHaveBeenCalledTimes(1);
 });
+
+test('a change that finishes after switching communities leaves the new community alone', async () => {
+  communitiesService.listMembers.mockImplementation(id => Promise.resolve([member(id === 4 ? 400 : 500)]));
+  const slowRemove = deferred();
+  communitiesService.removeMember.mockReturnValue(slowRemove.promise);
+  const { result, rerender } = renderHook(({ communityId }) => useCommunityMembers(communityId), { initialProps: { communityId: 4 } });
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+
+  let removal;
+  act(() => { removal = result.current.removeMember(400); });
+  rerender({ communityId: 5 });
+  await waitFor(() => expect(result.current.members.map(entry => entry.userId)).toEqual([500]));
+  let reported;
+  await act(async () => { slowRemove.resolve(); reported = await removal; });
+
+  expect(reported).toBe(false);
+  expect(result.current.status).toBe('ready');
+  expect(result.current.members.map(entry => entry.userId)).toEqual([500]);
+});

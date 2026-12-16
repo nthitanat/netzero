@@ -10,12 +10,12 @@ import { canUseEventDashboard, resolveAccess } from "../../utils/communityAccess
 
 export default function EventDashboard() {
     const navigate = useNavigate();
-    const { user, memberships, membershipStatus } = useAuth();
+    const { user, memberships, membershipStatus, isLoading } = useAuth();
     const { stateEventDashboard, setEventDashboard } = useEventDashboard();
     const handlers = EventDashboardHandler(stateEventDashboard, setEventDashboard, navigate);
     
     // Admins and heads of any community; the server still decides every right.
-    const access = resolveAccess({ allowed: canUseEventDashboard(user, memberships), user, membershipStatus });
+    const access = resolveAccess({ allowed: canUseEventDashboard(user, memberships), user, membershipStatus, authLoading: isLoading });
     if (access !== 'allowed') {
         return (
             <div className={styles.Container}>
