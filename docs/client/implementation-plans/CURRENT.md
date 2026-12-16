@@ -1,7 +1,8 @@
 # NetZero client implementation plans
 
-**Updated:** 2026-11-17 Asia/Bangkok
+**Updated:** 2026-12-16 Asia/Bangkok
 
+- Membership-based menus, community selectors and community management pages are proposed in the server-owned [communities design](../../server/implementation-plans/2026-12-16-communities-and-glocal-products-design.md#8-netzero-client-changes).
 - Client API transport, cache and retry checks are covered by the proposed [NetZero API pipeline plan](../../server/implementation-plans/2026-11-17-api-pipeline-reliability-and-security.md#task-1-establish-the-shared-request-lifecycle).
 - Marketplace loading and public catalog response changes are proposed in the Products API reliability and security plan. [Storefront tasks](../../server/implementation-plans/2026-11-17-products-api-reliability-and-security.md#task-4-replace-the-storefront-catalog-walk-with-compact-requests).
 

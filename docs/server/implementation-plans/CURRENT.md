@@ -1,7 +1,9 @@
 # NetZero server implementation plans
 
-**Updated:** 2026-11-17 Asia/Bangkok
+**Updated:** 2026-12-16 Asia/Bangkok
 
+- [Communities, community members and Glocal products](2026-12-16-communities-and-glocal-products-design.md) — proposed design for review: community and member tables, community-based rights for products and events, removal of the `community_head` user role, and Glocal reading products from NetZero. Revised after the same-day code audit; O1–O6 decided.
+- [Communities server implementation](2026-12-16-communities-server-implementation.md) — rollout steps 1–2 on branch `communities`, Glocal's dummy catalog as development data, and a step 4 rehearsal in the development database. Client and Glocal plans follow.
 - [NetZero API pipeline reliability and security](2026-11-17-api-pipeline-reliability-and-security.md) — local lifecycle and CI standardization in both APIs. Route-family acceptance and rollout remain in progress.
 - [Products API first rollout](2026-11-17-products-api-reliability-and-security.md) — local server candidate for images, write admission and filter options. Storefront integration and staging remain open.
 
