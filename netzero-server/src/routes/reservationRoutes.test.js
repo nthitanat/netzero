@@ -7,7 +7,8 @@ jest.mock('../middleware/auth', () => ({
 jest.mock('../services/ReservationService', () => ({
   createReservation: jest.fn(),
   getReservationById: jest.fn(),
-  getEventReservations: jest.fn()
+  getEventReservations: jest.fn(),
+  getMyProductReservations: jest.fn()
 }));
 
 const express = require('express');
@@ -86,5 +87,27 @@ test('GET /reservations/event/:eventId lists event reservations privately', asyn
     actor: { userId: 9, role: 'user' },
     eventId: 41,
     status: 'pending'
+  });
+});
+
+test('event and my-products reservation lists accept limit and offset', async () => {
+  ReservationService.getEventReservations.mockResolvedValue([]);
+  ReservationService.getMyProductReservations.mockResolvedValue([]);
+  expect((await request(app).get('/api/v1/reservations/event/41?limit=500')).status).toBe(400);
+  await request(app).get('/api/v1/reservations/event/41?limit=20&offset=40');
+  expect(ReservationService.getEventReservations.mock.calls[0][0]).toEqual({
+    actor: { userId: 9, role: 'user' },
+    eventId: 41,
+    status: undefined,
+    limit: 20,
+    offset: 40
+  });
+  const mine = await request(app).get('/api/v1/reservations/my-products?limit=20&offset=20');
+  expect(mine.status).toBe(200);
+  expect(ReservationService.getMyProductReservations.mock.calls[0][0]).toEqual({
+    actor: { userId: 9, role: 'user' },
+    status: undefined,
+    limit: 20,
+    offset: 20
   });
 });

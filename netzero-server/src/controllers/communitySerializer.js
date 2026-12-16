@@ -50,7 +50,8 @@ function serializeCommunity(community) {
     region: community.region,
     province: community.province,
     status: community.status,
-    ...(community.members && { members: community.members.map(serializePublicMember) })
+    ...(community.members && { members: community.members.map(serializePublicMember) }),
+    ...(community.activeHeadCount !== undefined && { activeHeadCount: community.activeHeadCount })
   };
 }
 

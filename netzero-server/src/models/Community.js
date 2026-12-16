@@ -70,6 +70,23 @@ async function findAll({ status, limit, offset }, { tx } = {}) {
   return rows.map(mapCommunity);
 }
 
+// O5: admins see every community, archived ones included, with its count of active heads.
+async function findAllWithHeadCounts({ limit, offset }, { tx } = {}) {
+  const database = tx || pool;
+  const [rows] = await database.execute(
+    `SELECT ${COMMUNITY_COLUMNS},
+       (SELECT COUNT(*) FROM community_members cm JOIN users u ON u.id = cm.user_id
+        WHERE cm.community_id = communities.id AND cm.role = 'head' AND u.isActive = 1)
+         AS active_head_count
+     FROM communities ORDER BY id LIMIT ? OFFSET ?`,
+    [String(limit), String(offset)]
+  );
+  return rows.map((row) => ({
+    ...mapCommunity(row),
+    activeHeadCount: Number(row.active_head_count)
+  }));
+}
+
 async function insert(community, { tx } = {}) {
   const database = tx || pool;
   const [result] = await database.execute(
@@ -104,6 +121,7 @@ module.exports = {
   findById,
   findBySlug,
   findAll,
+  findAllWithHeadCounts,
   lockForShare,
   insert,
   updateById

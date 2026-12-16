@@ -18,6 +18,11 @@ const reservationFilters = Joi.object({
   offset: Joi.number().integer().min(0)
 });
 const statusFilter = Joi.object({ status: Joi.string().valid(...RESERVATION_STATUSES) });
+const reservationListQuery = Joi.object({
+  status: Joi.string().valid(...RESERVATION_STATUSES),
+  limit: Joi.number().integer().min(1).max(MAX_PAGE_SIZE),
+  offset: Joi.number().integer().min(0)
+});
 const createReservationBody = Joi.object({
   product_id: positiveId.required(),
   event_id: positiveId.allow(null),
@@ -56,6 +61,7 @@ const updateStatusBody = Joi.object({
 });
 
 module.exports = {
+  reservationListQuery,
   eventIdParams,
   reservationIdParams,
   productIdParams,

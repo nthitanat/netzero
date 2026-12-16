@@ -69,11 +69,14 @@ async function findAll({ limit, offset } = {}, { tx } = {}) {
   return rows.map(mapEvent);
 }
 
-async function findById(eventId, { tx } = {}) {
+// lock 'share' returns the latest committed row and holds it until the caller's transaction ends.
+async function findById(eventId, { tx, lock } = {}) {
+  if (lock && (lock !== 'share' || !tx)) throw new Error('Event lock requires a transaction');
   const database = tx || pool;
-  const [rows] = await database.execute(`SELECT ${EVENT_COLUMNS} ${EVENT_FROM} WHERE e.id = ?`, [
-    eventId
-  ]);
+  const [rows] = await database.execute(
+    `SELECT ${EVENT_COLUMNS} ${EVENT_FROM} WHERE e.id = ?${lock ? ' FOR SHARE OF e' : ''}`,
+    [eventId]
+  );
   return rows[0] ? mapEvent(rows[0]) : null;
 }
 

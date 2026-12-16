@@ -58,7 +58,7 @@ async function getProductsByEventId({ eventId }) {
 
 async function createEventProduct({ actor, data }, context) {
   return withTransaction(async (tx) => {
-    const event = await requireEvent(data.eventId, { tx });
+    const event = await requireEvent(data.eventId, { tx, lock: 'share' });
     const product = await requireProduct(data.productId, { tx });
     const shared = { tx, lock: 'share' };
     if (!(await canManageProduct({ actor, product }, shared))) {
@@ -122,7 +122,7 @@ async function updateEventProduct(
     }
     const existing = await requireEventProduct(eventProductId, { tx });
     const product = await requireProduct(existing.productId, { tx });
-    const event = await requireEvent(existing.eventId, { tx });
+    const event = await requireEvent(existing.eventId, { tx, lock: 'share' });
     const shared = { tx, lock: 'share' };
     const canChangeProduct = await canManageProduct({ actor, product }, shared);
     const canChangeStatus = await canManageEvent({ actor, event }, shared);
@@ -178,7 +178,7 @@ async function deleteEventProduct({ actor, eventProductId }, context) {
     }
     const existing = await requireEventProduct(eventProductId, { tx });
     const product = await requireProduct(existing.productId, { tx });
-    const event = await requireEvent(existing.eventId, { tx });
+    const event = await requireEvent(existing.eventId, { tx, lock: 'share' });
     const shared = { tx, lock: 'share' };
     const hasProductAccess = await canManageProduct({ actor, product }, shared);
     if (!hasProductAccess && !(await canManageEvent({ actor, event }, shared))) {

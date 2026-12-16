@@ -467,6 +467,8 @@ test(
         assert.equal(byProduct[12].customer.email, 'outsider@example.test');
         assert.equal(byProduct[12].shipping_address, 'Buyer street 1');
         assert.equal(byProduct[40].customer, null);
+        assert.equal(byProduct[40].user_id, null);
+        assert.equal(byProduct[12].user_id, 2);
         assert.equal(byProduct[40].shipping_address, null);
         assert.equal(byProduct[40].quantity, 1);
         assert.equal((await request('reservations/event/41', { actor: 'outsider' })).status, 403);
@@ -632,6 +634,68 @@ test(
         }
         assert.equal((await request('glocal/products/10')).status, 404);
         assert.equal((await request('glocal/products/999')).status, 404);
+      }
+    );
+
+    await t.test('admins list every community with its active head count', async () => {
+      await pool.execute("UPDATE communities SET status = 'archived' WHERE id = 3");
+      try {
+        assert.equal(
+          (await request('communities/admin/list?limit=100', { actor: 'head1' })).status,
+          403
+        );
+        const listed = await request('communities/admin/list?limit=100', { actor: 'admin' });
+        assert.equal(listed.status, 200);
+        assert.equal(listed.headers.get('cache-control'), 'no-store');
+        const byId = Object.fromEntries((await listed.json()).data.map((item) => [item.id, item]));
+        assert.equal(byId[3].status, 'archived');
+        assert.equal(byId[3].activeHeadCount, 0);
+        assert.equal(byId[1].activeHeadCount, 1);
+        assert.equal(byId[2].activeHeadCount, 1);
+      } finally {
+        await pool.execute("UPDATE communities SET status = 'active' WHERE id = 3");
+      }
+    });
+
+    await t.test(
+      'an event move committed while a product is added decides with the new community',
+      async () => {
+        await pool.query(
+          'INSERT INTO products (id, title, description, price, category, type, user_id, ' +
+            'stock_quantity, unassigned_stock_quantity, community_id) VALUES ' +
+            "(52, 'Community one honey', '', 70, 'food-beverage', 'market', 1, 3, 3, 1)"
+        );
+        await pool.query(
+          'INSERT INTO events (id, title, event_date, organizer_user_id, community_id, status) ' +
+            "VALUES (50, 'Moving fair', '2030-05-01 10:00:00', 3, 1, 'active')"
+        );
+        const mover = await pool.getConnection();
+        try {
+          await mover.beginTransaction();
+          await mover.query('UPDATE events SET community_id = 2 WHERE id = 50');
+          const pending = request('event-products', {
+            method: 'POST',
+            actor: 'head1',
+            body: { event_id: 50, product_id: 52, event_price: 75, stock_quantity: 0 }
+          });
+          let isWaiting = false;
+          for (let attempt = 0; attempt < 100 && !isWaiting; attempt += 1) {
+            const [[row]] = await pool.query(
+              'SELECT COUNT(*) AS waits FROM performance_schema.data_lock_waits'
+            );
+            isWaiting = row.waits > 0;
+            if (!isWaiting) await delay(20);
+          }
+          assert.ok(isWaiting, 'the event rights check did not wait for the moving event');
+          await mover.commit();
+          assert.equal((await pending).status, 201);
+          const [[added]] = await pool.execute(
+            'SELECT status FROM event_products WHERE event_id = 50 AND product_id = 52'
+          );
+          assert.equal(added.status, 'pending');
+        } finally {
+          mover.release();
+        }
       }
     );
   }

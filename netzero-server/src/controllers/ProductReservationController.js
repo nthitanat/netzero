@@ -175,7 +175,9 @@ async function getMyReservations(req, res) {
 async function getMyProductReservations(req, res) {
   const reservations = await ReservationService.getMyProductReservations({
     actor: req.user,
-    status: req.validated.query.status
+    status: req.validated.query.status,
+    limit: req.validated.query.limit,
+    offset: req.validated.query.offset
   });
   return sendSuccess(res, {
     message: 'Product reservations retrieved successfully',
@@ -188,7 +190,9 @@ async function getEventReservations(req, res) {
   const reservations = await ReservationService.getEventReservations({
     actor: req.user,
     eventId: req.validated.params.eventId,
-    status: req.validated.query.status
+    status: req.validated.query.status,
+    limit: req.validated.query.limit,
+    offset: req.validated.query.offset
   });
   return sendSuccess(res, {
     message: 'Event reservations retrieved successfully',

@@ -36,6 +36,15 @@ async function listCommunities(req, res) {
   });
 }
 
+async function listAllCommunities(req, res) {
+  const communities = await CommunityService.listAllCommunities({ page: req.validated.query });
+  return sendSuccess(res, {
+    message: 'All communities retrieved successfully',
+    data: communities.map(serializeCommunity),
+    count: communities.length
+  });
+}
+
 async function getCommunityBySlug(req, res) {
   const community = await CommunityService.getCommunityBySlug({ slug: req.validated.params.slug });
   setPublicCatalogCache(res);
@@ -143,6 +152,7 @@ async function removeMember(req, res) {
 
 module.exports = {
   listCommunities,
+  listAllCommunities,
   getCommunityBySlug,
   listMyCommunities,
   createCommunity,

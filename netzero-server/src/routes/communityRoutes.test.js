@@ -12,6 +12,7 @@ jest.mock('../middleware/auth', () => ({
 }));
 jest.mock('../services/CommunityService', () => ({
   listCommunities: jest.fn(),
+  listAllCommunities: jest.fn(),
   getCommunityBySlug: jest.fn(),
   listMyCommunities: jest.fn(),
   createCommunity: jest.fn(),
@@ -168,4 +169,18 @@ test('the slug route serves one community with its public members', async () => 
   expect(CommunityService.getCommunityBySlug).toHaveBeenCalledWith({
     slug: 'hmong-nan-khun-sathan'
   });
+});
+
+test('the admin list is admin only, private and shows archived and headless communities', async () => {
+  CommunityService.listAllCommunities.mockResolvedValue([
+    { ...community, status: 'archived', activeHeadCount: 0 }
+  ]);
+  expect((await request(app).get('/api/v1/communities/admin/list')).status).toBe(403);
+  const response = await request(app)
+    .get('/api/v1/communities/admin/list?limit=10')
+    .set('x-test-role', 'admin');
+  expect(response.status).toBe(200);
+  expect(response.headers['cache-control']).toBe('no-store');
+  expect(response.body.data[0]).toMatchObject({ id: 1, status: 'archived', activeHeadCount: 0 });
+  expect(CommunityService.listAllCommunities).toHaveBeenCalledWith({ page: { limit: 10 } });
 });

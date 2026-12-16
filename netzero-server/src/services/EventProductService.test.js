@@ -170,3 +170,13 @@ test('an unknown event cannot receive a product', async () => {
     Service.createEventProduct({ actor, data: { eventId: 99, productId: 2, eventPrice: 10 } })
   ).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'Event not found' });
 });
+
+test('event rights are read with a shared lock on the event row', async () => {
+  await Service.createEventProduct({
+    actor,
+    data: { eventId: 3, productId: 2, eventPrice: 10, stockQuantity: 0 }
+  });
+  expect(Event.findById).toHaveBeenCalledWith(3, { tx, lock: 'share' });
+  await Service.updateEventProduct({ actor, eventProductId: 8, updates: { eventPrice: 11 } });
+  expect(Event.findById).toHaveBeenLastCalledWith(3, { tx, lock: 'share' });
+});

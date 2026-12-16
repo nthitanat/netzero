@@ -43,6 +43,10 @@ async function listCommunities({ page }) {
   return attachPublicMembers(await Community.findAll({ status: 'active', ...pageOptions(page) }));
 }
 
+async function listAllCommunities({ page }) {
+  return Community.findAllWithHeadCounts(pageOptions(page));
+}
+
 async function getCommunityBySlug({ slug }) {
   const community = await Community.findBySlug(slug);
   if (!community || community.status !== 'active') {
@@ -189,6 +193,7 @@ async function removeMember({ actor, communityId, userId }, context) {
 
 module.exports = {
   listCommunities,
+  listAllCommunities,
   getCommunityBySlug,
   listMyCommunities,
   createCommunity,

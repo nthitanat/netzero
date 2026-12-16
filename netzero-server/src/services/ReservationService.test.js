@@ -176,6 +176,7 @@ test('event reservations hide buyer details for products the viewer does not man
   const buyer = { firstName: 'Buyer', lastName: 'One', email: 'b@example.test', phone: '0800' };
   const managed = {
     reservationId: 1,
+    customerId: 2,
     quantity: 2,
     status: 'pending',
     optionOfDelivery: 'event',
@@ -196,10 +197,16 @@ test('event reservations hide buyer details for products the viewer does not man
   };
   Reservation.findAll.mockResolvedValue([managed, unmanaged]);
   const result = await Service.getEventReservations({ actor: eventHead, eventId: 41 });
-  expect(Reservation.findAll).toHaveBeenCalledWith({ eventId: 41, status: undefined, limit: 50 });
+  expect(Reservation.findAll).toHaveBeenCalledWith({
+    eventId: 41,
+    status: undefined,
+    limit: 50,
+    offset: 0
+  });
   expect(result[0]).toEqual(managed);
   expect(result[1]).toEqual({
     ...unmanaged,
+    customerId: null,
     customer: null,
     owner: null,
     shippingAddress: null,
@@ -227,7 +234,38 @@ test('my-products and stats include community products', async () => {
   Reservation.findAll.mockResolvedValue([]);
   Reservation.getManagedStats.mockResolvedValue({ totalReservations: 0 });
   await Service.getMyProductReservations({ actor: head, status: 'pending' });
-  expect(Reservation.findAll).toHaveBeenCalledWith({ managedBy: 4, status: 'pending', limit: 50 });
+  expect(Reservation.findAll).toHaveBeenCalledWith({
+    managedBy: 4,
+    status: 'pending',
+    limit: 50,
+    offset: 0
+  });
+  await Service.getMyProductReservations({ actor: head, limit: 20, offset: 20 });
+  expect(Reservation.findAll).toHaveBeenLastCalledWith({
+    managedBy: 4,
+    status: undefined,
+    limit: 20,
+    offset: 20
+  });
   await Service.getReservationStats({ actor: head });
   expect(Reservation.getManagedStats).toHaveBeenCalledWith({ userId: 4 });
+});
+
+test('event reservations page with a bounded limit and an offset', async () => {
+  headOf(20);
+  Event.findById.mockResolvedValue({ eventId: 41, organizerId: 3, communityId: 20 });
+  Reservation.findAll.mockResolvedValue([]);
+  await Service.getEventReservations({
+    actor: { userId: 5, role: 'user' },
+    eventId: 41,
+    status: 'pending',
+    limit: 500,
+    offset: 40
+  });
+  expect(Reservation.findAll).toHaveBeenCalledWith({
+    eventId: 41,
+    status: 'pending',
+    limit: 100,
+    offset: 40
+  });
 });

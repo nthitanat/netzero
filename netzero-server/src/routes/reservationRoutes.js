@@ -9,6 +9,7 @@ const {
   eventIdParams,
   reservationFilters,
   statusFilter,
+  reservationListQuery,
   createReservationBody,
   updateReservationBody,
   updateStatusBody
@@ -29,13 +30,13 @@ router.get(
 );
 router.get(
   '/my-products',
-  validateRequest({ query: statusFilter }),
+  validateRequest({ query: reservationListQuery }),
   asyncHandler(ReservationController.getMyProductReservations)
 );
 router.get(
   '/event/:eventId',
   privateNoStore,
-  validateRequest({ params: eventIdParams, query: statusFilter }),
+  validateRequest({ params: eventIdParams, query: reservationListQuery }),
   asyncHandler(ReservationController.getEventReservations)
 );
 router.get('/stats', asyncHandler(ReservationController.getReservationStats));

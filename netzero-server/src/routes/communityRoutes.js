@@ -26,6 +26,13 @@ router.get(
   asyncHandler(CommunityController.listCommunities)
 );
 router.get('/my', ...signedIn, asyncHandler(CommunityController.listMyCommunities));
+// Two path segments keep this out of the community slug space (`/:slug`).
+router.get(
+  '/admin/list',
+  ...adminOnly,
+  validateRequest({ query: communityPageQuery }),
+  asyncHandler(CommunityController.listAllCommunities)
+);
 router.post(
   '/',
   ...adminOnly,

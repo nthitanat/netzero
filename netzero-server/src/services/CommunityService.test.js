@@ -2,6 +2,7 @@ jest.mock('../models/Community', () => ({
   findById: jest.fn(),
   findBySlug: jest.fn(),
   findAll: jest.fn(),
+  findAllWithHeadCounts: jest.fn(),
   insert: jest.fn(),
   updateById: jest.fn(),
   lockForShare: jest.fn()
@@ -242,4 +243,14 @@ test('an archived community is not found by slug', async () => {
       code: 'NOT_FOUND'
     }
   );
+});
+
+test('listAllCommunities returns every status with active head counts', async () => {
+  Community.findAllWithHeadCounts.mockResolvedValue([
+    { communityId: 1, status: 'active', activeHeadCount: 1 },
+    { communityId: 2, status: 'archived', activeHeadCount: 0 }
+  ]);
+  const communities = await Service.listAllCommunities({ page: { limit: 500 } });
+  expect(Community.findAllWithHeadCounts).toHaveBeenCalledWith({ limit: 100, offset: 0 });
+  expect(communities.map((community) => community.activeHeadCount)).toEqual([1, 0]);
 });

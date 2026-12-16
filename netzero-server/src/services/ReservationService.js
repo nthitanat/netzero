@@ -53,6 +53,7 @@ async function assertSellerSide(actor, reservation, context) {
 function withoutBuyerDetails(reservation) {
   return {
     ...reservation,
+    customerId: null,
     customer: null,
     owner: null,
     shippingAddress: null,
@@ -285,8 +286,16 @@ async function getMyReservations({ actor, status }) {
   return Reservation.findAll({ customerId: actorId(actor), status, limit: DEFAULT_PAGE_SIZE });
 }
 
-async function getMyProductReservations({ actor, status }) {
-  return Reservation.findAll({ managedBy: actorId(actor), status, limit: DEFAULT_PAGE_SIZE });
+function pageOptions({ limit, offset }) {
+  return { limit: Math.min(limit ?? DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE), offset: offset ?? 0 };
+}
+
+async function getMyProductReservations({ actor, status, limit, offset }) {
+  return Reservation.findAll({
+    managedBy: actorId(actor),
+    status,
+    ...pageOptions({ limit, offset })
+  });
 }
 
 async function getReservationStats({ actor }) {
@@ -306,12 +315,16 @@ async function getProductReservations({ actor, productId }) {
   return { product, reservations };
 }
 
-async function getEventReservations({ actor, eventId, status }) {
+async function getEventReservations({ actor, eventId, status, limit, offset }) {
   const event = await Event.findById(eventId);
   if (!event) throw applicationError('NOT_FOUND', 'Event not found');
   await assertCanManageEvent({ actor, event });
   const headCommunityIds = await listHeadCommunityIds({ actor });
-  const reservations = await Reservation.findAll({ eventId, status, limit: DEFAULT_PAGE_SIZE });
+  const reservations = await Reservation.findAll({
+    eventId,
+    status,
+    ...pageOptions({ limit, offset })
+  });
   return reservations.map((reservation) =>
     isProductManager({ actor, product: reservation.product, headCommunityIds })
       ? reservation

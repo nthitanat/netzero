@@ -253,7 +253,7 @@ All endpoints use NetZero's existing `success`, `message`, `data`, `timestamp` e
 
 - **Products** (`/api/v1/products` list, detail, `my`, search, by type, recommended): responses gain `community_id` and `community` (`{ id, slug, name_th, name_en }` or `null`). These fields are snake_case to match the existing response. Create and update accept `community_id` (nullable). The list accepts a `community_id` filter. `GET /api/v1/products/my` returns every product the caller can manage (P12).
 - **Events** (`/api/v1/events`): responses gain the same two fields. `community_id` is accepted on create and update, and becomes required on create when `EVENT_COMMUNITY_REQUIRED` is on (P9). Add `GET /api/v1/events/my` for the events the caller can manage (P19), declared before `/:id`.
-- **Reservations:** `GET /api/v1/reservations`, `/my-products` and `/stats` cover every product the caller can manage, and every reservation route treats the product's managers as the seller side (P12, P18). Add `GET /api/v1/reservations/event/:eventId`, read only, for people who can manage the event; buyer details follow O1. It sits with the reservation routes because the convention check lets the event controller call only EventService.
+- **Reservations:** `GET /api/v1/reservations`, `/my-products` (now also accepting `limit` and `offset`) and `/stats` cover every product the caller can manage, and every reservation route treats the product's managers as the seller side (P12, P18). Add `GET /api/v1/reservations/event/:eventId`, read only, for people who can manage the event; buyer details follow O1. It sits with the reservation routes because the convention check lets the event controller call only EventService.
 
 ### New: communities (camelCase)
 
@@ -262,6 +262,7 @@ All endpoints use NetZero's existing `success`, `message`, `data`, `timestamp` e
 | `GET /api/v1/communities` | Public | Active communities with their public members: `id`, `slug`, `name {th,en}`, `type`, `region`, `province`, `members`. Paged. Glocal reads this one call (P20). |
 | `GET /api/v1/communities/:slug` | Public | One community and its public members. A public member has `displayName {th,en}`, `title {th,en}`, `expertise`, `photoUrl` and `role`; never an account id, email or phone. |
 | `GET /api/v1/communities/my` | Signed in | The caller's memberships: `{ community, role }`. |
+| `GET /api/v1/communities/admin/list` | Admin | Every community, archived ones included, with `activeHeadCount`, so admins find archived communities and those without an active head (O5). Private. |
 | `POST /api/v1/communities`, `PATCH /api/v1/communities/:communityId` | Admin | Create, edit, archive. |
 | `GET /api/v1/communities/:communityId/members` | Head of X, admin | All members, with account name and the profile fields. Admins also see account email; heads never see account email or phone. |
 | `POST /api/v1/communities/:communityId/members` | Head of X, admin | Adds an existing account by exact email with a role, following O3. Rate-limited per head with the same `express-rate-limit` pattern as `productUploadQuota`. |
