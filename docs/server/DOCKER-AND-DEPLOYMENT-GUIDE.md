@@ -73,16 +73,16 @@ Import selects readable legacy files whose parent product/event still exists, pr
 
 ### Community images and settings
 
-Product, event and community images share one pipeline ([Images](../GENERAL_ARCHITECTURE.md#images)). These settings control it. Each is also in the environment examples and both Compose files.
+Product, event, community and course images share one pipeline ([Images](../GENERAL_ARCHITECTURE.md#images)). These settings control it. Each is also in the environment examples and both Compose files.
 
 | Setting | Default | Effect |
 | --- | --- | --- |
 | `IMAGE_RATE_LIMIT_MAX` | `2000` | Per-IP budget for image `GET`, `HEAD` and `OPTIONS` over the API window. Image reads no longer count against `RATE_LIMIT_MAX_REQUESTS`. The `cors` middleware answers `OPTIONS` preflights first, so most never reach it. |
-| `CATALOG_RATE_LIMIT_MAX_REQUESTS` | `600` | Per-IP budget for the public Glocal catalog and community reads. |
+| `CATALOG_RATE_LIMIT_MAX_REQUESTS` | `600` | Per-IP budget for the public Glocal catalog and community reads, and for the three course catalog routes. Raise it before the catalog grows past about 20 public courses; an exhausted budget answers 429 for every catalog route that shares it. |
 | `COMMUNITY_IMAGE_UPLOADS_ENABLED` | falls back to `IMAGE_METADATA_UPLOADS_ENABLED`, which defaults to true outside production and false in production | Allows community image uploads (cover, gallery, timeline, video thumbnail, member photo). They work in development without a setting and stay off in production until this or the global flag is `true`. An explicit `false` turns them off even when the global flag is on. |
 | `IMAGE_RETIREMENT_ENABLED` | `false` | Records replaced and deleted image files in `image_retirements` for delayed removal by `scripts/cleanupImages.js`. `PRODUCT_IMAGE_RETIREMENT_ENABLED` overrides it for products. Apply the upgrade first. |
 
-Community files live under the upload root as `communities/<communityId>/<role>/<role>_<uuid>.<ext>`. Uploads wait in `staging/` under the same root. The store commits a file with a hard link, so the upload root, including `staging/`, must be one filesystem that supports hard links; a bind mount that spans filesystems, or a share that refuses links, makes every upload fail. Image rows, not the files, say which images exist. The backup script and `UPLOAD_DIR` already cover the whole root.
+Community files live under the upload root as `communities/<communityId>/<role>/<role>_<uuid>.<ext>`, and course files as `courses/<courseId>/<role>/<role>_<uuid>.<ext>` (roles `thumbnail`, `banner`, `video_thumbnail`). Course images need no setting: phase 1 has no upload route, so only the import writes them, and `/api/v1/courses/:courseId/images/:imageId` counts against `IMAGE_RATE_LIMIT_MAX`. Uploads wait in `staging/` under the same root. The store commits a file with a hard link, so the upload root, including `staging/`, must be one filesystem that supports hard links; a bind mount that spans filesystems, or a share that refuses links, makes every upload fail. Image rows, not the files, say which images exist. The backup script and `UPLOAD_DIR` already cover the whole root.
 
 Request size: the API accepts image files up to `MAX_FILE_SIZE` (production `10485760`, 10 MB). On the engagement host, the shared nginx `location /netzero-api/` sets no `client_max_body_size`, so nginx's 1 MB default applies first. Larger uploads get nginx's 413, and the editor shows "This file is too large." (checked 2026-12-17). To allow full-size photos, the site owner raises `client_max_body_size` for that location to at least `MAX_FILE_SIZE`, runs `nginx -t` and reloads nginx gracefully.
 
@@ -170,6 +170,43 @@ How the import behaves:
 - `--product-map prod-001=12,prod-002=13,…` maps Glocal product ids to NetZero product ids and adds only a cover to each mapped product that has no image rows. Mapped products need the product switch as well: add `-e PRODUCT_IMAGE_METADATA_UPLOADS_ENABLED=true` to the one-off command. No product row is updated.
 - A missing or invalid source file is reported and not imported; the rest of that community still imports. A failed product import makes the exit code 1.
 - A run that stops partway (the report lists the community as `FAILED` and the exit code is 1) leaves a partly filled community. Recover by fixing the cause and running the same command again, without `--replace`: it completes that community and adds nothing twice. Do this before editors start working on the imported pages, because a later run would add back a timeline item, video, link, gallery or person that an editor removed or renamed. A re-run cannot add the rest of a gallery that already has some images, or an image for a person, timeline item or video created before the failure: compare with the dry run's counts and add those in the community editor. Never use `--replace` in production, and do not delete rows from the database.
+
+### Course tables and the Glocal course import
+
+Courses add nine tables, `course_categories` to `course_mini_contents` (seeds `36` to `44`), and no setting on either side. The API serves them through three public catalog reads under `/api/v1/glocal/` (`course-categories`, `courses`, `courses/:courseId`) and one image route, `/api/v1/courses/:courseId/images/:imageId`.
+
+**Upgrade and readiness.** [`2026-12-17-courses.sql`](../../netzero-server/sql/upgrades/2026-12-17-courses.sql) only creates the nine tables; it changes and drops nothing. The API's startup readiness check (`src/config/pipelineReadiness.js`) probes each of them, so apply the upgrade before starting the release that contains it, on a restored copy first and on production after a verified backup. The previous API release stays healthy on the upgraded database, because it does not read these tables. A release started without the tables stops with `PIPELINE_SCHEMA_NOT_READY`. The three catalog routes answer an empty list until the import has run. Course images are served only while their course is public: published, in a published category, and with no community or an active one. Archiving a community hides its courses and their images at once.
+
+**The import.** `scripts/importGlocalCourses.js` loads Glocal's bundled courses once: the categories in `scripts/data/glocal-course-categories.json`, then each course with its details, languages, images and curriculum or mini content. It is insert-only: it never issues an `UPDATE` or `DELETE`, never changes or removes an existing row or file, creates files exclusively, and has no `--replace`. Development and production use the same run, so the development import rehearses production.
+
+1. **Export and verify the source.** As in step 1 of [the community import](#importing-glocals-community-content), from a Glocal clone at the revision named by the release, but with `git archive <rev> src/lib/catalog/data public/images/courses public/images/branding/asem-lifelong-learning.png`. Run the same verification script, but change its path filter from `communities|products` to `courses|branding`, and compare each image with that revision's `tests/deployment/fixtures/glocal-source-manifest.json`; compare `courses.json` with the revision's own blob as there. Keep a `SHA256SUMS` file.
+2. **Copy it to the host and check it.** As in step 2 there, into `~/glocal-import-<rev>`, checked against `SHA256SUMS`.
+3. **Back up.** Take and verify the database and image copies ([On-premises backups](#on-premises-backups)), and note the upload root's file list and checksums so the result can be compared.
+4. **Put the source in the API container.** The import runs inside the running API container, so it has the API user, the settings and the upload mount. Stream the verified folder into `/tmp` there (never under the upload root, and the folder must not exist yet), and check it again:
+
+   ```sh
+   cd ~/glocal-import-<rev> && tar -cf - . | docker compose --env-file .env.production -f docker-compose.prod.yml exec -T netzero-server \
+     sh -c 'mkdir /tmp/glocal-import-<rev> && tar -xf - -C /tmp/glocal-import-<rev>'
+   ```
+5. **Dry run.**
+
+   ```sh
+   docker compose --env-file .env.production -f docker-compose.prod.yml exec -T netzero-server \
+     node scripts/importGlocalCourses.js --glocal /tmp/glocal-import-<rev> \
+     --categories scripts/data/glocal-course-categories.json --actor <adminId> --dry-run
+   ```
+
+   `<adminId>` is the active admin account recorded as the actor. The dry run makes every check of the real run and writes no row and no image file. It stops before anything else if the readiness probes fail, if the actor is not an admin account, or if the container's user cannot create a file in `/srv/netzero/staging` and hard-link it into `/srv/netzero/courses` (it may create those two empty folders and removes its probe files). The report prints the SHA-256 of every source file (match them with `SHA256SUMS`), the planned categories, courses, rows per table and files, the courses it refuses (for example a text that does not fit its column, a missing price or title, an invalid curriculum, or a course missing from the category file), and the values it skips by course and field (placeholder ratings and counts, instructor photos and stats, placeholder lesson links, a missing or invalid image, and any URL that fails the URL rule). On a first run it must report 0 existing categories and courses; if it does not, stop and ask.
+6. **Import.** Run the same command without `--dry-run`. Each course goes in whole, in one transaction, already published, or not at all. A refused or failed course makes the exit code 1; the others still import.
+7. **Re-run.** Run it again: it must insert nothing and report every category and course as existing.
+8. **Check.** Compare the old file list with the new one: only new files under `courses/`, none of the old files changed, `staging/` empty, and only the nine course tables grown. Request the three catalog routes, every image URL (expect 200 `image/*` with `?v=`), and an unknown or hidden course (expect 404). Remove `/tmp/glocal-import-<rev>` from the container when done, or let the next redeploy drop it.
+
+How the import behaves:
+
+- A category that exists (by slug) and a course that exists (by public ID) are reported and kept exactly as they are. A run that stopped partway left only whole courses, so running the same command again inserts the missing ones and nothing twice.
+- When it removes files it created, it does so only after a certain rollback. When a commit's outcome is unknown (for example the connection dropped during the commit) it keeps every file, prints `NEEDS RECONCILIATION` with the course and the kept files, exits 1 and attempts no further course. Check whether the course row exists before running it again. If the row exists the files are in use; if it does not, report the kept files to the maintainers and do not delete them yourself.
+- `FAILED ... (another run inserted it first; run again)` means two runs met; run it again and it reports the course as existing.
+- Never run it against production with edited source files or a category file that differs from the reviewed one, and never delete rows or files to "retry".
 
 ## Remote deployment
 
