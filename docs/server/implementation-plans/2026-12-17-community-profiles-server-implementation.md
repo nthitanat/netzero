@@ -58,26 +58,29 @@
 ### Task 1: Schema, upgrade and readiness
 
 **Files:**
-- Create/rename the canonical files in the file map; Modify: `sql/seed/README.md`, `sql/seed/dev/insert/06-community_members.sql`, `src/config/pipelineReadiness.js`, `sql/seed/create/02-events.sql` (status enum `('active','inactive','cancelled','completed')`, C16)
-- Create: `sql/upgrades/2026-12-17-community-profiles.sql`, `sql/upgrades/2026-12-17-events-production-drift.sql` (C16; production only, idempotent on a canonical database)
+- Create/rename the community canonical files in the file map (`29-community_images.sql`, `31-community_members.sql` moved from `29-`, `32-`…`35-`, with matching `insert/` files); Modify: `sql/seed/README.md`, `sql/seed/dev/insert/06-community_members.sql`, `src/config/pipelineReadiness.js`, `sql/seed/create/02-events.sql` (status enum `('active','inactive','cancelled','completed')`, C16)
+- Modify (keep the suite green after the `community_members` change): `src/models/CommunityMember.js`, `src/validators/communityValidator.js`, `src/controllers/CommunityController.js`, `src/controllers/communitySerializer.js` — remove every `photo_url`/`photoUrl` use (the serializer emits `photoUrl: null` until Task 6) and keep member SQL working with the new `id` primary key
+- Modify: `tests/communities/dev-fixtures.test.cjs` and `tests/communities/mysql.test.cjs` stop reading `../glocal-project/…/communities.json` and `products.json` (the Glocal plan deletes them); put the expected values in a small snapshot under `tests/communities/fixtures/`
+- Create: `sql/upgrades/2026-12-17-community-profiles.sql` (community part; Task 4 appends the retirement part), `sql/upgrades/2026-12-17-events-production-drift.sql` (C16; production only, idempotent on a canonical database)
 - Test: `tests/communities/profiles-schema.test.cjs` (new), `tests/communities/dev-fixtures.test.cjs` (update)
+- Not in this task: the retirement table (`28-image_retirements.sql`, its upgrade section and readiness) belongs to Task 4.
 
 **Interfaces:**
-- Produces: the tables exactly as design sections 5.1–5.5; `verifyPipelineReadiness({ tx, imageRetirementEnabled })`.
+- Produces: the community tables exactly as design sections 5.1–5.4; readiness checks for them.
 
 - [ ] **Step 1: Write the failing schema test** in `tests/communities/profiles-schema.test.cjs` (isolated MySQL via `tests/support/isolatedMysql.cjs`):
-  - `canonical files create every community table`: `SHOW TABLES` includes `community_profiles`, `community_images`, `community_timeline_items`, `community_videos`, `community_links`, `image_retirements` and not `product_image_retirements`.
+  - `canonical files create every community table`: `SHOW TABLES` includes `community_profiles`, `community_images`, `community_timeline_items`, `community_videos`, `community_links`.
   - `a head needs an account`: inserting `(community_id 1, user_id NULL, role 'head', display_name_th 'x')` fails with `ER_CHECK_CONSTRAINT_VIOLATED`.
   - `a profile-only member needs a name`: `(1, NULL, 'member')` with both names NULL fails the same way; with `display_name_en 'A'` succeeds.
   - `an image from another community is refused`: a `person` image of community 2 set as `photo_image_id` of a community 1 member fails with `ER_NO_REFERENCED_ROW_2`.
   - `an image in use cannot be deleted`: deleting a referenced image fails with `ER_ROW_IS_REFERENCED_2`.
   - `one cover per community`: a second `cover` row fails `ER_DUP_ENTRY`; a gallery row without `display_position` fails the CHECK.
-  - `upgrade matches canonical`: build a database with the 2026-12-16 `community_members` and `product_image_retirements` DDL (inline in the test) plus one member row and one retirement row, apply the upgrade file, and compare `information_schema` columns, indexes, foreign keys and CHECKs of every changed table with a database built from the canonical files; the member row keeps its ids and the retirement row is present with `resource = 'product'`.
+  - `upgrade matches canonical`: build a database with the 2026-12-16 `community_members` DDL (inline in the test) plus one member row, apply the upgrade file, and compare `information_schema` columns, indexes, foreign keys and CHECKs of every changed table with a database built from the canonical files; the member row keeps its `community_id`, `user_id` and role and gains an `id`.
   - `events drift upgrade matches canonical and keeps rows`: create `events` and `products` with production's drifted DDL from the 2026-12-16 merge record (inline: `status enum('active','inactive','cancelled')`, `DATE` dates, no timestamp defaults, `utf8mb3`), insert an `inactive` event with Thai text, apply the drift upgrade, and assert the columns, charset and collation equal the canonical tables, the event row is byte-for-byte unchanged apart from the date type (status still `inactive`), and a second apply is a no-op.
 - [ ] **Step 2: Run** `NETZERO_TEST_MYSQLD=$(which mysqld) node --test tests/communities/profiles-schema.test.cjs`. Expected: FAIL (tables missing).
-- [ ] **Step 3: Write the canonical files and the upgrade.** The upgrade preflights (`SELECT COUNT(*)` of affected tables, printed), creates the new tables, rebuilds `community_members` in place (new `id` primary key first, then the column, key, foreign key and CHECK changes; `photo_url` is dropped), creates `image_retirements`, copies `product_image_retirements` rows with `resource = 'product'`, then drops the old table. Update `pipelineReadiness.js` to select one new column from each new table and `community_members.photo_image_id`, and `image_retirements` columns when retirement is on. In `dev/insert/06-community_members.sql`, keep only head 1003 of `hmong-nan-khun-sathan` (the 8 member profiles now come from the import, Task 10). Update the seed README table count (36), the file list and the dev-fixture table.
+- [ ] **Step 3: Write the canonical files and the upgrade.** The upgrade preflights (`SELECT COUNT(*)` of affected tables, printed), creates the new tables and rebuilds `community_members` in place (new `id` primary key first, then the column, key, foreign key and CHECK changes; `photo_url` is dropped). Update `pipelineReadiness.js` to select one new column from each new table and `community_members.photo_image_id`. In `dev/insert/06-community_members.sql`, keep only head 1003 of `hmong-nan-khun-sathan` (the 8 member profiles now come from the import, Task 10). Update the seed README table count (36), the file list and the dev-fixture table.
 - [ ] **Step 4: Run** the schema test, `node --test tests/communities/*.test.cjs` and `npm test --prefix netzero-server -- --runInBand`. Expected: PASS.
-- [ ] **Step 5: Commit** `git commit -m "Add community profile tables and generic image retirements" -- <files>`.
+- [ ] **Step 5: Commit** `git commit -m "Add community profile tables and the events drift upgrade" -- <files>`.
 
 ### Task 2: Shared image file store and upload parser
 
@@ -96,7 +99,7 @@
 
 - [ ] **Step 1: Write failing tests** in `imageFileStore.test.js`: `commits under the given directory with a generated name`, `never replaces an existing file` (pre-create the target name via a stubbed UUID: commit rejects with `EEXIST` and the existing bytes are unchanged), `rejects a non-image as INVALID_IMAGE`, `strips EXIF` (a JPEG with GPS EXIF commits without EXIF), `resolveStoragePath refuses ../`, `discardRetiredImage only removes registered generated names`. In the upload middleware tests, add `one bad file rejects the whole batch` (two valid files and one text file with an image MIME type: `400`, staging directory empty afterwards) and change expected messages to `Upload exceeds the request size limit` and `Image uploads are temporarily busy`.
 - [ ] **Step 2: Run** `npm test --prefix netzero-server -- --runInBand src/adapters src/middleware`. Expected: FAIL.
-- [ ] **Step 3: Implement** the store and `createImageUpload`; make `productImageStorage.commitUpload` call `commitImage` with its existing directories and prefixes; remove `createProductUpload`.
+- [ ] **Step 3: Implement** the store and `createImageUpload`; make `productImageStorage.commitUpload` call `commitImage` with its existing directories and prefixes; switch `productRoutes.js` to `createImageUpload` (keep the existing admission and quota middleware until Task 3); remove `createProductUpload`. Keep `productImageStorage.discardRetiredImage({ productId, relativePath })` as a wrapper over the store until Task 4.
 - [ ] **Step 4: Run** the full server suite and `node --test tests/architecture/*.test.cjs`. Expected: PASS, product image tests unchanged.
 - [ ] **Step 5: Commit.**
 
@@ -123,8 +126,9 @@
 ### Task 4: Generic image retirement
 
 **Files:**
-- Rename: `src/models/ProductImageRetirement.js` → `ImageRetirement.js`, `src/services/ProductImageRetirementService.js` → `ImageRetirementService.js`, `scripts/cleanupProductImages.js` → `scripts/cleanupImages.js`
-- Modify: `src/services/ProductService.js`, `src/config/env.js`, `server.js` (readiness flag), `docs/server/DOCKER-AND-DEPLOYMENT-GUIDE.md` (script name)
+- Rename: `src/models/ProductImageRetirement.js` → `ImageRetirement.js`, `src/services/ProductImageRetirementService.js` → `ImageRetirementService.js`, `scripts/cleanupProductImages.js` → `scripts/cleanupImages.js`, `sql/seed/{create,insert}/28-product_image_retirements.sql` → `28-image_retirements.sql`
+- Modify: `src/services/ProductService.js`, `src/config/env.js`, `server.js` (readiness flag), `src/config/pipelineReadiness.js` (`verifyPipelineReadiness({ tx, imageRetirementEnabled })` checks `image_retirements` columns), `sql/upgrades/2026-12-17-community-profiles.sql` (append: create `image_retirements`, copy `product_image_retirements` rows with `resource = 'product'`, drop the old table), `sql/seed/README.md`, `docs/server/DOCKER-AND-DEPLOYMENT-GUIDE.md` (script name)
+- Test: extend `tests/communities/profiles-schema.test.cjs`: `image_retirements replaces product_image_retirements` (canonical has the new table and not the old) and `upgrade moves retirement rows` (a 2026-11-17-shaped `product_image_retirements` row is present afterwards with `resource = 'product'`)
 
 **Interfaces:**
 - Produces: `ImageRetirement.enqueue({ resource, resourceId, relativePath, deleteAfter }, { tx })`, `isReferenced({ resource, relativePath }, { tx })` (checks `product_images` or `community_images`), `listDue`, `postpone`, `markForReview`, `deleteById`, `acquireCleanupLock`; `ImageRetirementService.cleanup({ limit, dryRun })`; `recordImageRetirement({ resource, resourceId, relativePath }, { tx })` exported from `ImageRetirementService` for the product and community services; `config.imageRetirementEnabled`, `config.productImages.retirementEnabled`.
@@ -233,10 +237,11 @@
 ### Task 11: Architecture, deployment and seed documents
 
 **Files:**
-- Modify: `docs/GENERAL_ARCHITECTURE.md` (product and event images section becomes "Images": shared pipeline, controller admission, versioned URLs, image budget, visibility), `docs/server/DOCKER-AND-DEPLOYMENT-GUIDE.md` (new settings, `cleanupImages.js`, the import procedure, community image storage), `.env.development.example`, `.env.production.example`, `docs/server/implementation-plans/2026-12-16-communities-and-glocal-products-design.md` ("replaced by" notes on P6, O4, section 9), `docs/server/implementation-plans/2026-11-12-courses-api.md` (image rule points to design section 6; seed numbers start after 35)
+- Modify: `docs/GENERAL_ARCHITECTURE.md` (product and event images section becomes "Images": shared pipeline, controller admission, versioned URLs, image budget, visibility), `docs/server/DOCKER-AND-DEPLOYMENT-GUIDE.md` (new settings, `cleanupImages.js`, the import procedure, community image storage), `.env.development.example`, `.env.production.example`, `docs/server/implementation-plans/2026-12-16-communities-and-glocal-products-design.md` ("replaced by" notes on P6, O4, section 9)
 - Create: `docs/server/architecture-logs/rule-updates/2026-12-17-shared-image-pipeline.md`
+- Never on this branch: `docs/server/implementation-plans/2026-11-12-courses-api.md` and `docs/server/implementation-plans/CURRENT.md` carry the user's uncommitted edits in the main checkout; the controller updates them there after the merge.
 
-- [ ] **Step 1:** Write the documents; keep the courses proposal's other uncommitted edits intact (edit only its image and numbering lines).
+- [ ] **Step 1:** Write the documents.
 - [ ] **Step 2:** Run `bash scripts/jenkins-ci.sh` in the worktree. Expected: exit 0.
 - [ ] **Step 3: Commit.**
 
