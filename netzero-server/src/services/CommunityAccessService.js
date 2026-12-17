@@ -84,6 +84,22 @@ async function assertCanUseCommunity({ actor, communityId, requiredRole }, { tx 
   return community;
 }
 
+// U6: an admin, or an active head of the community, edits its profile. Heads are refused on an
+// archived community (409) and an admin is not. Rights are decided before the archived state,
+// so a stranger learns nothing about it. Locks the community FOR SHARE, then the member row.
+async function assertCanEditProfile({ actor, communityId }, { tx } = {}) {
+  const community = await Community.lockForShare(communityId, { tx });
+  if (!community) throw applicationError('NOT_FOUND', 'Community not found');
+  if (isAdmin(actor)) return community;
+  const role = await CommunityMember.findRole(
+    { communityId, userId: actorId(actor) },
+    { tx, lock: 'share' }
+  );
+  if (role !== 'head') throw applicationError('FORBIDDEN', 'Not allowed in this community');
+  if (community.status !== 'active') throw applicationError('CONFLICT', 'Community is archived');
+  return community;
+}
+
 module.exports = {
   getCommunityRole,
   listHeadCommunityIds,
@@ -93,5 +109,6 @@ module.exports = {
   isProductCreatorOrHead,
   canManageEvent,
   assertCanManageEvent,
-  assertCanUseCommunity
+  assertCanUseCommunity,
+  assertCanEditProfile
 };

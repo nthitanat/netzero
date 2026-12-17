@@ -19,6 +19,7 @@ const userRoutes = require('./src/routes/userRoutes');
 const userEventRoutes = require('./src/routes/userEventRoutes');
 const eventProductRoutes = require('./src/routes/eventProductRoutes');
 const productRoutes = require('./src/routes/productRoutes');
+const communityProfileRoutes = require('./src/routes/communityProfileRoutes');
 const communityRoutes = require('./src/routes/communityRoutes');
 const reservationRoutes = require('./src/routes/reservationRoutes');
 const chatAppRoutes = require('./src/routes/chatAppRoutes');
@@ -90,6 +91,8 @@ app.use(`${apiPrefix}/${apiVersion}/users`, userRoutes);
 app.use(`${apiPrefix}/${apiVersion}/user-events`, userEventRoutes);
 app.use(`${apiPrefix}/${apiVersion}/event-products`, eventProductRoutes);
 app.use(`${apiPrefix}/${apiVersion}/products`, productRoutes);
+// Profile editing has more path segments than the community routes' `/:slug`; it mounts first.
+app.use(`${apiPrefix}/${apiVersion}/communities`, communityProfileRoutes);
 app.use(`${apiPrefix}/${apiVersion}/communities`, communityRoutes);
 app.use(`${apiPrefix}/${apiVersion}/reservations`, reservationRoutes);
 app.use(`${apiPrefix}/${apiVersion}/chatapps`, chatAppRoutes);

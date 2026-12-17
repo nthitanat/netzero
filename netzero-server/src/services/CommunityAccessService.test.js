@@ -210,3 +210,64 @@ describe('assertCanUseCommunity', () => {
     expect(CommunityMember.findRole).not.toHaveBeenCalled();
   });
 });
+
+describe('assertCanEditProfile', () => {
+  const archived = { ...activeCommunity, status: 'archived' };
+  const adminActor = { userId: 9, role: 'admin' };
+  const headActor = { userId: 4, role: 'user' };
+
+  test('rejects an unknown community with NOT_FOUND', async () => {
+    Community.lockForShare.mockResolvedValue(null);
+    await expect(
+      Access.assertCanEditProfile({ actor: adminActor, communityId: 99 }, { tx })
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  test('an admin edits an active or an archived community without a role lookup', async () => {
+    CommunityMember.findRole.mockClear();
+    Community.lockForShare.mockResolvedValue(activeCommunity);
+    await expect(
+      Access.assertCanEditProfile({ actor: adminActor, communityId: 10 }, { tx })
+    ).resolves.toEqual(activeCommunity);
+    Community.lockForShare.mockResolvedValue(archived);
+    await expect(
+      Access.assertCanEditProfile({ actor: adminActor, communityId: 10 }, { tx })
+    ).resolves.toEqual(archived);
+    expect(CommunityMember.findRole).not.toHaveBeenCalled();
+  });
+
+  test('a head edits an active community, with the member row locked for share', async () => {
+    Community.lockForShare.mockResolvedValue(activeCommunity);
+    CommunityMember.findRole.mockResolvedValue('head');
+    await expect(
+      Access.assertCanEditProfile({ actor: headActor, communityId: 10 }, { tx })
+    ).resolves.toEqual(activeCommunity);
+    expect(CommunityMember.findRole).toHaveBeenCalledWith(
+      { communityId: 10, userId: 4 },
+      { tx, lock: 'share' }
+    );
+  });
+
+  test('a head of an archived community gets CONFLICT', async () => {
+    Community.lockForShare.mockResolvedValue(archived);
+    CommunityMember.findRole.mockResolvedValue('head');
+    await expect(
+      Access.assertCanEditProfile({ actor: headActor, communityId: 10 }, { tx })
+    ).rejects.toMatchObject({ code: 'CONFLICT', message: 'Community is archived' });
+  });
+
+  test('a plain member and an outsider get FORBIDDEN, even on an archived community', async () => {
+    for (const role of ['member', null]) {
+      for (const community of [activeCommunity, archived]) {
+        Community.lockForShare.mockResolvedValue(community);
+        CommunityMember.findRole.mockResolvedValue(role);
+        await expect(
+          Access.assertCanEditProfile(
+            { actor: { userId: 6, role: 'user' }, communityId: 10 },
+            { tx }
+          )
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      }
+    }
+  });
+});
