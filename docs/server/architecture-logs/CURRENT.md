@@ -2,6 +2,8 @@
 
 **Updated:** 2026-12-17 Asia/Bangkok
 
+- Courses from NetZero are released to production. NetZero `c815e62` serves the course categories, courses and course images, and holds Glocal's 3 courses in 3 categories, imported only as additions (production payloads equal development's). Glocal `6f6d6b9` reads courses only from NetZero; only articles stay bundled. Open item: raise the catalog budget before about 20 public courses. [Canonical result](code-changes/2026-12-17-courses.md).
+
 - Community profiles and the NetZero-only Glocal catalog are released to production. NetZero `4b15dae` runs the profile tables, editor and public catalog APIs, with the nine Glocal community pages and 134 images imported only as additions. Community uploads are on. Glocal `ec36420` reads only from NetZero. Open item: the `/netzero-api/` proxy keeps nginx's 1 MB body limit. [Canonical result](code-changes/2026-12-17-community-profiles.md).
 
 - Shared image pipeline rules for products, events and community images: controller admission, one file store, versioned URLs, image budget, generic retirement and four layer allowances. [Rule record](rule-updates/2026-12-17-shared-image-pipeline.md).
