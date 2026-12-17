@@ -212,7 +212,7 @@
 - Create: `src/services/GlocalCommunityService.js`, `src/controllers/GlocalCommunityController.js`, `src/validators/glocalCommunityValidator.js`, `src/routes/glocalCommunityRoutes.js` and tests; Modify: `server.js` (mount at `/glocal/communities` before `/glocal`), `routeInventory.txt`, `src/controllers/communitySerializer.js` (`serializePublicMember` uses `photo` URLs)
 
 **Interfaces:**
-- Produces the JSON of design 7.1 exactly: list items `{ id, slug, name, type, region, province, tagline, cover, isFeatured }`; detail adds `story, storyDetails, schedule, establishedYear, registrationOpen, gallery[{ url, width, height, alt }], leaders[], members[], timeline[{ period, title, description, image }], videos[{ provider, key, title, thumbnail }], links[{ kind, value, label }]`. Every image field (`cover`, gallery items, leader and member `photo`, timeline `image`, video `thumbnail`) is `{ url, width, height, alt }` or `null`, where `url` is a versioned `imageUrl` and `alt` is `{ th, en }` or `null`. Bilingual values are `{ th, en }` with English falling back to Thai. Both send `Cache-Control: public, max-age=60` via `setPublicCatalogCache`.
+- Produces the JSON of design 7.1 exactly: list items `{ id, slug, name, type, region, province, tagline, cover, isFeatured }`; detail adds `story, storyDetails, schedule, establishedYear, registrationOpen, gallery[{ url, width, height, alt }], leaders[], members[], timeline[{ period, title, description, image }], videos[{ provider, key, title, thumbnail }], links[{ kind, value, label }]`. `leaders` are the shown rows with `is_leader` (any number, in `display_order`); `members` are the shown rows without it, so nobody appears twice. Every image field (`cover`, gallery items, leader and member `photo`, timeline `image`, video `thumbnail`) is `{ url, width, height, alt }` or `null`, where `url` is a versioned `imageUrl` and `alt` is `{ th, en }` or `null`. Bilingual values are `{ th, en }` with English falling back to Thai. Both send `Cache-Control: public, max-age=60` via `setPublicCatalogCache`.
 - [ ] **Step 1: Write failing tests:** `lists only published active communities in order`; `detail 404 for draft, archived, unknown`; `hidden member photo is not public` and `inactive linked member is not public` (absent from detail; image route `404`); `non-public links are omitted`; `no account fields` (no `userId`, `email`, `phone` keys anywhere in the payload).
 - [ ] **Step 2: Run.** Expected: FAIL.
 - [ ] **Step 3: Implement** with batched queries (one per table for the detail; one cover query for the list).
@@ -252,7 +252,7 @@
 ### R1: Development database and import
 
 - [ ] Back up `netzero_dev` with the MySQL 8.4.5 client (`docker run --rm mysql:8.4.5 mysqldump …`), apply `sql/upgrades/2026-12-17-community-profiles.sql` (and the drift upgrade, which must be a no-op there), set `NETZERO_PUBLIC_API_BASE_URL=https://glocal.localhost:3022/netzero-api` in the ignored `.env.development` (C7), restart the development API on the branch code, and confirm `/health` and readiness.
-- [ ] Run `node scripts/importGlocalCommunities.js --glocal ../../glocal-project --actor 1001 --dry-run`, then without `--dry-run`, then with `--replace` once to attach photos to the existing development members. Files land in `netzero-server/files/communities/` (the container's `/app/files`).
+- [ ] Extract Glocal revision `55f7d39`'s `src/lib/catalog/data`, `public/images/communities` and `public/images/products` into a scratch folder (`git archive`), then run `node scripts/importGlocalCommunities.js --glocal <that folder> --actor 1001 --dry-run`, then without `--dry-run`, then with `--replace` once to attach photos to the existing development members. Files land in `netzero-server/files/communities/` (the container's `/app/files`).
 - [ ] Check: both Glocal routes return the nine published communities; every image URL in the detail payloads returns `200` with the right type; a hidden member's photo is `404` publicly; `GET /api/v1/products/<id>/cover?v=<n>` still returns the product image.
 
 ### R2: Development end to end
@@ -261,7 +261,7 @@
 
 ### R3: Merge
 
-- [ ] Run `bash scripts/jenkins-ci.sh` (NetZero) and Glocal's `npm test`, `npm run typecheck`, `npm run build`, `npm run check:deployment`. All green, then fast-forward `main` in both repositories, push, rebuild the development stacks from `main`, and remove the worktrees.
+- [ ] Run `bash scripts/jenkins-ci.sh` (NetZero) and Glocal's `npm test`, `npm run typecheck`, `npm run build`, `npm run check:deployment`. All green, then fast-forward `main` in both repositories, push, rebuild the development stacks from `main`, and remove the worktrees. From this merge until R6, Glocal `main` is not released to production (urgent Glocal fixes ship from the current production lineage).
 
 ### R4: Production schema and release
 
@@ -272,7 +272,7 @@
 
 ### R5: Production import
 
-- [ ] Stream Glocal's `public/images/communities/` and `public/images/products/` to a new staging folder on the host (`tar` over SSH), verify checksums.
+- [ ] The Glocal source files are gone from Glocal `main` after R3: take them from Glocal revision `55f7d39` (`git -C glocal-project archive 55f7d39 src/lib/catalog/data public/images/communities public/images/products`), verify them against that revision's `tests/deployment/fixtures/glocal-source-manifest.json` SHA-256 values, and stream the archive to a new staging folder on the host (`tar` over SSH; never into an existing folder). Point `--glocal` at the extracted folder.
 - [ ] Run the import inside the API container with `--dry-run`, then for real, with `--product-map` from the 2026-12-16 legacy mapping. Without `--replace` it only inserts rows and creates new files; existing files and rows are untouched. Confirm the counts, then turn `COMMUNITY_IMAGE_UPLOADS_ENABLED` on and restart the API.
 - [ ] Check both Glocal routes and every image URL in production.
 
