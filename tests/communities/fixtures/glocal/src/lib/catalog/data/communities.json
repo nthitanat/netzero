@@ -1,0 +1,134 @@
+[
+  {
+    "id": "alpha-community",
+    "slug": "alpha-community",
+    "name": { "th": "อัลฟา", "en": "Alpha Community" },
+    "tagline": { "th": "คำโปรยอัลฟา", "en": "Alpha tagline" },
+    "type": "community",
+    "region": "central",
+    "province": "Bangkok",
+    "eventDateTime": { "th": "1 มกราคม 2570", "en": "1 January 2027" },
+    "story": { "th": "เรื่องราวอัลฟา", "en": "Alpha story" },
+    "storyDetails": { "th": "รายละเอียดอัลฟา", "en": "Alpha story details" },
+    "leader": {
+      "name": { "th": "หัวหน้าอัลฟา", "en": "Alpha Leader" },
+      "role": { "th": "ผู้นำ", "en": "Leader" },
+      "cuAlumni": true,
+      "occupation": { "th": "เกษตรกร", "en": "Farmer" },
+      "graduationYear": 2010,
+      "faculty": { "th": "คณะวิทยาศาสตร์", "en": "Faculty of Science" },
+      "major": null,
+      "image": "images/communities/alpha-community/leader.png",
+      "cuRelationship": {
+        "researchProjects": [{ "th": "โครงการวิจัย", "en": "A research project" }],
+        "advisor": null,
+        "collaborations": []
+      }
+    },
+    "timeline": [
+      {
+        "year": "2025",
+        "title": { "th": "เริ่มต้น", "en": "Start" },
+        "description": { "th": "รายละเอียด", "en": "Details" },
+        "image": "images/communities/alpha-community/timeline-1.png"
+      },
+      {
+        "year": 2026,
+        "title": "Only a plain title",
+        "description": { "th": "รายละเอียด 2", "en": "Details 2" }
+      }
+    ],
+    "videos": [
+      {
+        "url": "https://youtu.be/dQw4w9WgXcQ",
+        "title": { "th": "วิดีโอ", "en": "A video" },
+        "thumbnail": "images/communities/alpha-community/video.png"
+      },
+      { "url": "https://vimeo.com/123456", "title": "Not YouTube" }
+    ],
+    "members": [
+      {
+        "name": { "th": "สมาชิกหนึ่ง", "en": "Member One" },
+        "role": { "th": "ช่างฝีมือ", "en": "Craftsperson" },
+        "photo": "images/communities/alpha-community/member-1.png",
+        "expertise": [{ "th": "งานไม้", "en": "Woodwork" }]
+      },
+      {
+        "name": { "th": "สมาชิกสอง", "en": "Member Two" },
+        "role": { "th": "ช่างภาพ", "en": "Photographer" },
+        "photo": "images/communities/alpha-community/member-missing.png",
+        "expertise": []
+      }
+    ],
+    "image": "images/communities/alpha-community/cover.png",
+    "images": [
+      "images/communities/alpha-community/gallery-1.png",
+      "images/communities/alpha-community/cover.png",
+      "images/communities/alpha-community/gallery-missing.png"
+    ],
+    "stats": { "members": null, "productsCount": 3, "coursesCount": 1, "establishedYear": 2020 },
+    "contact": {
+      "phone": "02-123-4567",
+      "phone2": "081-111-2222",
+      "email": "info@alpha.test",
+      "facebook": "AlphaPage",
+      "instagram": "alpha_th",
+      "website": "https://alpha.test",
+      "lineOA": "@alphaoa",
+      "line": null
+    },
+    "link": "https://alpha.test/learn",
+    "announcements": [{ "id": "a1" }],
+    "needRegister": true
+  },
+  {
+    "id": "beta-community",
+    "slug": "beta-community",
+    "name": { "th": "เบต้า", "en": "Beta Community" },
+    "tagline": { "th": "คำโปรยเบต้า", "en": "Beta tagline" },
+    "type": "community",
+    "region": "north",
+    "province": "Nan",
+    "story": { "th": "เรื่องราวเบต้า", "en": "Beta story" },
+    "storyDetails": { "th": "", "en": "" },
+    "leader": {
+      "name": { "th": "หัวหน้าเบต้า", "en": "Beta Leader" },
+      "role": { "th": "ผู้นำ", "en": "Leader" },
+      "cuAlumni": null,
+      "occupation": { "th": "ผู้ประกอบการ", "en": "Entrepreneur" },
+      "graduationYear": null,
+      "faculty": null,
+      "major": null,
+      "cuRelationship": { "researchProjects": [], "advisor": null, "collaborations": [] }
+    },
+    "timeline": [],
+    "videos": [],
+    "members": [],
+    "image": "images/communities/beta-community/cover-missing.png",
+    "images": [],
+    "stats": { "members": null, "productsCount": 0, "coursesCount": 0, "establishedYear": null },
+    "contact": {
+      "phone": "091-111-2222, 092-222-3333",
+      "phone2": "+66-XX-XXX-XXXX",
+      "email": "someone@example.com",
+      "facebook": "   "
+    },
+    "link": null,
+    "needRegister": false
+  },
+  {
+    "id": "ghost-community",
+    "slug": "ghost-community",
+    "name": { "th": "ผี", "en": "Ghost" },
+    "tagline": { "th": "x", "en": "x" },
+    "story": { "th": "x", "en": "x" },
+    "leader": { "name": { "th": "ผี", "en": "Ghost" }, "role": { "th": "x", "en": "x" } },
+    "timeline": [],
+    "videos": [],
+    "members": [],
+    "image": "images/communities/ghost-community/cover.png",
+    "images": [],
+    "stats": {},
+    "contact": {}
+  }
+]

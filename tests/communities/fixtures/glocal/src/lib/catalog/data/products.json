@@ -1,0 +1,19 @@
+[
+  {
+    "id": "prod-001",
+    "communityId": "alpha-community",
+    "name": { "th": "สินค้าหนึ่ง", "en": "Product one" },
+    "images": ["images/products/p1/a.png", "images/products/p1/b.png"]
+  },
+  {
+    "id": "prod-002",
+    "communityId": "alpha-community",
+    "name": { "th": "สินค้าสอง", "en": "Product two" },
+    "images": [
+      "images/products/p2/a.png",
+      "images/products/p2/b.png",
+      "images/products/p2/c.png",
+      "images/products/p2/missing.png"
+    ]
+  }
+]
