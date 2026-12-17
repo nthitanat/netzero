@@ -4,7 +4,7 @@ const CommunityMember = require('../models/CommunityMember');
 const CommunityImage = require('../models/CommunityImage');
 const User = require('../models/User');
 const imageStorage = require('../adapters/communityImageStorage');
-const { removeImageRow } = require('./CommunityImageService');
+const { removeImageRow, putImage } = require('./CommunityImageService');
 const { withTransaction } = require('../config/database');
 const { applicationError } = require('../errors/applicationError');
 const { getCommunityRole, assertCanUseCommunity } = require('./CommunityAccessService');
@@ -413,29 +413,29 @@ async function uploadMemberPhoto({ actor, communityId, memberId, file }, context
         );
       }
       if (!isAdmin(actor)) assertWritable({ community });
-      const imageId = await CommunityImage.insert(
-        {
-          communityId,
-          role: 'person',
-          relativePath: stored.storagePath,
-          mimetype: stored.mimetype,
-          size: stored.size,
-          width: stored.width,
-          height: stored.height,
-          uploadedBy: actorId(actor)
-        },
+      // Like a cover: an existing photo row keeps its id and gets the new file with a higher
+      // version (the old file is retired); a member without one gets a new row. The image row is
+      // locked after the member row (the lock order).
+      const existing = target.photoImageId
+        ? await CommunityImage.findById(
+            { communityId, imageId: target.photoImageId },
+            { tx, lock: 'update' }
+          )
+        : null;
+      const current = existing?.role === 'person' ? existing : null;
+      // The stored version, read in this transaction, versions the URL in the response.
+      const image = await putImage(
+        { communityId, role: 'person', current, file: stored, uploadedBy: actorId(actor) },
         { tx }
       );
-      await CommunityMember.updateById(
-        { communityId, memberId, updates: { photoImageId: imageId } },
-        { tx }
-      );
-      if (target.photoImageId) {
-        await removeImageRow({ communityId, imageId: target.photoImageId, role: 'person' }, { tx });
+      if (!current) {
+        await CommunityMember.updateById(
+          { communityId, memberId, updates: { photoImageId: image.imageId } },
+          { tx }
+        );
       }
       return {
-        // The stored version, read in this transaction, versions the URL in the response.
-        image: await CommunityImage.findById({ communityId, imageId }, { tx }),
+        image,
         member: presentMember(
           await CommunityMember.findMemberById({ communityId, memberId }, { tx }),
           actor

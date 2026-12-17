@@ -104,7 +104,7 @@ test('the public list sets the public cache header and hides account fields', as
     status: 'active',
     members: [
       {
-        displayName: { th: 'Pok Dee', en: 'Pok' },
+        displayName: { th: 'Pok', en: 'Pok' },
         title: { th: 'ช่าง', en: 'Artisan' },
         expertise: [{ th: 'ย้อม', en: 'Dyeing' }],
         photoUrl: 'https://api.example.test/api/v1/communities/1/images/70?v=2',
@@ -115,13 +115,37 @@ test('the public list sets the public cache header and hides account fields', as
   expect(CommunityService.listCommunities).toHaveBeenCalledWith({ page: { limit: 10 } });
 });
 
-test('/my is no-store', async () => {
-  CommunityService.listMyCommunities.mockResolvedValue([{ community, role: 'head' }]);
+test('the public list uses the account name only for a nameless row with recorded agreement', async () => {
+  const nameless = { ...publicMember, displayNameTh: null, displayNameEn: null };
+  CommunityService.listCommunities.mockResolvedValue([
+    {
+      ...community,
+      members: [
+        { ...nameless, glocalConsentAt: '2026-12-17T00:00:00.000Z' },
+        { ...nameless, glocalConsentAt: null },
+        { ...publicMember, glocalConsentAt: '2026-12-17T00:00:00.000Z' }
+      ]
+    }
+  ]);
+  const { data } = (await request(app).get('/api/v1/communities')).body;
+  expect(data[0].members.map((member) => member.displayName)).toEqual([
+    { th: 'Pok Dee', en: 'Pok Dee' },
+    { th: '', en: '' },
+    { th: 'Pok', en: 'Pok' }
+  ]);
+});
+
+test('/my is no-store and names the caller\'s own member row', async () => {
+  CommunityService.listMyCommunities.mockResolvedValue([
+    { community, role: 'head', memberId: 16101, showOnGlocal: true }
+  ]);
   const response = await request(app).get('/api/v1/communities/my');
   expect(response.status).toBe(200);
   expect(response.headers['cache-control']).toBe('no-store');
   expect(response.body.data[0].role).toBe('head');
   expect(response.body.data[0].community.slug).toBe('hmong-nan-khun-sathan');
+  expect(response.body.data[0].memberId).toBe(16101);
+  expect(response.body.data[0].showOnGlocal).toBe(true);
 });
 
 test('POST is admin only', async () => {

@@ -25,6 +25,7 @@ jest.mock('../models/CommunityMember', () => ({
 }));
 jest.mock('../models/CommunityImage', () => ({
   insert: jest.fn(),
+  replaceFile: jest.fn(),
   findById: jest.fn(),
   deleteById: jest.fn()
 }));
@@ -735,15 +736,32 @@ describe('member photos', () => {
     expect(imageStorage.discardStoredImage).not.toHaveBeenCalled();
   });
 
-  test('replacing a photo clears the reference, deletes the old row and retires its file', async () => {
-    await upload({ memberId: 19 });
-    const order = (mock) => mock.mock.invocationCallOrder[0];
-    expect(CommunityMember.updateById).toHaveBeenCalledWith(
-      { communityId: 1, memberId: 19, updates: { photoImageId: 71 } },
+  test('replacing a photo keeps its row: new file, higher version, old file retired', async () => {
+    CommunityImage.findById.mockImplementation(async ({ imageId }) =>
+      imageId === 70 ? { ...plainImage, version: 5 } : null
+    );
+    const result = await upload({ memberId: 19 });
+    expect(CommunityImage.findById).toHaveBeenCalledWith(
+      { communityId: 1, imageId: 70 },
+      { tx, lock: 'update' }
+    );
+    expect(CommunityImage.replaceFile).toHaveBeenCalledWith(
+      {
+        communityId: 1,
+        imageId: 70,
+        relativePath: 'communities/1/person/person_new.jpg',
+        mimetype: 'image/jpeg',
+        size: 10,
+        width: 4,
+        height: 3,
+        uploadedBy: 4
+      },
       { tx }
     );
-    expect(CommunityImage.deleteById).toHaveBeenCalledWith({ communityId: 1, imageId: 70 }, { tx });
-    expect(order(CommunityMember.updateById)).toBeLessThan(order(CommunityImage.deleteById));
+    // The member keeps pointing at the same row; no row is added or removed.
+    expect(CommunityImage.insert).not.toHaveBeenCalled();
+    expect(CommunityImage.deleteById).not.toHaveBeenCalled();
+    expect(CommunityMember.updateById).not.toHaveBeenCalled();
     expect(recordImageRetirement).toHaveBeenCalledWith(
       {
         resource: 'community',
@@ -752,12 +770,28 @@ describe('member photos', () => {
       },
       { tx }
     );
+    expect(result.image).toMatchObject({ imageId: 70 });
+  });
+
+  test('a photo reference to a row of another role gets a new person row', async () => {
+    CommunityImage.findById.mockImplementation(async ({ imageId }) =>
+      imageId === 70 ? { ...plainImage, role: 'gallery' } : { imageId, version: 1 }
+    );
+    await upload({ memberId: 19 });
+    expect(CommunityImage.replaceFile).not.toHaveBeenCalled();
+    expect(CommunityImage.insert).toHaveBeenCalled();
+    expect(CommunityMember.updateById).toHaveBeenCalledWith(
+      { communityId: 1, memberId: 19, updates: { photoImageId: 71 } },
+      { tx }
+    );
+    expect(CommunityImage.deleteById).not.toHaveBeenCalled();
+    expect(recordImageRetirement).not.toHaveBeenCalled();
   });
 
   test('nothing is retired while retirement is off', async () => {
     config.communityImages.retirementEnabled = false;
     await upload({ memberId: 19 });
-    expect(CommunityImage.deleteById).toHaveBeenCalled();
+    expect(CommunityImage.replaceFile).toHaveBeenCalled();
     expect(recordImageRetirement).not.toHaveBeenCalled();
   });
 

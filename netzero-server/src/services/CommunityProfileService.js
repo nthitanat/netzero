@@ -11,7 +11,7 @@ const { applicationError } = require('../errors/applicationError');
 const { validateLinkValue, defaultIsPublic } = require('../utils/communityLinks');
 const imageStorage = require('../adapters/communityImageStorage');
 const { getCommunityRole, assertCanEditProfile } = require('./CommunityAccessService');
-const { removeImageRow, retireImageFile } = require('./CommunityImageService');
+const { removeImageRow, fileColumns, putImage } = require('./CommunityImageService');
 
 const GALLERY_LIMIT = 60;
 const STALE_VERSION_MESSAGE = 'This page was changed by someone else';
@@ -517,42 +517,12 @@ async function storeImages({ actor, communityId, role, ownerId, files }, context
   }
 }
 
-function fileColumns(file, actor) {
-  return {
-    relativePath: file.storagePath,
-    mimetype: file.mimetype,
-    size: file.size,
-    width: file.width,
-    height: file.height,
-    uploadedBy: actorId(actor)
-  };
-}
-
-// Stores one file as the image of a fixed place (cover, timeline image or video thumbnail). An
-// existing row keeps its id and gets the new file with a higher version; its old file is
-// retired in the same transaction. Returns the stored row, read in the transaction, so the
-// version in the response is the committed one.
-async function putImage({ actor, communityId, role, current, file }, { tx }) {
-  let imageId;
-  if (current) {
-    imageId = current.imageId;
-    await CommunityImage.replaceFile({ communityId, imageId, ...fileColumns(file, actor) }, { tx });
-    await retireImageFile({ communityId, relativePath: current.relativePath }, { tx });
-  } else {
-    imageId = await CommunityImage.insert(
-      { communityId, role, ...fileColumns(file, actor) },
-      { tx }
-    );
-  }
-  return CommunityImage.findById({ communityId, imageId }, { tx });
-}
-
 async function uploadCover({ actor, communityId, files }, context) {
   return storeImages({ actor, communityId, role: 'cover', files }, context, async (locked) => {
     const { tx, committed } = locked;
     const [current] = await CommunityImage.findCover([communityId], { tx, lock: 'update' });
     const image = await putImage(
-      { actor, communityId, role: 'cover', current, file: committed[0] },
+      { communityId, role: 'cover', current, file: committed[0], uploadedBy: actorId(actor) },
       { tx }
     );
     return { image, file: committed[0] };
@@ -574,7 +544,7 @@ async function uploadGalleryImages({ actor, communityId, files }, context) {
           communityId,
           role: 'gallery',
           displayPosition: first + index,
-          ...fileColumns(file, actor)
+          ...fileColumns(file, actorId(actor))
         },
         { tx }
       );
@@ -665,7 +635,7 @@ function itemImageOperations({ model, label, role, column, attach }) {
             : null;
           const current = existing?.role === role ? existing : null;
           const image = await putImage(
-            { actor, communityId, role, current, file: committed[0] },
+            { communityId, role, current, file: committed[0], uploadedBy: actorId(actor) },
             { tx }
           );
           if (!current) {

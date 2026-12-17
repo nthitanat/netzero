@@ -617,11 +617,9 @@ test(
               assert.equal(second.status, 200);
               const secondUrl = resource.urlOf(await json(second));
               assert.notEqual(secondUrl, firstUrl);
-              if (resource.label !== 'member photo') {
-                // The row is kept, so the same address carries a higher version.
-                assert.equal(secondUrl.split('?')[0], firstUrl.split('?')[0]);
-                assert.ok(Number(secondUrl.split('v=')[1]) > Number(firstUrl.split('v=')[1]));
-              }
+              // The row is kept, so the same address carries a higher version.
+              assert.equal(secondUrl.split('?')[0], firstUrl.split('?')[0]);
+              assert.ok(Number(secondUrl.split('v=')[1]) > Number(firstUrl.split('v=')[1]));
               const stored = await resource.stored(ctx);
               assert.equal(stored.length, 1);
               assert.notEqual(stored[0].relative_path, firstRow.relative_path);

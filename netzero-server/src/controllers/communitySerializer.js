@@ -28,12 +28,20 @@ function memberPhoto(member) {
   };
 }
 
+// The name on public pages (NetZero's and Glocal's): the display names a head or admin entered,
+// each language falling back to the other. The account's own name is used only for a row with no
+// display name in either language, and only when the member's agreement to be shown is recorded
+// (P8); the model leaves such a row out without it.
+function publicDisplayName(member) {
+  const th = member.displayNameTh || member.displayNameEn;
+  if (th) return { th, en: member.displayNameEn || member.displayNameTh };
+  const account = member.glocalConsentAt ? fullName(member) : '';
+  return { th: account, en: account };
+}
+
 function serializePublicMember(member) {
   return {
-    displayName: {
-      th: member.displayNameTh || fullName(member) || member.displayNameEn || '',
-      en: member.displayNameEn || fullName(member) || member.displayNameTh || ''
-    },
+    displayName: publicDisplayName(member),
     title: { th: member.titleTh ?? null, en: member.titleEn ?? null },
     expertise: member.expertise ?? [],
     photoUrl: memberPhoto(member)?.url ?? null,
@@ -87,6 +95,7 @@ function serializeCommunity(community) {
 module.exports = {
   serializeCommunityRef,
   serializeCommunity,
+  publicDisplayName,
   serializePublicMember,
   serializeManagedMember
 };

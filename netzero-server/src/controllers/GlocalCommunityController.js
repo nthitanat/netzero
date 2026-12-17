@@ -2,11 +2,12 @@ const GlocalCommunityService = require('../services/GlocalCommunityService');
 const { sendSuccess } = require('../middleware/response');
 const { setPublicCatalogCache } = require('../middleware/cacheControl');
 const { imageUrl } = require('./imageSerializer');
+const { publicDisplayName } = require('./communitySerializer');
 
 // `{ th, en }` with each language falling back to the other (public reads only). Never null.
-function bilingual(th, en, fallback = '') {
-  const first = th || en || fallback;
-  return { th: first, en: en || th || fallback };
+function bilingual(th, en) {
+  const first = th || en || '';
+  return { th: first, en: en || th || '' };
 }
 
 // `{ th, en }` for a stored `{ th, en }` pair, or null when it holds neither language.
@@ -29,16 +30,9 @@ function serializeImage(image) {
   };
 }
 
-// The display names the head or admin entered. The account's own name is a last resort for a
-// shown row that has no display name in either language, and is never mixed into one that has.
-function displayName(member) {
-  const account = [member.firstName, member.lastName].filter(Boolean).join(' ');
-  return bilingual(member.displayNameTh, member.displayNameEn, account);
-}
-
 function serializePerson(member) {
   return {
-    displayName: displayName(member),
+    displayName: publicDisplayName(member),
     title: bilingual(member.titleTh, member.titleEn),
     occupation: bilingual(member.occupationTh, member.occupationEn),
     expertise: (member.expertise ?? [])
@@ -54,15 +48,13 @@ function textList(value) {
     .filter((entry) => entry !== null);
 }
 
+// Only what Glocal renders for a leader. Advisor, faculty, major and graduation year stay in the
+// editor and are not published.
 function serializeCuDetails(details) {
   if (!details) return null;
   return {
     researchProjects: textList(details.researchProjects),
-    collaborations: textList(details.collaborations),
-    advisor: bilingualOrNull(details.advisor),
-    faculty: bilingualOrNull(details.faculty),
-    major: bilingualOrNull(details.major),
-    graduationYear: details.graduationYear ?? null
+    collaborations: textList(details.collaborations)
   };
 }
 

@@ -4,12 +4,14 @@ const { getAuthProfiles } = require('../config/authProfiles');
 const { isCommunitySlug } = require('../utils/glocalCatalog');
 
 const CATALOG_PRODUCT_ID = /^[1-9]\d{0,14}$/;
-// Binary image reads. The JSON list /products/:id/images is not one of them.
+// Binary image reads. The JSON list /products/:id/images is not one of them. The member photo
+// path is the signed-in editor preview; its PUT and DELETE are writes and keep the general budget.
 const IMAGE_PATHS = [
   /^\/products\/[1-9]\d{0,14}\/(?:thumbnail|cover)$/,
   /^\/products\/[1-9]\d{0,14}\/images\/[1-9]\d{0,14}$/,
   /^\/events\/[1-9]\d{0,14}\/(?:thumbnail|poster)$/,
-  /^\/communities\/[1-9]\d{0,14}\/images\/[1-9]\d{0,14}$/
+  /^\/communities\/[1-9]\d{0,14}\/images\/[1-9]\d{0,14}$/,
+  /^\/communities\/[1-9]\d{0,14}\/members\/[1-9]\d{0,14}\/photo$/
 ];
 
 function createApiAdmission({ apiLimiter, catalogLimiter, imageLimiter, runtime, base }) {

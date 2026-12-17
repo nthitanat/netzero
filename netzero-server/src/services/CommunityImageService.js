@@ -25,4 +25,40 @@ async function removeImageRow({ communityId, imageId, role }, { tx }) {
   return image;
 }
 
-module.exports = { retireImageFile, removeImageRow };
+// The row columns of a committed file (from the image store), recorded as uploaded by `uploadedBy`.
+function fileColumns(file, uploadedBy) {
+  return {
+    relativePath: file.storagePath,
+    mimetype: file.mimetype,
+    size: file.size,
+    width: file.width,
+    height: file.height,
+    uploadedBy
+  };
+}
+
+// Stores one committed file as the image of a fixed place: a cover, a timeline image, a video
+// thumbnail or a member photo. `current` is that place's image row, read FOR UPDATE by the caller
+// (or null). An existing row keeps its id and gets the new file with a higher version; its old file
+// is retired in the same transaction. Otherwise a row of `role` is inserted, and the caller points
+// the owner at it. Returns the stored row, read in the transaction, so the version in the response
+// is the committed one.
+async function putImage({ communityId, role, current, file, uploadedBy }, { tx }) {
+  let imageId;
+  if (current) {
+    imageId = current.imageId;
+    await CommunityImage.replaceFile(
+      { communityId, imageId, ...fileColumns(file, uploadedBy) },
+      { tx }
+    );
+    await retireImageFile({ communityId, relativePath: current.relativePath }, { tx });
+  } else {
+    imageId = await CommunityImage.insert(
+      { communityId, role, ...fileColumns(file, uploadedBy) },
+      { tx }
+    );
+  }
+  return CommunityImage.findById({ communityId, imageId }, { tx });
+}
+
+module.exports = { retireImageFile, removeImageRow, fileColumns, putImage };

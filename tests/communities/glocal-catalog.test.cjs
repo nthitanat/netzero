@@ -67,7 +67,8 @@ test(
         "(3, 'admin@example.test', 'x', 'Ad', 'Min', 'admin', 1)," +
         "(10, 'ghost-active@example.test', 'x', 'Activa', 'Account', 'user', 1)," +
         "(11, 'ghost-gone@example.test', 'x', 'Gone', 'Account', 'user', 0)," +
-        "(12, 'ghost-bare@example.test', 'x', 'Bare', 'Account', 'user', 1)"
+        "(12, 'ghost-bare@example.test', 'x', 'Bare', 'Account', 'user', 1)," +
+        "(13, 'agreed@example.test', 'x', 'Agreed', 'Account', 'user', 1)"
     );
     const insertCommunity = async (slug, status, glocalStatus, order) => {
       const [{ insertId }] = await pool.execute(
@@ -123,6 +124,7 @@ test(
     const hiddenPhoto = await insertImage(rich, 'person');
     const goneAccountPhoto = await insertImage(rich, 'person');
     const secondLeaderPhoto = await insertImage(rich, 'person');
+    const barePhoto = await insertImage(rich, 'person');
     const firstCover = await insertImage(first, 'cover');
 
     const insertMember = async (values) => {
@@ -190,8 +192,16 @@ test(
       photo_image_id: goneAccountPhoto,
       display_order: 5
     });
-    // Shown with no display name in either language: the account name is the last resort.
-    await insertMember({ user_id: 12, display_order: 6 });
+    // Shown with no display name in either language and no recorded agreement: left out, photo
+    // included, because only a recorded agreement lets the account's own name be shown.
+    await insertMember({ user_id: 12, photo_image_id: barePhoto, display_order: 6 });
+    // The same with a recorded agreement: the account name is the last resort.
+    await insertMember({
+      user_id: 13,
+      glocal_consent_by: 3,
+      glocal_consent_at: '2026-12-01 10:00:00',
+      display_order: 7
+    });
 
     const [[timeline], [video]] = [
       await pool.execute(
@@ -313,15 +323,18 @@ test(
       );
       assert.deepEqual(
         detail.members.map((member) => member.displayName.th),
-        ['สมาชิก', 'Bare Account']
+        ['สมาชิก', 'Agreed Account']
       );
       const leader = detail.leaders[1];
       assert.deepEqual(leader.displayName, { th: 'หัวหน้า', en: 'Leader' });
       assert.deepEqual(leader.title, { th: 'ประธาน', en: 'ประธาน' });
       assert.deepEqual(leader.expertise, [{ th: 'ผัก', en: 'Vegetables' }]);
       assert.equal(leader.cuAlumni, true);
-      assert.deepEqual(leader.cuDetails.researchProjects, [{ th: 'วิจัย', en: 'วิจัย' }]);
-      assert.equal(leader.cuDetails.graduationYear, 2012);
+      // Only what Glocal renders: the graduation year stays in the editor.
+      assert.deepEqual(leader.cuDetails, {
+        researchProjects: [{ th: 'วิจัย', en: 'วิจัย' }],
+        collaborations: []
+      });
       assert.equal(detail.members[0].occupation.en, 'Farmer');
       assert.equal(detail.members[0].cuAlumni, undefined);
       assert.equal(detail.members[1].photo, null);
@@ -347,6 +360,23 @@ test(
       assert.equal((await request(`communities/${rich}/images/${goneAccountPhoto}`)).status, 404);
     });
 
+    await t.test('a nameless row without recorded agreement is not public', async () => {
+      const urls = JSON.stringify(detail);
+      assert.equal(urls.includes('Bare'), false);
+      assert.equal(urls.includes(`/images/${barePhoto}?`), false);
+      assert.equal((await request(`communities/${rich}/images/${barePhoto}`)).status, 404);
+      // NetZero's own public community page follows the same rule.
+      const netzero = await json(await request('communities/rich-page'));
+      assert.deepEqual(
+        netzero.data.members.map((member) => member.displayName.th).sort(),
+        ['Agreed Account', 'สมาชิก', 'หัวหน้า', 'หัวหน้าสอง'].sort()
+      );
+      // A row with a display name never shows its account's name, in either language.
+      for (const leaked of ['Bare', 'Activa']) {
+        assert.equal(JSON.stringify(netzero).includes(leaked), false, leaked);
+      }
+    });
+
     await t.test('non-public links are omitted', async () => {
       assert.deepEqual(detail.links, [
         { kind: 'website', value: 'https://example.test/site', label: { th: 'Site', en: 'Site' } },
@@ -364,7 +394,7 @@ test(
         for (const key of FORBIDDEN_KEYS) assert.equal(keys.has(key), false, key);
       }
       const text = JSON.stringify([list, detail]);
-      for (const leaked of ['example.test/ghost', '@example.test', 'Activa', 'Gone Account']) {
+      for (const leaked of ['example.test/ghost', '@example.test', 'Activa', 'Gone Account', 'Bare']) {
         assert.equal(text.includes(leaked), false, leaked);
       }
     });

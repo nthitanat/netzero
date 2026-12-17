@@ -70,9 +70,11 @@ async function listMyCommunities(req, res) {
   const memberships = await CommunityService.listMyCommunities({ actor: req.user });
   return sendSuccess(res, {
     message: 'Community memberships retrieved successfully',
-    data: memberships.map(({ community, role }) => ({
+    data: memberships.map(({ community, role, memberId, showOnGlocal }) => ({
       community: serializeCommunity(community),
-      role
+      role,
+      memberId,
+      showOnGlocal
     })),
     count: memberships.length
   });

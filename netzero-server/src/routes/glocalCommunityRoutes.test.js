@@ -201,13 +201,10 @@ test('detail adds the story, gallery, people, timeline, videos and links', async
         alt: null
       },
       cuAlumni: true,
+      // Only what Glocal renders: advisor, faculty, major and graduation year stay in the editor.
       cuDetails: {
         researchProjects: [{ th: 'งานวิจัย', en: 'งานวิจัย' }],
-        collaborations: [],
-        advisor: { th: 'อาจารย์', en: 'Advisor' },
-        faculty: null,
-        major: null,
-        graduationYear: 2012
+        collaborations: []
       }
     }
   ]);
@@ -235,10 +232,18 @@ test('detail adds the story, gallery, people, timeline, videos and links', async
   ]);
 });
 
-test('a member with no display name falls back to the account name; one with a name does not', async () => {
-  GlocalCommunityService.getCommunity.mockResolvedValue(detailRow);
+test('a member with no display name falls back to the account name only with recorded agreement', async () => {
+  GlocalCommunityService.getCommunity.mockResolvedValue({
+    ...detailRow,
+    members: [
+      member({ memberId: 2, displayNameTh: null, displayNameEn: null, glocalConsentAt: '2026-12-01T00:00:00.000Z' }),
+      member({ memberId: 3, displayNameTh: null, displayNameEn: null, glocalConsentAt: null })
+    ]
+  });
   const { data } = (await request(app).get('/api/v1/glocal/communities/dot-dot')).body;
   expect(data.members[0].displayName).toEqual({ th: 'Account Name', en: 'Account Name' });
+  // Without it the account name never goes out (the model leaves such a row out altogether).
+  expect(data.members[1].displayName).toEqual({ th: '', en: '' });
   expect(data.members[0]).not.toHaveProperty('cuAlumni');
   expect(data.leaders[0].displayName.th).toBe('ป๊อก');
   // A single-language name never pulls in the account name for the other language.

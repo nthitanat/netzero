@@ -50,7 +50,10 @@ test('image reads use the image budget', () => {
     ['HEAD', '/events/4/poster'],
     ['GET', '/events/4/thumbnail'],
     ['OPTIONS', '/communities/2/images/9'],
-    ['GET', '/communities/2/images/9']
+    ['GET', '/communities/2/images/9'],
+    // The signed-in editor preview of a member photo.
+    ['GET', '/communities/2/members/31/photo'],
+    ['HEAD', '/communities/2/members/31/photo']
   ]) {
     expect(admissionFor(method, base + path)).toBe('image');
   }
@@ -65,7 +68,11 @@ test('JSON reads keep the general budget', () => {
     ['GET', '/communities/2/images'],
     ['POST', '/products/3/upload/cover'],
     ['PUT', '/communities/2/images/9'],
-    ['DELETE', '/communities/2/images/9']
+    ['DELETE', '/communities/2/images/9'],
+    ['PUT', '/communities/2/members/31/photo'],
+    ['DELETE', '/communities/2/members/31/photo'],
+    ['GET', '/communities/2/members/31'],
+    ['GET', '/communities/2/members/0/photo']
   ]) {
     expect(admissionFor(method, base + path)).toBe('api');
   }

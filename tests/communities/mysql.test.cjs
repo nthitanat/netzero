@@ -597,6 +597,12 @@ test(
         mine.data.map((membership) => [membership.community.id, membership.role]),
         [[1, 'head']]
       );
+      // The caller's own member row, so a linked member can find it (and hide themselves).
+      const [[ownRow]] = await pool.execute(
+        'SELECT id, show_on_glocal FROM community_members WHERE community_id = 1 AND user_id = 4'
+      );
+      assert.equal(mine.data[0].memberId, ownRow.id);
+      assert.equal(mine.data[0].showOnGlocal, ownRow.show_on_glocal === 1);
     });
 
     await t.test('Glocal listing rights follow P5', async () => {
@@ -1084,20 +1090,23 @@ test(
 
       const second = await uploadPhoto('admin', row, photoForm(jpeg, 'image/jpeg', 'new.jpg'));
       assert.equal(second.status, 200);
+      const secondData = (await second.json()).data;
+      // The member keeps its photo row: the same address with a higher version.
+      assert.equal(secondData.url, firstData.url.replace(/\?v=1$/, '?v=2'));
+      assert.equal(secondData.member.photo.url, secondData.url);
       const [[stored]] = await pool.execute(
         'SELECT photo_image_id FROM community_members WHERE id = ?',
         [row]
       );
-      assert.notEqual(stored.photo_image_id, firstImage.id);
+      assert.equal(stored.photo_image_id, firstImage.id);
       const [images] = await pool.execute(
-        "SELECT id, relative_path FROM community_images WHERE community_id = 5 AND role = 'person' AND id IN (?, ?)",
-        [firstImage.id, stored.photo_image_id]
+        "SELECT id, relative_path, mime_type, version FROM community_images WHERE community_id = 5 AND role = 'person' AND id = ?",
+        [firstImage.id]
       );
-      assert.deepEqual(
-        images.map((image) => image.id),
-        [stored.photo_image_id],
-        'the replaced image row is gone'
-      );
+      assert.equal(images.length, 1);
+      assert.equal(images[0].version, 2);
+      assert.equal(images[0].mime_type, 'image/jpeg');
+      assert.notEqual(images[0].relative_path, firstImage.relative_path);
       const [retirements] = await pool.execute(
         "SELECT resource, resource_id, relative_path FROM image_retirements WHERE resource = 'community' AND relative_path = ?",
         [firstImage.relative_path]

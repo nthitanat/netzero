@@ -19,8 +19,13 @@ const PROFILE_COLUMNS = `
 const MEMBER_FROM =
   'FROM community_members cm LEFT JOIN users u ON u.id = cm.user_id ' +
   'LEFT JOIN community_images ci ON ci.community_id = cm.community_id AND ci.id = cm.photo_image_id';
-// Visible on the public page: the row is shown and its account, when there is one, is active.
-const PUBLICLY_VISIBLE = 'cm.show_on_glocal = 1 AND (cm.user_id IS NULL OR u.isActive = 1)';
+// Visible on public pages: the row is shown, its account (when there is one) is active, and it has
+// a display name or a recorded agreement (then a serializer may use the account's own name). A
+// shown row with neither is left out of every public read, its photo included.
+const PUBLICLY_VISIBLE =
+  'cm.show_on_glocal = 1 AND (cm.user_id IS NULL OR u.isActive = 1) AND (' +
+  "NULLIF(cm.display_name_th, '') IS NOT NULL OR NULLIF(cm.display_name_en, '') IS NOT NULL " +
+  'OR cm.glocal_consent_at IS NOT NULL)';
 const toFlag = (value) => (value === null || value === undefined ? null : value ? 1 : 0);
 const toJson = (value) => (value === null || value === undefined ? null : JSON.stringify(value));
 // Column and value conversion of every field a caller may set on a row.
@@ -137,16 +142,22 @@ function managedEventCondition({ alias, userId }) {
   };
 }
 
+// The account's memberships, each with its own member row id and display flag.
 async function listForUser({ userId }, { tx } = {}) {
   const database = tx || pool;
   const [rows] = await database.execute(
     'SELECT c.id, c.slug, c.name_th, c.name_en, c.type, c.region, c.province, c.status, ' +
-      'c.created_at, c.updated_at, cm.role ' +
+      'c.created_at, c.updated_at, cm.role, cm.id AS member_id, cm.show_on_glocal ' +
       'FROM community_members cm JOIN communities c ON c.id = cm.community_id ' +
       'WHERE cm.user_id = ? ORDER BY c.id',
     [userId]
   );
-  return rows.map((row) => ({ community: Community.mapCommunity(row), role: row.role }));
+  return rows.map((row) => ({
+    community: Community.mapCommunity(row),
+    role: row.role,
+    memberId: row.member_id,
+    showOnGlocal: Boolean(row.show_on_glocal)
+  }));
 }
 
 async function listMembers({ communityId }, { tx } = {}) {
@@ -159,7 +170,7 @@ async function listMembers({ communityId }, { tx } = {}) {
   return rows.map(mapMember);
 }
 
-// Public rows: shown on Glocal, with no account or an active one, and without any contact field.
+// Public rows (PUBLICLY_VISIBLE above), without any contact field.
 async function listPublicMembers({ communityIds }, { tx } = {}) {
   if (communityIds.length === 0) return [];
   const database = tx || pool;
