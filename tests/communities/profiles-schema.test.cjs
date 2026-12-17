@@ -451,6 +451,10 @@ test(
         printed(firstRun, 'community_members_with_photo_url').map((row) => Number(row.community_members_with_photo_url)),
         [2]
       );
+      assert.deepEqual(
+        printed(firstRun, 'product_image_retirements_rows').map((row) => Number(row.product_image_retirements_rows)),
+        [2]
+      );
 
       const [members] = await connection.query(
         'SELECT id, community_id, user_id, role, show_on_glocal, display_name_th, display_name_en, ' +
@@ -504,6 +508,7 @@ test(
       );
       const [secondRun] = await connection.query(upgrade);
       assert.deepEqual(printed(secondRun, 'community_members_with_photo_url'), []);
+      assert.deepEqual(printed(secondRun, 'product_image_retirements_rows'), []);
       const [[userKey]] = await connection.query(
         "SELECT DELETE_RULE FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'community_members' AND CONSTRAINT_NAME = 'fk_community_members_user'"
       );
@@ -532,6 +537,46 @@ test(
       await assertMatchesCanonical(pool, 'upgraded_fresh', RETIREMENT_TABLES);
       const [[count]] = await connection.query('SELECT COUNT(*) AS count FROM image_retirements');
       assert.equal(count.count, 0);
+    });
+
+    await t.test('upgrade keeps the old retirement table when an id collides', async () => {
+      const connection = await openSchema(pool, 'upgraded_collision');
+      t.after(() => connection.release());
+      await applyCreateFiles(connection, ['00-communities', '01-users']);
+      await connection.query(COMMUNITY_MEMBERS_2026_12_16);
+      await connection.query(await sqlFile('sql/upgrades/2026-11-17-product-image-retirements.sql'));
+      // A run that stopped after creating the new table, then the new API recorded a retirement
+      // under an id the old table also uses.
+      await applyCreateFiles(connection, ['28-image_retirements']);
+      await connection.query(
+        "INSERT INTO product_image_retirements (id, product_id, relative_path, delete_after) VALUES " +
+          "(4, 2, 'products/cover/2/cover_2_old.png', '2026-12-03 09:00:00')," +
+          "(5, 2, 'products/cover/2/cover_2_old2.png', '2026-12-03 09:00:00');" +
+          "INSERT INTO image_retirements (id, resource, resource_id, relative_path, delete_after) VALUES " +
+          "(4, 'community', 1, 'communities/1/cover/cover_new.png', '2026-12-04 09:00:00')"
+      );
+      const upgrade = await sqlFile('sql/upgrades/2026-12-17-community-profiles.sql');
+      await assert.rejects(connection.query(upgrade), {
+        code: 'ER_NO_SUCH_TABLE',
+        sqlMessage: /upgrade_stopped_old_retirement_rows_not_copied/
+      });
+      const [old] = await connection.query('SELECT id, product_id, relative_path FROM product_image_retirements ORDER BY id');
+      assert.deepEqual(
+        old.map((row) => ({ ...row })),
+        [
+          { id: 4, product_id: 2, relative_path: 'products/cover/2/cover_2_old.png' },
+          { id: 5, product_id: 2, relative_path: 'products/cover/2/cover_2_old2.png' }
+        ]
+      );
+      // The new table keeps its own row (id 4); the non-colliding old row (id 5) was copied.
+      const [moved] = await connection.query('SELECT id, resource, resource_id FROM image_retirements ORDER BY id');
+      assert.deepEqual(
+        moved.map((row) => ({ ...row })),
+        [
+          { id: 4, resource: 'community', resource_id: 1 },
+          { id: 5, resource: 'product', resource_id: 2 }
+        ]
+      );
     });
 
     await t.test('upgrade finishes a run that copied the rows but did not drop the old table', async () => {

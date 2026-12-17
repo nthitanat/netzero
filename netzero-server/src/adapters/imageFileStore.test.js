@@ -258,24 +258,37 @@ describe('discardRetiredImage', () => {
     expect(() => store.registerRetiredPattern('ok', 'not a function')).toThrow();
   });
 
-  test.each([
-    ['an empty segment', `widgets//5/widget_${id}.jpg`],
-    ['a dot segment', `widgets/./5/widget_${id}.jpg`],
-    ['a dot-dot segment', `widgets/5/../5/widget_${id}.jpg`],
-    ['an escape through the resource', `widgets/../widgets/5/widget_${id}.jpg`],
-    ['a leading slash', `/widgets/5/widget_${id}.jpg`],
-    ['a trailing slash', `widgets/5/widget_${id}.jpg/`],
-    ['an empty path', ''],
-    ['a path outside the resource', `other/5/widget_${id}.jpg`]
-  ])('retirement refuses %s even when the pattern accepts everything', async (_name, relativePath) => {
-    const outside = await place(`widgets/5/widget_${id}.jpg`);
-    await expect(
-      store.discardRetiredImage({
-        resource: relativePath.startsWith('other/') ? 'permissive' : 'widgets',
-        resourceId: 5,
-        relativePath
-      })
-    ).resolves.toBe(false);
-    await expect(fs.access(outside)).resolves.toBeUndefined();
+  // Every case runs against `permissive`, whose pattern accepts any path, so only the store's own
+  // containment checks can refuse them. The victims are real files that a normalized path reaches.
+  describe('containment with a pattern that accepts everything', () => {
+    const discard = (relativePath) =>
+      store.discardRetiredImage({ resource: 'permissive', resourceId: 5, relativePath });
+
+    test('removes an ordinary path under its own folder (control)', async () => {
+      const target = await place('permissive/ok/file.jpg');
+      await expect(discard('permissive/ok/file.jpg')).resolves.toBe(true);
+      await expect(fs.access(target)).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    test.each([
+      ['an escape through the resource', `permissive/../widgets/5/widget_${id}.jpg`],
+      ['a dot-dot segment that stays inside', 'permissive/a/../x.jpg'],
+      ['a dot-dot segment that climbs out', `permissive/x/../../widgets/5/widget_${id}.jpg`],
+      ['an empty segment', 'permissive//x.jpg'],
+      ['a dot segment', 'permissive/./x.jpg'],
+      ['a trailing slash', 'permissive/x.jpg/'],
+      ['a leading slash', '/permissive/x.jpg'],
+      ['a path outside the resource', `widgets/5/widget_${id}.jpg`],
+      ['an empty path', ''],
+      ['the folder alone', 'permissive']
+    ])('refuses %s', async (_name, relativePath) => {
+      const victims = [
+        await place(`widgets/5/widget_${id}.jpg`),
+        await place('permissive/x.jpg'),
+        await place('permissive/a/x.jpg')
+      ];
+      await expect(discard(relativePath)).resolves.toBe(false);
+      for (const victim of victims) await expect(fs.access(victim)).resolves.toBeUndefined();
+    });
   });
 });

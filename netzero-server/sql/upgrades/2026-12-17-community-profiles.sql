@@ -23,6 +23,16 @@ SET @statement = IF(@has_photo_url,
 PREPARE step FROM @statement;
 EXECUTE step;
 DEALLOCATE PREPARE step;
+-- The retirement rows to move (the table is gone after a finished run, or on a database without it).
+SET @has_old_retirements = (
+  SELECT COUNT(*) > 0 FROM information_schema.TABLES
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_image_retirements'
+);
+SET @statement = IF(@has_old_retirements,
+  'SELECT COUNT(*) AS product_image_retirements_rows FROM product_image_retirements', 'DO 0');
+PREPARE step FROM @statement;
+EXECUTE step;
+DEALLOCATE PREPARE step;
 -- community_images is created first: community_members and the other tables refer to it.
 -- Every image reference from another community table is a (community_id, id) foreign key to this table,
 -- so the database refuses a picture from another community.
@@ -203,9 +213,11 @@ EXECUTE step;
 DEALLOCATE PREPARE step;
 
 -- Generic image retirement: image_retirements replaces product_image_retirements. The old rows are
--- copied with their ids and flags as resource = 'product', then the old table is dropped. Each step
--- is guarded, so a database without the old table (or one where an earlier run stopped before the
--- drop) ends in the same state; INSERT IGNORE never duplicates a copied id.
+-- copied with their ids and flags as resource = 'product'. The old table is dropped only when every
+-- old row has an identical row in the new one; otherwise the file stops with an error and leaves
+-- both tables as they are, because a row may never be lost (a run that stopped after creating the
+-- new table, followed by new retirements, can reuse an id). Each step is guarded, so a database
+-- without the old table, or one where an earlier run stopped before the drop, ends in the same state.
 CREATE TABLE IF NOT EXISTS `image_retirements` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `resource` enum('product','community') NOT NULL,
@@ -221,7 +233,6 @@ SET @has_old_retirements = (
   SELECT COUNT(*) > 0 FROM information_schema.TABLES
   WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_image_retirements'
 );
-SELECT IF(@has_old_retirements, 'product_image_retirements rows to move', 'no old retirement table') AS retirement_step;
 SET @statement = IF(@has_old_retirements, '
 INSERT IGNORE INTO `image_retirements`
   (`id`, `resource`, `resource_id`, `relative_path`, `delete_after`, `needs_review`)
@@ -230,7 +241,30 @@ FROM `product_image_retirements`', 'DO 0');
 PREPARE step FROM @statement;
 EXECUTE step;
 DEALLOCATE PREPARE step;
-DROP TABLE IF EXISTS `product_image_retirements`;
+
+SET @unmoved_retirements = 0;
+SET @statement = IF(@has_old_retirements, '
+SELECT COUNT(*) INTO @unmoved_retirements
+FROM `product_image_retirements` old_row
+LEFT JOIN `image_retirements` new_row
+  ON new_row.`id` = old_row.`id` AND new_row.`resource` = ''product''
+  AND new_row.`resource_id` = old_row.`product_id`
+  AND new_row.`relative_path` = old_row.`relative_path`
+  AND new_row.`delete_after` = old_row.`delete_after`
+  AND new_row.`needs_review` = old_row.`needs_review`
+WHERE new_row.`id` IS NULL', 'DO 0');
+PREPARE step FROM @statement;
+EXECUTE step;
+DEALLOCATE PREPARE step;
+
+-- MySQL cannot SIGNAL from a prepared statement, so the stop is a deliberate error: reading a table
+-- whose name is the message ("Table '...upgrade_stopped_old_retirement_rows_not_copied' doesn't exist").
+SET @statement = IF(@unmoved_retirements > 0,
+  'SELECT 1 FROM `upgrade_stopped_old_retirement_rows_not_copied`',
+  'DROP TABLE IF EXISTS `product_image_retirements`');
+PREPARE step FROM @statement;
+EXECUTE step;
+DEALLOCATE PREPARE step;
 
 -- Postflight: the rows are still there.
 SELECT COUNT(*) AS community_members_rows_after FROM community_members;

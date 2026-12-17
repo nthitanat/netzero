@@ -76,7 +76,9 @@ async function prepareImage(file) {
 const FILE_PREFIX = /^[A-Za-z0-9_]+$/;
 
 // Creates <directory>/<prefix>_<uuid>.<ext> exclusively: an existing path is never replaced.
-// The staged upload is removed once the new file exists.
+// The staged upload is removed once the new file exists. The validated copy of `file.path` is
+// hard-linked into place, so `file.path` must be on the upload root's filesystem: Multer staging
+// (getStagingRoot()) is; any other caller must copy its file into getStagingRoot() first.
 async function commitImage({ file, directory, prefix }) {
   if (typeof prefix !== 'string' || !FILE_PREFIX.test(prefix)) {
     throw new Error('Invalid image file prefix');
