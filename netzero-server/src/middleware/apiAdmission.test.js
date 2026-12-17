@@ -85,3 +85,31 @@ test('Glocal community reads use the catalog budget', () => {
   expect(admissionFor('POST', base + '/glocal/communities')).toBe('api');
   expect(admissionFor('GET', base + '/glocal/communities/Not A Slug')).toBe('api');
 });
+
+test('course catalog reads use the catalog budget', () => {
+  for (const path of [
+    '/glocal/course-categories',
+    '/glocal/courses',
+    '/glocal/courses/course-007',
+    '/glocal/courses/1'
+  ]) {
+    expect(admissionFor('GET', base + path)).toBe('catalog');
+  }
+  expect(admissionFor('HEAD', base + '/glocal/courses')).toBe('catalog');
+  expect(admissionFor('POST', base + '/glocal/courses')).toBe('api');
+  expect(admissionFor('GET', base + '/glocal/course-categories/x')).toBe('api');
+});
+
+test('course detail budget', () => {
+  for (const path of [
+    '/glocal/courses/..',
+    '/glocal/courses/' + 'a'.repeat(81),
+    '/glocal/courses/a%2Fb',
+    '/glocal/courses/-bad',
+    '/glocal/courses/bad-',
+    '/glocal/courses/'
+  ]) {
+    expect([path, admissionFor('GET', base + path)]).toEqual([path, 'api']);
+  }
+  expect(admissionFor('GET', base + '/glocal/courses/' + 'a'.repeat(80))).toBe('catalog');
+});

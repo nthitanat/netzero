@@ -2,6 +2,7 @@ const { parseClientProof } = require('./authTransport');
 const { verifyAccessToken } = require('../security/jwtProfile');
 const { getAuthProfiles } = require('../config/authProfiles');
 const { isCommunitySlug } = require('../utils/glocalCatalog');
+const { isCoursePublicId } = require('../utils/courseCatalog');
 
 const CATALOG_PRODUCT_ID = /^[1-9]\d{0,14}$/;
 // Binary image reads. The JSON list /products/:id/images is not one of them. The member photo
@@ -27,9 +28,15 @@ function createApiAdmission({ apiLimiter, catalogLimiter, imageLimiter, runtime,
     if (
       req.path === base + '/glocal/products' ||
       req.path === base + '/communities' ||
-      req.path === base + '/glocal/communities'
+      req.path === base + '/glocal/communities' ||
+      req.path === base + '/glocal/course-categories' ||
+      req.path === base + '/glocal/courses'
     ) {
       return true;
+    }
+    const courseDetailPrefix = base + '/glocal/courses/';
+    if (req.path.startsWith(courseDetailPrefix)) {
+      return isCoursePublicId(req.path.slice(courseDetailPrefix.length));
     }
     const glocalCommunityPrefix = base + '/glocal/communities/';
     if (req.path.startsWith(glocalCommunityPrefix)) {

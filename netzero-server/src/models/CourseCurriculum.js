@@ -20,6 +20,9 @@ async function listPublished(courseId, { tx } = {}) {
   );
   const bySection = new Map(sections.map((row) => [row.id, []]));
   for (const row of lessons) {
+    // The join already drops lessons of an unpublished section; a section missing from this
+    // snapshot is skipped rather than thrown on.
+    if (!bySection.has(row.section_id)) continue;
     bySection.get(row.section_id).push({
       lessonId: row.id,
       lessonKey: row.lesson_key,

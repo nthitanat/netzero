@@ -217,6 +217,18 @@ test(
       assert.equal(first.communityNameEn, null);
     });
 
+    await t.test('categories with the same sort order keep their courses together', async () => {
+      await reset();
+      await category(2, 'tie-b', { sortOrder: 1 });
+      await category(3, 'tie-a', { sortOrder: 1 });
+      await course(1, 3);
+      await course(2, 2);
+      await course(3, 3);
+      await course(4, 2);
+      const rows = await Course.listPublic({ limit: 50, offset: 0 });
+      assert.deepEqual(ids(rows), ['course-002', 'course-004', 'course-001', 'course-003']);
+    });
+
     await t.test('filters', async () => {
       await reset();
       await category(1, 'alpha-cat', { sortOrder: 1 });

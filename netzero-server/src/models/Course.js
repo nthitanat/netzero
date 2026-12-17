@@ -119,12 +119,19 @@ async function listPublic(
   }
   if (cuOnly) conditions.push('c.community_id IS NULL');
   const [rows] = await database.execute(
-    `SELECT ${COURSE_COLUMNS} FROM courses c ${PUBLIC_COURSE_JOINS}
+    `SELECT ${COURSE_COLUMNS}, d.has_certificate, d.learning_objectives
+     FROM courses c ${PUBLIC_COURSE_JOINS}
+     LEFT JOIN course_details d ON d.course_id = c.id
      WHERE ${conditions.join(' AND ')}
-     ORDER BY cat.sort_order, c.sort_order, c.id LIMIT ? OFFSET ?`,
+     ORDER BY cat.sort_order, cat.id, c.sort_order, c.id LIMIT ? OFFSET ?`,
     [...values, String(limit), String(offset)]
   );
-  return rows.map(mapCourse);
+  // A list item also carries the two detail fields its card shows.
+  return rows.map((row) => ({
+    ...mapCourse(row),
+    hasCertificate: Boolean(row.has_certificate),
+    learningObjectives: row.learning_objectives ?? null
+  }));
 }
 
 async function findPublicByPublicId(publicId, { tx } = {}) {
