@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-17 Asia/Bangkok
 **Scope:** NetZero server image rules and layer allowances. Server-owned record; the client records link to it.
-**Authority:** The user approved the [community profiles design](../../implementation-plans/2026-12-17-community-profiles-and-glocal-netzero-only-design.md) (section 6) and its [implementation plan](../../implementation-plans/2026-12-17-community-profiles-server-implementation.md). The rules live in the [Images section](../../../GENERAL_ARCHITECTURE.md#images) of the architecture guide.
+**Authority:** The user approved implementation of the [community profiles design](../../implementation-plans/2026-12-17-community-profiles-and-glocal-netzero-only-design.md) (section 6) on 2026-12-17, following its [implementation plan](../../implementation-plans/2026-12-17-community-profiles-server-implementation.md). The rules live in the [Images section](../../../GENERAL_ARCHITECTURE.md#images) of the architecture guide.
 
 ## What changed
 
