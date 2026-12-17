@@ -22,10 +22,12 @@ const COURSE_TABLES = [
   'course_lessons',
   'course_mini_contents'
 ];
-// A statement the insert-only import must never send (M2).
-const FORBIDDEN_STATEMENT = /^\s*(UPDATE|DELETE|REPLACE|INSERT\b[^;]*ON DUPLICATE)/i;
+// A statement the insert-only import must never send (M2), data or schema.
+const FORBIDDEN_STATEMENT =
+  /^\s*(UPDATE|DELETE|REPLACE|TRUNCATE|DROP|ALTER|RENAME\s+TABLE|INSERT\b[^;]*ON DUPLICATE)/i;
 // The same words anywhere in the source text of the service and the five course models.
-const FORBIDDEN_SOURCE = /\b(UPDATE|DELETE|REPLACE)\b|ON\s+DUPLICATE/i;
+const FORBIDDEN_SOURCE =
+  /\b(UPDATE|DELETE|REPLACE|TRUNCATE|DROP|ALTER)\b|ON\s+DUPLICATE|RENAME\s+TABLE/i;
 
 async function listFiles(directory, prefix = '') {
   let entries;

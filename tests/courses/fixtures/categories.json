@@ -1,0 +1,30 @@
+{
+  "categories": [
+    {
+      "slug": "community-sustainability",
+      "name": { "th": "ชุมชนและความยั่งยืน", "en": "Community & Sustainability" },
+      "description": null,
+      "icon": "eco",
+      "order": 1
+    },
+    {
+      "slug": "social-enterprise",
+      "name": { "th": "วิสาหกิจเพื่อสังคม", "en": "Social Enterprise" },
+      "description": null,
+      "icon": "handshake",
+      "order": 2
+    },
+    {
+      "slug": "languages",
+      "name": { "th": "ภาษา", "en": "Languages" },
+      "description": null,
+      "icon": "translate",
+      "order": 3
+    }
+  ],
+  "courses": {
+    "course-001": "community-sustainability",
+    "course-002": "social-enterprise",
+    "chulaxl-CXLHUB00003": "languages"
+  }
+}

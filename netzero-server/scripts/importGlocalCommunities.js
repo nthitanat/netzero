@@ -33,7 +33,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const sharp = require('sharp');
 const config = require('../src/config/env');
-const { getStagingRoot, getUploadRoot } = require('../src/config/uploadRoot');
+const { getStagingRoot } = require('../src/config/uploadRoot');
 const Community = require('../src/models/Community');
 const CommunityProfile = require('../src/models/CommunityProfile');
 const CommunityMember = require('../src/models/CommunityMember');
@@ -49,6 +49,7 @@ const CommunityService = require('../src/services/CommunityService');
 const ProductService = require('../src/services/ProductService');
 const { validateLinkValue } = require('../src/utils/communityLinks');
 const { parseYoutubeKey } = require('../src/utils/youtube');
+const { probeUploadRoot } = require('./lib/probeUploadRoot');
 
 const USAGE =
   'Usage: node scripts/importGlocalCommunities.js --glocal <checkout path> --actor <adminId> ' +
@@ -411,47 +412,6 @@ async function loadActor(actorId) {
     throw new Error(`Actor ${actorId} must be an active admin account`);
   }
   return { userId: account.userId, role: account.role };
-}
-
-const PROBE_HINTS = Object.freeze({
-  EACCES: 'run the import as the API user, or give that user write access to these folders',
-  EPERM: 'run the import as the API user, or give that user write access to these folders',
-  EXDEV: 'the staging folder and communities/ must be on the same file system (hard links)',
-  ENOSPC: 'the upload file system is full',
-  EROFS: 'the upload root is mounted read-only'
-});
-
-// The image store stages each file under getStagingRoot() and commits it with a hard link into
-// the upload root. This does the same with an empty file, then removes both names, so a run that
-// cannot write, link or has no space stops before it writes anything.
-async function probeUploadRoot() {
-  const staging = getStagingRoot();
-  const target = path.join(getUploadRoot(), 'communities');
-  const name = `import_probe_${process.pid}_${crypto.randomUUID()}`;
-  const staged = path.join(staging, name);
-  const linked = path.join(target, name);
-  let step = `create ${staging}`;
-  try {
-    await fs.mkdir(staging, { recursive: true });
-    step = `create ${target}`;
-    await fs.mkdir(target, { recursive: true });
-    step = `write a file in ${staging}`;
-    await fs.writeFile(staged, 'probe', { flag: 'wx' });
-    step = `hard-link it into ${target}`;
-    await fs.link(staged, linked);
-    step = 'remove the probe files';
-    await fs.unlink(linked);
-    await fs.unlink(staged);
-  } catch (error) {
-    await fs.unlink(linked).catch(() => {});
-    await fs.unlink(staged).catch(() => {});
-    const code = error.code ?? 'ERROR';
-    const hint = PROBE_HINTS[code] ? `: ${PROBE_HINTS[code]}` : '';
-    throw new Error(
-      `The upload root check failed (${code}) when trying to ${step}${hint}. Nothing was written. ` +
-        `(${error.message})`
-    );
-  }
 }
 
 async function readJson(file) {

@@ -1,0 +1,150 @@
+[
+  {
+    "id": "course-002",
+    "format": "mini",
+    "communityId": null,
+    "title": { "th": "โลจิสติกส์เพื่อสังคม", "en": "Logistics for Social Enterprises" },
+    "description": { "th": "หน่วยการเรียนรู้สั้น", "en": "A short learning unit" },
+    "video": { "url": "https://youtu.be/Y0N3P0KxNyQ", "duration": "57 min" },
+    "level": "beginner",
+    "language": ["th", "en"],
+    "price": { "amount": 0, "currency": "THB" },
+    "certificate": false,
+    "featured": true,
+    "rating": null,
+    "studentsEnrolled": 0
+  },
+  {
+    "id": "course-001",
+    "communityId": "dot-dot-cafe-community",
+    "title": { "th": "เทศกาลชุมชน", "en": "Community Festival" },
+    "description": { "th": "งานสามวัน", "en": "A three-day festival" },
+    "fullDescription": { "th": "รายละเอียดเต็ม", "en": "The full description" },
+    "learningObjectives": [
+      { "th": "เข้าใจเรื่องราว", "en": "Understand the story" },
+      { "th": "ทดลองทำ", "en": "Try it by hand" }
+    ],
+    "prerequisites": { "th": "ไม่ต้องมีพื้นฐาน", "en": "No prior experience required." },
+    "requirements": { "th": "เสื้อผ้าสบาย", "en": "Comfortable clothes." },
+    "curriculum": [
+      {
+        "sectionId": 1,
+        "title": { "th": "วันที่ 1", "en": "Day 1" },
+        "duration": "13 February",
+        "lessons": [
+          {
+            "lessonId": 1,
+            "title": { "th": "นิทรรศการ", "en": "Exhibition" },
+            "type": "video",
+            "duration": "60 min",
+            "videoUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "thumbnail": "images/courses/lessons/dot-1-1.jpg",
+            "isPreview": true
+          },
+          {
+            "lessonId": 2,
+            "title": { "th": "จุดเล็ก ๆ", "en": "Your Small Dot" },
+            "type": "reading",
+            "duration": "20 min",
+            "isPreview": false
+          }
+        ]
+      },
+      {
+        "sectionId": 2,
+        "title": { "th": "วันที่ 2", "en": "Day 2" },
+        "duration": "14 February",
+        "lessons": [
+          {
+            "lessonId": 3,
+            "title": { "th": "เวิร์กชอป", "en": "Workshop" },
+            "type": "video",
+            "duration": "90 min",
+            "videoUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "thumbnail": "images/courses/lessons/dot-2-1.jpg",
+            "isPreview": false
+          },
+          {
+            "lessonId": 4,
+            "title": { "th": "แบบทดสอบ", "en": "Quiz" },
+            "type": "quiz",
+            "duration": "20 min",
+            "isPreview": false
+          }
+        ]
+      }
+    ],
+    "instructor": {
+      "name": { "th": "ทีมผู้ก่อตั้ง", "en": "Founding Team" },
+      "title": { "th": "ผู้ก่อตั้ง", "en": "Founders" },
+      "bio": { "th": "ประวัติ", "en": "A short bio" },
+      "affiliation": "DOT DOT Cafe & Community",
+      "coursesCount": 1,
+      "studentsCount": 0,
+      "rating": 5,
+      "socialLinks": {}
+    },
+    "duration": { "hours": 24, "sessions": 3 },
+    "level": "beginner",
+    "language": ["th", "en"],
+    "price": { "amount": 0, "currency": "THB" },
+    "topics": [{ "th": "หัวข้อ", "en": "A topic" }],
+    "certificate": false,
+    "maxStudents": 50,
+    "thumbnail": "images/courses/dot-cafe/cover-dot-workshop.jpg",
+    "featured": false,
+    "rating": 5,
+    "studentsEnrolled": 0
+  },
+  {
+    "id": "chulaxl-CXLHUB00003",
+    "communityId": null,
+    "sourceUrl": "https://chulaxlhub.com/courses/CXLHUB00003",
+    "title": { "th": "Thai on Campus", "en": "Thai on Campus" },
+    "description": { "th": "ภาษาไทยในมหาวิทยาลัย", "en": "Thai for campus life" },
+    "fullDescription": { "th": "รายละเอียด", "en": "Details" },
+    "introVideo": {
+      "url": "https://chulaxlhub.com/courses/CXLHUB00003",
+      "duration": "4:45",
+      "external": true
+    },
+    "curriculum": [
+      {
+        "sectionId": 1,
+        "title": { "th": "Thai on Campus", "en": "Thai on Campus" },
+        "duration": "51 min",
+        "lessons": [
+          {
+            "lessonId": 1,
+            "title": { "th": "Pre-Test Quiz", "en": "Pre-Test Quiz" },
+            "type": "quiz",
+            "duration": "10 questions",
+            "isPreview": false
+          },
+          {
+            "lessonId": 2,
+            "title": { "th": "Greetings", "en": "Greetings" },
+            "type": "video",
+            "duration": "4:45",
+            "isPreview": false
+          }
+        ]
+      }
+    ],
+    "instructor": {
+      "name": { "th": "คณาจารย์", "en": "Academic Staff" },
+      "title": { "th": "คณะอักษรศาสตร์", "en": "Faculty of Arts" },
+      "affiliation": "Chulalongkorn University"
+    },
+    "duration": { "minutes": 51, "sessions": 10 },
+    "level": "beginner",
+    "language": ["en"],
+    "price": { "amount": 0, "currency": "THB" },
+    "certificate": false,
+    "thumbnail": "images/courses/thai-on-campus.png",
+    "banner": "images/branding/asem-lifelong-learning.png",
+    "featured": false,
+    "rating": null,
+    "studentsEnrolled": null
+  }
+]
