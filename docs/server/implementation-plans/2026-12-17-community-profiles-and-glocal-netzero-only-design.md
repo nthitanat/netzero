@@ -401,6 +401,7 @@ The `/members/:userId` paths are replaced. NetZero's client changes in the same 
   - Past one hour without NetZero, the list or detail shows the unavailable state (C14).
 - **Mapping (C7).** Product images, member photos, community images and video thumbnails are accepted only under `GLOCAL_CATALOG_NETZERO_PUBLIC_BASE_URL`. Glocal builds the embed URL from the YouTube key; a video without a NetZero thumbnail shows a placeholder, never an image from YouTube's host. The register button comes from `registrationOpen`, "Learn more" from the `learn_more` link, and other public links appear as a list below the story (C9). The types drop stats, contact and announcements.
 - **Products.** Every product card, `ItemCard` included, shows the placeholder image when a product has none.
+- **Placeholder (user decision, 2026-12-17).** When NetZero has no image for a slot, Glocal shows one general placeholder image served from Glocal's own public folder, with empty alt text. No other host and no per-category stock images.
 - **Events.** None shown (U3).
 
 ## 10. Importing Glocal's current content
