@@ -65,11 +65,12 @@ export const communitiesService = {
   },
 
   /**
-   * Adds a member: an existing account by exact email, or a profile-only member (no account, role member).
+   * Adds a member: an existing account by exact email, or a profile-only member (no account, role member); the profile's fields
+   * (displayName and optional title, occupation, expertise, ...) are posted flat, with no wrapper.
    * @param {{ email: string, role: 'head' | 'member' } | { profile: object }} member
    */
   addMember(communityId, member) {
-    const body = member.profile ? { profile: member.profile } : { email: member.email, role: member.role };
+    const body = member.profile ? { ...member.profile } : { email: member.email, role: member.role };
     return request(() => axiosInstance.post(`${baseUrl}/${communityId}/members`, body));
   },
 

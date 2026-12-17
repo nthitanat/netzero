@@ -161,12 +161,12 @@ test('fetchMemberPhoto rejects with an ApiError carrying the status', async () =
   await expect(communitiesService.fetchMemberPhoto(3, 12)).rejects.toMatchObject({ statusCode: 404, message: 'No photo' });
 });
 
-test('addMember with a profile posts no email and no role', async () => {
+test('addMember with a profile posts the profile fields flat, with no email and no wrapper', async () => {
   axiosInstance.post.mockResolvedValue(ok);
   const profile = { displayName: { th: 'ก', en: 'A' } };
 
   await communitiesService.addMember(3, { profile });
 
-  expect(axiosInstance.post).toHaveBeenCalledWith(`${base}/3/members`, { profile });
-  expect(Object.keys(axiosInstance.post.mock.calls[0][1])).toEqual(['profile']);
+  expect(axiosInstance.post).toHaveBeenCalledWith(`${base}/3/members`, { displayName: { th: 'ก', en: 'A' } });
+  expect(Object.keys(axiosInstance.post.mock.calls[0][1])).toEqual(['displayName']);
 });
