@@ -14,6 +14,7 @@ const IMAGE_FORMATS = Object.freeze({
 const MAX_IMAGE_PIXELS = 40_000_000;
 const MAX_IMAGE_FRAMES = 128;
 const GENERATED_UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const PATH_SEGMENT = /^[A-Za-z0-9_-]+$/;
 const retiredPatterns = new Map();
 
 function resolveStoragePath(relativePath) {
@@ -72,9 +73,14 @@ async function prepareImage(file) {
   }
 }
 
+const FILE_PREFIX = /^[A-Za-z0-9_]+$/;
+
 // Creates <directory>/<prefix>_<uuid>.<ext> exclusively: an existing path is never replaced.
 // The staged upload is removed once the new file exists.
 async function commitImage({ file, directory, prefix }) {
+  if (typeof prefix !== 'string' || !FILE_PREFIX.test(prefix)) {
+    throw new Error('Invalid image file prefix');
+  }
   const targetDirectory = resolveStoragePath(directory);
   const { validatedPath, format, width, height } = await prepareImage(file);
   try {
@@ -83,8 +89,16 @@ async function commitImage({ file, directory, prefix }) {
       targetDirectory,
       `${prefix}_${crypto.randomUUID()}.${format.extension}`
     );
-    // rename() would silently overwrite an existing file; COPYFILE_EXCL fails with EEXIST.
-    await fs.copyFile(validatedPath, destination, fs.constants.COPYFILE_EXCL);
+    // The name is built from a checked prefix, so it cannot leave the target directory; check
+    // the result anyway, because a file written outside it could not be tracked or removed.
+    if (path.dirname(destination) !== targetDirectory) {
+      throw new Error('Invalid image storage path');
+    }
+    // rename() would silently overwrite an existing file. link() fails with EEXIST just as
+    // exclusively, and the destination never exists half written: it appears complete, as a
+    // second name for the validated file, which sits on the same filesystem (staging is inside
+    // the upload root). The validated name is removed once the link exists.
+    await fs.link(validatedPath, destination);
     let stats;
     try {
       stats = await fs.stat(destination);
@@ -92,7 +106,7 @@ async function commitImage({ file, directory, prefix }) {
         if (error.code !== 'ENOENT') throw error;
       });
     } catch (error) {
-      // The copy is ours: this call just created it, so it may be removed.
+      // The link is ours: this call just created it, so it may be removed.
       await fs.unlink(destination).catch(() => {});
       throw error;
     }
@@ -129,9 +143,16 @@ async function discardUploads(files) {
   );
 }
 
-// A resource registers what its generated names look like, so retirement can only ever
-// remove files this service created. test(parts, resourceId) receives relativePath.split('/').
+// A resource registers once, at module load, what its generated names look like, so retirement
+// can only ever remove files this service created. `resource` is the first segment of its paths
+// (the folder under the upload root). test(parts, resourceId) receives relativePath.split('/').
 function registerRetiredPattern(resource, test) {
+  if (typeof resource !== 'string' || !PATH_SEGMENT.test(resource) || typeof test !== 'function') {
+    throw new TypeError('A retired image pattern needs a folder name and a test function');
+  }
+  if (retiredPatterns.has(resource)) {
+    throw new Error(`Retired image pattern already registered for ${resource}`);
+  }
   retiredPatterns.set(resource, test);
 }
 
@@ -139,13 +160,31 @@ function generatedName(prefix, extensions = 'jpg|png|gif|webp') {
   return new RegExp(`^${prefix}_${GENERATED_UUID}\\.(${extensions})$`);
 }
 
+// Removes a retired file. Returns false when the path is not one this resource generated (the
+// caller keeps the record for review); throws for a resource nothing registered.
 async function discardRetiredImage({ resource, resourceId, relativePath }) {
   const matches = retiredPatterns.get(resource);
+  if (!matches) {
+    throw Object.assign(new Error(`No retired image pattern registered for ${resource}`), {
+      code: 'UNREGISTERED_IMAGE_RESOURCE'
+    });
+  }
+  if (typeof relativePath !== 'string') return false;
   const parts = relativePath.split('/');
-  if (!matches || parts[0] !== resource || !matches(parts, resourceId)) return false;
+  // Every segment is a plain name: no empty, `.` or `..` segment, so the path cannot leave
+  // <root>/<resource>/ however the pattern is written.
+  if (
+    parts.length < 2 ||
+    parts[0] !== resource ||
+    !parts.every((part) => part !== '' && part !== '.' && part !== '..') ||
+    !matches(parts, resourceId)
+  ) {
+    return false;
+  }
 
   const root = await fs.realpath(getUploadRoot());
   const filePath = path.join(root, relativePath);
+  if (!filePath.startsWith(path.join(root, resource) + path.sep)) return false;
   try {
     if ((await fs.realpath(path.dirname(filePath))) !== path.dirname(filePath)) return false;
     const stats = await fs.lstat(filePath);

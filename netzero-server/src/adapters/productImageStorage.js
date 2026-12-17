@@ -127,22 +127,12 @@ imageFileStore.registerRetiredPattern('products', (parts, productId) => {
   return imageFileStore.generatedName(prefix).test(filename);
 });
 
-// Kept for the retirement service until it moves to the shared store.
-function discardRetiredImage({ productId, relativePath }) {
-  return imageFileStore.discardRetiredImage({
-    resource: 'products',
-    resourceId: productId,
-    relativePath
-  });
-}
-
 module.exports = {
   findImage,
   listImages,
   commitUpload,
   discardUploads,
   discardStoredImage,
-  discardRetiredImage,
   resolveStoragePath,
   getUploadRoot
 };

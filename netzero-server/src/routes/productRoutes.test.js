@@ -191,23 +191,36 @@ test('stored ownership denial happens before the uploader processes an invalid m
 
 test('upload admission runs before parsing', async () => {
   const fs = require('node:fs');
+  const os = require('node:os');
+  const config = require('../config/env');
   const { getStagingRoot } = require('../config/uploadRoot');
   const { applicationError } = require('../errors/applicationError');
-  const staged = () =>
-    fs.existsSync(getStagingRoot()) ? fs.readdirSync(getStagingRoot()).length : 0;
-  const before = staged();
-  ProductService.authorizeProductImageUpload.mockRejectedValue(
-    applicationError('EXTERNAL', 'Product image uploads are paused for image metadata migration')
-  );
-  const response = await request(app)
-    .post('/api/v1/products/2/upload/images')
-    .attach('images', Buffer.from('not parsed'), { filename: 'a.png', contentType: 'image/png' });
-  expect(response.status).toBe(503);
-  expect(ProductService.authorizeProductImageUpload).toHaveBeenCalledWith(
-    { actor: expect.objectContaining({ userId: 7 }), productId: 2 },
-    undefined
-  );
-  expect(staged()).toBe(before);
+  // A temporary root: the test must never touch the real ./files tree.
+  const originalUploadDir = config.upload.dir;
+  const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'netzero-product-routes-'));
+  config.upload.dir = temporaryRoot;
+  try {
+    const staged = () =>
+      fs.existsSync(getStagingRoot()) ? fs.readdirSync(getStagingRoot()).length : 0;
+    expect(getStagingRoot().startsWith(temporaryRoot)).toBe(true);
+    const before = staged();
+    ProductService.authorizeProductImageUpload.mockRejectedValue(
+      applicationError('EXTERNAL', 'Product image uploads are paused for image metadata migration')
+    );
+    const response = await request(app)
+      .post('/api/v1/products/2/upload/images')
+      .attach('images', Buffer.from('not parsed'), { filename: 'a.png', contentType: 'image/png' });
+    expect(response.status).toBe(503);
+    expect(ProductService.authorizeProductImageUpload).toHaveBeenCalledWith(
+      { actor: expect.objectContaining({ userId: 7 }), productId: 2 },
+      undefined
+    );
+    expect(staged()).toBe(before);
+    expect(fs.readdirSync(temporaryRoot)).toEqual([]);
+  } finally {
+    config.upload.dir = originalUploadDir;
+    fs.rmSync(temporaryRoot, { recursive: true, force: true });
+  }
 });
 
 test('upload quota is shared', async () => {

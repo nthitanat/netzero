@@ -4,6 +4,7 @@ const path = require('path');
 const sharp = require('sharp');
 const config = require('../config/env');
 const imageStorage = require('./productImageStorage');
+const store = require('./imageFileStore');
 
 let uploadRoot;
 let originalUploadDir;
@@ -118,14 +119,19 @@ test('retirement removes only generated product names through the shared store',
   await fs.writeFile(path.join(directory, 'cover_2.png'), 'legacy');
 
   expect(
-    await imageStorage.discardRetiredImage({ productId: 2, relativePath: 'products/cover/2/cover_2.png' })
+    await store.discardRetiredImage({ resource: 'products', resourceId: 2, relativePath: 'products/cover/2/cover_2.png' })
   ).toBe(false);
   expect(
-    await imageStorage.discardRetiredImage({ productId: 3, relativePath: `products/cover/2/${generated}` })
+    await store.discardRetiredImage({ resource: 'products', resourceId: 3, relativePath: `products/cover/2/${generated}` })
   ).toBe(false);
   expect(
-    await imageStorage.discardRetiredImage({ productId: 2, relativePath: `products/cover/2/${generated}` })
+    await store.discardRetiredImage({ resource: 'products', resourceId: 2, relativePath: `products/cover/2/${generated}` })
   ).toBe(true);
   await expect(fs.access(path.join(directory, generated))).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await fs.readFile(path.join(directory, 'cover_2.png'), 'utf8')).toBe('legacy');
+});
+
+test('the adapter registers its retirement rule once and no longer wraps the store', () => {
+  expect(imageStorage.discardRetiredImage).toBeUndefined();
+  expect(() => store.registerRetiredPattern('products', () => true)).toThrow(/already registered/);
 });

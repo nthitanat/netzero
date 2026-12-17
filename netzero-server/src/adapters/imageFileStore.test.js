@@ -72,6 +72,35 @@ test('never replaces an existing file', async () => {
   expect(await fs.readdir(directory)).toEqual([`cover_2_${fixedId}.jpg`]);
 });
 
+test('commits with an exclusive link instead of a copy and leaves no validated file behind', async () => {
+  const link = jest.spyOn(fs, 'link');
+  const copy = jest.spyOn(fs, 'copyFile');
+  const file = await stage('h.upload', await redJpeg());
+  const committed = await store.commitImage({ file, directory: 'products/cover/3', prefix: 'cover_3' });
+
+  expect(copy).not.toHaveBeenCalled();
+  expect(link).toHaveBeenCalledTimes(1);
+  const [source, destination] = link.mock.calls[0];
+  expect(source).toMatch(/\.validated-/);
+  expect(destination).toBe(path.join(uploadRoot, committed.storagePath));
+  const directory = path.join(uploadRoot, 'products/cover/3');
+  expect(await fs.readdir(directory)).toEqual([path.basename(committed.storagePath)]);
+  expect((await fs.readdir(uploadRoot)).filter((name) => name.includes('validated'))).toEqual([]);
+});
+
+test.each(['', 'a/b', '../x', 'a.b', 'a b', 'ก', 'a\\b', 'a\u0000b'])(
+  'commitImage rejects the prefix %j',
+  async (prefix) => {
+    const file = await stage('i.upload', await redJpeg());
+    await expect(
+      store.commitImage({ file, directory: 'products/cover/3', prefix })
+    ).rejects.toThrow('Invalid image file prefix');
+    await expect(fs.access(path.join(uploadRoot, 'products'))).rejects.toMatchObject({
+      code: 'ENOENT'
+    });
+  }
+);
+
 test('rejects a non-image as INVALID_IMAGE', async () => {
   const file = await stage('c.upload', 'not an image');
   await expect(
@@ -141,7 +170,8 @@ test('discardStoredImage and discardUploads tolerate files that are already gone
 describe('discardRetiredImage', () => {
   const id = '11111111-2222-4333-8444-555555555555';
 
-  beforeEach(() => {
+  beforeAll(() => {
+    store.registerRetiredPattern('permissive', () => true);
     store.registerRetiredPattern('widgets', (parts, resourceId) => {
       const [, directoryId, filename] = parts;
       return (
@@ -178,13 +208,6 @@ describe('discardRetiredImage', () => {
         relativePath: `widgets/6/widget_${id}.jpg`
       })
     ).resolves.toBe(false);
-    await expect(
-      store.discardRetiredImage({
-        resource: 'unregistered',
-        resourceId: 5,
-        relativePath: `widgets/5/widget_${id}.jpg`
-      })
-    ).resolves.toBe(false);
     await expect(fs.access(legacy)).resolves.toBeUndefined();
     await expect(fs.access(other)).resolves.toBeUndefined();
     await expect(fs.access(generated)).resolves.toBeUndefined();
@@ -219,5 +242,40 @@ describe('discardRetiredImage', () => {
       })
     ).resolves.toBe(false);
     await expect(fs.access(real)).resolves.toBeUndefined();
+  });
+
+  test('refuses an unregistered resource and a duplicate registration', async () => {
+    await expect(
+      store.discardRetiredImage({
+        resource: 'unregistered',
+        resourceId: 5,
+        relativePath: `unregistered/5/widget_${id}.jpg`
+      })
+    ).rejects.toMatchObject({ code: 'UNREGISTERED_IMAGE_RESOURCE' });
+    expect(() => store.registerRetiredPattern('widgets', () => true)).toThrow(/already registered/);
+    expect(() => store.registerRetiredPattern('', () => true)).toThrow();
+    expect(() => store.registerRetiredPattern('bad/name', () => true)).toThrow();
+    expect(() => store.registerRetiredPattern('ok', 'not a function')).toThrow();
+  });
+
+  test.each([
+    ['an empty segment', `widgets//5/widget_${id}.jpg`],
+    ['a dot segment', `widgets/./5/widget_${id}.jpg`],
+    ['a dot-dot segment', `widgets/5/../5/widget_${id}.jpg`],
+    ['an escape through the resource', `widgets/../widgets/5/widget_${id}.jpg`],
+    ['a leading slash', `/widgets/5/widget_${id}.jpg`],
+    ['a trailing slash', `widgets/5/widget_${id}.jpg/`],
+    ['an empty path', ''],
+    ['a path outside the resource', `other/5/widget_${id}.jpg`]
+  ])('retirement refuses %s even when the pattern accepts everything', async (_name, relativePath) => {
+    const outside = await place(`widgets/5/widget_${id}.jpg`);
+    await expect(
+      store.discardRetiredImage({
+        resource: relativePath.startsWith('other/') ? 'permissive' : 'widgets',
+        resourceId: 5,
+        relativePath
+      })
+    ).resolves.toBe(false);
+    await expect(fs.access(outside)).resolves.toBeUndefined();
   });
 });

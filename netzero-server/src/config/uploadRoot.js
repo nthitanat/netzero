@@ -8,7 +8,7 @@ function getUploadRoot() {
     : path.resolve(__dirname, '../../', config.upload.dir);
 }
 
-// Uploads wait here, inside the root so the final commit stays on one volume.
+// Uploads wait here, inside the root, so the final commit (a hard link) stays on one filesystem.
 function getStagingRoot() {
   return path.join(getUploadRoot(), 'staging');
 }
