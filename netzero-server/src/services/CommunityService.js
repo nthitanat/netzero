@@ -4,7 +4,7 @@ const CommunityMember = require('../models/CommunityMember');
 const CommunityImage = require('../models/CommunityImage');
 const User = require('../models/User');
 const imageStorage = require('../adapters/communityImageStorage');
-const { recordImageRetirement } = require('./ImageRetirementService');
+const { removeImageRow } = require('./CommunityImageService');
 const { withTransaction } = require('../config/database');
 const { applicationError } = require('../errors/applicationError');
 const { getCommunityRole, assertCanUseCommunity } = require('./CommunityAccessService');
@@ -216,24 +216,6 @@ function isOnlyHidingSelf(updates, hasMemberAgreed) {
   return keys.length === 1 && updates.showOnGlocal === false && !hasMemberAgreed;
 }
 
-// Removes a person image row that nothing references any more, and queues its file for removal.
-// Call after the member row stops pointing at it (the foreign key refuses otherwise).
-async function removePhotoRow({ communityId, imageId }, { tx }) {
-  const image = await CommunityImage.findById({ communityId, imageId }, { tx, lock: 'update' });
-  if (!image) return;
-  await CommunityImage.deleteById({ communityId, imageId }, { tx });
-  if (config.communityImages.retirementEnabled) {
-    await recordImageRetirement(
-      {
-        resource: 'community',
-        resourceId: communityId,
-        relativePath: image.relativePath
-      },
-      { tx }
-    );
-  }
-}
-
 async function updateMember({ actor, communityId, memberId, updates, hasMemberAgreed }, context) {
   return withTransaction(async (tx) => {
     const { community, activeHeadIds, target, canManageMembers, isSelf } = await lockMemberChange(
@@ -295,7 +277,7 @@ async function deleteMemberRow(target, { tx }) {
   const { communityId, memberId } = target;
   await CommunityMember.deleteById({ communityId, memberId }, { tx });
   if (target.photoImageId) {
-    await removePhotoRow({ communityId, imageId: target.photoImageId }, { tx });
+    await removeImageRow({ communityId, imageId: target.photoImageId, role: 'person' }, { tx });
   }
 }
 
@@ -449,7 +431,7 @@ async function uploadMemberPhoto({ actor, communityId, memberId, file }, context
         { tx }
       );
       if (target.photoImageId) {
-        await removePhotoRow({ communityId, imageId: target.photoImageId }, { tx });
+        await removeImageRow({ communityId, imageId: target.photoImageId, role: 'person' }, { tx });
       }
       return {
         // The stored version, read in this transaction, versions the URL in the response.
@@ -496,7 +478,7 @@ async function removeMemberPhoto({ actor, communityId, memberId }, context) {
       { communityId, memberId, updates: { photoImageId: null } },
       { tx }
     );
-    await removePhotoRow({ communityId, imageId: target.photoImageId }, { tx });
+    await removeImageRow({ communityId, imageId: target.photoImageId, role: 'person' }, { tx });
     return presentMember(
       await CommunityMember.findMemberById({ communityId, memberId }, { tx }),
       actor

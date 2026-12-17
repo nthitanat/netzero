@@ -1,6 +1,7 @@
 const Joi = require('joi');
 const { LINK_KINDS, validateLinkValue, hasControlCharacters } = require('../utils/communityLinks');
 const { parseYoutubeKey } = require('../utils/youtube');
+const { imageVersionQuery } = require('../utils/imageVersionQuery');
 
 const positiveId = Joi.number().integer().positive();
 // TEXT columns hold 65,535 bytes; four bytes a character leaves room for 15,000 characters.
@@ -19,6 +20,10 @@ const videoParams = Joi.object({
 const linkParams = Joi.object({
   communityId: positiveId.required(),
   linkId: positiveId.required()
+});
+const communityImageParams = Joi.object({
+  communityId: positiveId.required(),
+  imageId: positiveId.required()
 });
 
 // A text may be cleared with '' or null. Each language is optional, so a save names only the
@@ -71,13 +76,16 @@ const videoUpdateBody = Joi.object({ url: videoUrl, title: titleUpdate }).min(1)
 
 const linkKind = Joi.string().valid(...LINK_KINDS);
 const linkValue = Joi.string().trim().min(1).max(500);
-const linkLabel = bilingual(100)
-  .allow(null)
-  .custom((value, helpers) =>
-    hasControlCharacters(value?.th) || hasControlCharacters(value?.en)
-      ? helpers.message('Link label must not contain control characters')
-      : value
-  );
+// A bilingual text shown as a line (a link label, an image's alt text) holds no control characters.
+const singleLine = (max, label) =>
+  bilingual(max)
+    .allow(null)
+    .custom((value, helpers) =>
+      hasControlCharacters(value?.th) || hasControlCharacters(value?.en)
+        ? helpers.message(`${label} must not contain control characters`)
+        : value
+    );
+const linkLabel = singleLine(100, 'Link label');
 
 function checkLinkValue(body, helpers) {
   const problem = validateLinkValue(body.kind, body.value);
@@ -102,6 +110,13 @@ const linkUpdateBody = Joi.object({
     body.kind !== undefined && body.value !== undefined ? checkLinkValue(body, helpers) : body
   );
 
+// The gallery order lists every gallery image once; the service answers 409 for any other list.
+const galleryOrderBody = Joi.object({
+  imageIds: Joi.array().items(positiveId).max(500).required()
+});
+// The image's alt text: `null` clears both languages, an empty or missing side is stored as null.
+const imageAltBody = Joi.object({ alt: singleLine(255, 'Alt text').required() });
+
 // The service compares the list with the stored items, so a duplicate or a missing id is its 409.
 const orderBody = Joi.object({ ids: Joi.array().items(positiveId).max(500).required() });
 
@@ -110,6 +125,8 @@ module.exports = {
   timelineItemParams,
   videoParams,
   linkParams,
+  communityImageParams,
+  imageVersionQuery,
   profileBody,
   glocalBody,
   timelineCreateBody,
@@ -118,5 +135,7 @@ module.exports = {
   videoUpdateBody,
   linkCreateBody,
   linkUpdateBody,
-  orderBody
+  orderBody,
+  galleryOrderBody,
+  imageAltBody
 };

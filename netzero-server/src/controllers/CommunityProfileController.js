@@ -1,10 +1,13 @@
 const CommunityProfileService = require('../services/CommunityProfileService');
 const { sendSuccess } = require('../middleware/response');
+const { sendImage } = require('../middleware/imageResponse');
 const {
   serializeEditorPayload,
   serializeTimelineItem,
   serializeVideo,
-  serializeLink
+  serializeLink,
+  serializeImageRow,
+  serializeUploadedImage
 } = require('./communityProfileSerializer');
 
 // The API sends a text as { th, en }; the service takes a Thai and an English field. Only the
@@ -178,6 +181,149 @@ const links = itemHandlers({
   label: 'Link'
 });
 
+// ---- Images ----
+
+// Admission runs before the multipart parser stores anything. One handler per kind of image, so
+// the route says what it stores: the gallery's count and an item's existence are checked here.
+function admission(role) {
+  return async function admitUpload(req, res, next) {
+    const { communityId, itemId, videoId } = req.validated.params;
+    await CommunityProfileService.authorizeCommunityImageUpload(
+      { actor: req.user, communityId, role, ownerId: itemId ?? videoId },
+      req.executionContext
+    );
+    return next();
+  };
+}
+
+function uploadedFiles(req) {
+  return req.files ?? (req.file ? [req.file] : []);
+}
+
+async function uploadCover(req, res) {
+  const { communityId } = req.validated.params;
+  const { image, file } = await CommunityProfileService.uploadCover(
+    { actor: req.user, communityId, files: uploadedFiles(req) },
+    req.executionContext
+  );
+  return sendSuccess(res, {
+    message: 'Community cover uploaded successfully',
+    data: { communityId, ...serializeUploadedImage(image, file) }
+  });
+}
+
+async function uploadGalleryImages(req, res) {
+  const { communityId } = req.validated.params;
+  const results = await CommunityProfileService.uploadGalleryImages(
+    { actor: req.user, communityId, files: uploadedFiles(req) },
+    req.executionContext
+  );
+  const files = results.map(({ image, file }) => serializeUploadedImage(image, file));
+  return sendSuccess(res, {
+    message: 'Community gallery images uploaded successfully',
+    data: { communityId, files, totalFiles: files.length }
+  });
+}
+
+async function reorderGallery(req, res) {
+  const images = await CommunityProfileService.reorderGallery(
+    {
+      actor: req.user,
+      communityId: req.validated.params.communityId,
+      imageIds: req.validated.body.imageIds
+    },
+    req.executionContext
+  );
+  return sendSuccess(res, {
+    message: 'Gallery order updated successfully',
+    data: images.map(serializeImageRow),
+    count: images.length
+  });
+}
+
+async function updateImageAlt(req, res) {
+  const { communityId, imageId } = req.validated.params;
+  const image = await CommunityProfileService.updateImageAlt(
+    { actor: req.user, communityId, imageId, updates: mapBilingual(req.validated.body, 'alt') },
+    req.executionContext
+  );
+  return sendSuccess(res, {
+    message: 'Image alt text updated successfully',
+    data: serializeImageRow(image)
+  });
+}
+
+async function deleteGalleryImage(req, res) {
+  const { communityId, imageId } = req.validated.params;
+  await CommunityProfileService.deleteGalleryImage(
+    { actor: req.user, communityId, imageId },
+    req.executionContext
+  );
+  return sendSuccess(res, { message: 'Image deleted successfully' });
+}
+
+// The two item images answer alike: the stored image and the item it now belongs to.
+function itemImageHandlers({ service, idParam, serializeItem, label }) {
+  return {
+    async upload(req, res) {
+      const { communityId } = req.validated.params;
+      const { image, file, item } = await CommunityProfileService[service.upload](
+        {
+          actor: req.user,
+          communityId,
+          [idParam]: req.validated.params[idParam],
+          files: uploadedFiles(req)
+        },
+        req.executionContext
+      );
+      return sendSuccess(res, {
+        message: `${label} image uploaded successfully`,
+        data: { communityId, ...serializeUploadedImage(image, file), item: serializeItem(item) }
+      });
+    },
+    async remove(req, res) {
+      const item = await CommunityProfileService[service.remove](
+        {
+          actor: req.user,
+          communityId: req.validated.params.communityId,
+          [idParam]: req.validated.params[idParam]
+        },
+        req.executionContext
+      );
+      return sendSuccess(res, {
+        message: `${label} image removed successfully`,
+        data: serializeItem(item)
+      });
+    }
+  };
+}
+
+const timelineImage = itemImageHandlers({
+  service: { upload: 'uploadTimelineImage', remove: 'removeTimelineImage' },
+  idParam: 'itemId',
+  serializeItem: serializeTimelineItem,
+  label: 'Timeline item'
+});
+const videoThumbnail = itemImageHandlers({
+  service: { upload: 'uploadVideoThumbnail', remove: 'removeVideoThumbnail' },
+  idParam: 'videoId',
+  serializeItem: serializeVideo,
+  label: 'Video thumbnail'
+});
+
+// Public and cacheable, so the 404 for a missing, hidden or archived image is set no-store first
+// and `sendImage` replaces it with the public cache header only when it serves a file.
+async function sendPublicImage(req, res, next) {
+  res.setHeader('Cache-Control', 'no-store');
+  const { communityId, imageId } = req.validated.params;
+  const image = await CommunityProfileService.getPublicImage(
+    { communityId, imageId },
+    req.executionContext
+  );
+  req.executionContext?.signal?.throwIfAborted();
+  return sendImage(res, next, { image, missingMessage: 'Image file not found' });
+}
+
 module.exports = {
   getProfile,
   updateProfile,
@@ -193,5 +339,19 @@ module.exports = {
   createLink: links.create,
   updateLink: links.update,
   deleteLink: links.remove,
-  reorderLinks: links.reorder
+  reorderLinks: links.reorder,
+  admitImageUpload: admission('cover'),
+  admitGalleryUpload: admission('gallery'),
+  admitTimelineImageUpload: admission('timeline'),
+  admitVideoThumbnailUpload: admission('video_thumbnail'),
+  uploadCover,
+  uploadGalleryImages,
+  reorderGallery,
+  updateImageAlt,
+  deleteGalleryImage,
+  uploadTimelineImage: timelineImage.upload,
+  removeTimelineImage: timelineImage.remove,
+  uploadVideoThumbnail: videoThumbnail.upload,
+  removeVideoThumbnail: videoThumbnail.remove,
+  sendPublicImage
 };

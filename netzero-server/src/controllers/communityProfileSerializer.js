@@ -41,6 +41,20 @@ function serializeImageRow(image) {
   };
 }
 
+// An upload's answer for one stored image: the image object, and what was written to disk.
+function serializeUploadedImage(image, file) {
+  const { id, url, version } = imageFields(image);
+  return {
+    id,
+    filename: file.filename,
+    url,
+    version,
+    size: file.size,
+    mimetype: file.mimetype,
+    image: serializeImageRow(image)
+  };
+}
+
 function serializeTimelineItem(item) {
   return {
     id: item.id,
@@ -111,5 +125,7 @@ module.exports = {
   serializeEditorPayload,
   serializeTimelineItem,
   serializeVideo,
-  serializeLink
+  serializeLink,
+  serializeImageRow,
+  serializeUploadedImage
 };

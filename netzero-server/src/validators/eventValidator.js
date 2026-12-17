@@ -1,11 +1,10 @@
 const Joi = require('joi');
 const config = require('../config/env');
+const { imageVersionQuery } = require('../utils/imageVersionQuery');
 
 const MAX_PAGE_SIZE = config.pagination.maxPageSize;
 const EVENT_STATUSES = Object.freeze(['active', 'cancelled', 'completed']);
 const eventIdParams = Joi.object({ id: Joi.number().integer().positive().required() });
-// The cache-busting version in image URLs; the lookup ignores it.
-const imageVersionQuery = Joi.object({ v: Joi.number().integer().positive() });
 const categoryParams = Joi.object({ category: Joi.string().trim().min(1).required() });
 const eventNameParams = Joi.object({ name: Joi.string().trim().min(1).required() });
 const eventPageQuery = Joi.object({

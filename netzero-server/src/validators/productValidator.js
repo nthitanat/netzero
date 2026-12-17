@@ -1,6 +1,7 @@
 const Joi = require('joi');
 const config = require('../config/env');
 const { GLOCAL_CATEGORIES } = require('../utils/glocalCatalog');
+const { imageVersionQuery } = require('../utils/imageVersionQuery');
 
 const MAX_PAGE_SIZE = config.pagination.maxPageSize;
 const PRODUCT_TYPES = Object.freeze(['market', 'willing', 'barter']);
@@ -10,8 +11,6 @@ const MAX_CATEGORY_LENGTH = 100;
 const categoryFilter = Joi.string().max(MAX_CATEGORY_LENGTH);
 const productOffset = Joi.number().integer().min(0).max(config.productPagination.maxOffset);
 const productIdParams = Joi.object({ id: Joi.number().integer().positive().required() });
-// The cache-busting version in image URLs; the lookup ignores it.
-const imageVersionQuery = Joi.object({ v: Joi.number().integer().positive() });
 const productImageParams = Joi.object({
   id: Joi.number().integer().positive().required(),
   imageId: Joi.number().integer().positive().required()

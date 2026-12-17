@@ -56,6 +56,31 @@ async function insert(
   return result.insertId;
 }
 
+// A new file for an existing row (a cover, a timeline image or a video thumbnail): the row keeps
+// its id and alt text, and its version rises so the image URL changes. The caller retires the old
+// file.
+async function replaceFile(
+  { communityId, imageId, relativePath, mimetype, size, width, height, uploadedBy },
+  { tx } = {}
+) {
+  const database = tx || pool;
+  const [result] = await database.execute(
+    'UPDATE community_images SET relative_path = ?, mime_type = ?, size_bytes = ?, width = ?, ' +
+      'height = ?, uploaded_by = ?, version = version + 1 WHERE community_id = ? AND id = ?',
+    [
+      relativePath,
+      mimetype,
+      size,
+      width ?? null,
+      height ?? null,
+      uploadedBy ?? null,
+      communityId,
+      imageId
+    ]
+  );
+  return result.affectedRows > 0;
+}
+
 async function findById({ communityId, imageId }, { tx, lock } = {}) {
   const suffix = lockSuffix(lock, tx);
   const database = tx || pool;
@@ -151,6 +176,7 @@ async function deleteById({ communityId, imageId }, { tx } = {}) {
 
 module.exports = {
   insert,
+  replaceFile,
   findById,
   listForCommunity,
   listGallery,

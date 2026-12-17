@@ -93,6 +93,7 @@ const memberRow = (memberId, overrides = {}) => ({
 const plainImage = {
   imageId: 70,
   communityId: 1,
+  role: 'person',
   relativePath: 'communities/1/person/person_old.jpg'
 };
 const file = { path: '/uploads/staging/x.upload', mimetype: 'image/png' };
@@ -118,7 +119,7 @@ beforeEach(() => {
   CommunityMember.insertProfile.mockResolvedValue(21);
   CommunityMember.findRole.mockResolvedValue(null);
   CommunityImage.findById.mockImplementation(async ({ imageId }) =>
-    imageId === 70 ? plainImage : { imageId, communityId: 1, relativePath: 'x', version: 1 }
+    imageId === 70 ? plainImage : { imageId, communityId: 1, role: 'person', relativePath: 'x', version: 1 }
   );
   CommunityImage.insert.mockResolvedValue(71);
   CommunityImage.deleteById.mockResolvedValue(true);

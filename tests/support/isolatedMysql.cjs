@@ -131,7 +131,10 @@ async function createHttpFixture(t, scratch, { actors, mounts }) {
   t.after(async () => {
     await new Promise((resolve) => http.close(resolve));
   });
-  return function request(route, { method = 'GET', actor, body, rawBody, headers = {} } = {}) {
+  return function request(
+    route,
+    { method = 'GET', actor, body, rawBody, headers = {}, signal } = {}
+  ) {
     if (actor && !tokens[actor]) throw new Error('Unknown fixture actor: ' + actor);
     return fetch('http://127.0.0.1:' + http.address().port + '/api/v1/' + route, {
       method,
@@ -142,7 +145,9 @@ async function createHttpFixture(t, scratch, { actors, mounts }) {
       },
       ...(body && { body: JSON.stringify(body) }),
       ...(rawBody && { body: rawBody, duplex: 'half' }),
-      signal: AbortSignal.timeout(10000)
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(10000)])
+        : AbortSignal.timeout(10000)
     });
   };
 }
