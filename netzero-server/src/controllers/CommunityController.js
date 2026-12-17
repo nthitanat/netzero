@@ -1,7 +1,9 @@
 const CommunityService = require('../services/CommunityService');
 const { sendSuccess } = require('../middleware/response');
 const { setPublicCatalogCache } = require('../middleware/cacheControl');
+const { sendImage } = require('../middleware/imageResponse');
 const { serializeCommunity, serializeManagedMember } = require('./communitySerializer');
+const { imageUrl } = require('./imageSerializer');
 
 function mapCommunityInput(body) {
   const fields = ['slug', 'nameTh', 'nameEn', 'type', 'region', 'province', 'status'];
@@ -10,18 +12,28 @@ function mapCommunityInput(body) {
   );
 }
 
+// The member fields a head or admin sets, in the API's shape (bilingual objects) and the
+// service's (a Thai and an English field each). Only what the body carries is returned.
+function mapMemberFields(body) {
+  const fields = {};
+  for (const name of ['expertise', 'isLeader', 'cuAlumni', 'cuDetails', 'displayOrder']) {
+    if (body[name] !== undefined) fields[name] = body[name];
+  }
+  for (const [key, prefix] of [
+    ['displayName', 'displayName'],
+    ['title', 'title'],
+    ['occupation', 'occupation']
+  ]) {
+    if (body[key]?.th !== undefined) fields[`${prefix}Th`] = body[key].th;
+    if (body[key]?.en !== undefined) fields[`${prefix}En`] = body[key].en;
+  }
+  return fields;
+}
+
 function mapMemberUpdates(body) {
-  const updates = {};
-  for (const name of ['role', 'expertise', 'showOnGlocal', 'displayOrder']) {
+  const updates = mapMemberFields(body);
+  for (const name of ['role', 'showOnGlocal']) {
     if (body[name] !== undefined) updates[name] = body[name];
-  }
-  if (body.displayName !== undefined) {
-    if (body.displayName.th !== undefined) updates.displayNameTh = body.displayName.th;
-    if (body.displayName.en !== undefined) updates.displayNameEn = body.displayName.en;
-  }
-  if (body.title !== undefined) {
-    if (body.title.th !== undefined) updates.titleTh = body.title.th;
-    if (body.title.en !== undefined) updates.titleEn = body.title.en;
   }
   return updates;
 }
@@ -110,7 +122,10 @@ async function addMember(req, res) {
     {
       actor: req.user,
       communityId: req.validated.params.communityId,
-      data: { email: req.validated.body.email, role: req.validated.body.role }
+      data:
+        req.validated.body.email !== undefined
+          ? { email: req.validated.body.email, role: req.validated.body.role }
+          : { profile: mapMemberFields(req.validated.body) }
     },
     req.executionContext
   );
@@ -126,7 +141,7 @@ async function updateMember(req, res) {
     {
       actor: req.user,
       communityId: req.validated.params.communityId,
-      userId: req.validated.params.userId,
+      memberId: req.validated.params.memberId,
       updates: mapMemberUpdates(req.validated.body),
       hasMemberAgreed: req.validated.body.memberAgreed
     },
@@ -143,11 +158,88 @@ async function removeMember(req, res) {
     {
       actor: req.user,
       communityId: req.validated.params.communityId,
-      userId: req.validated.params.userId
+      memberId: req.validated.params.memberId
     },
     req.executionContext
   );
   return sendSuccess(res, { message: 'Community member removed successfully' });
+}
+
+function memberInput(req) {
+  const { communityId, memberId } = req.validated.params;
+  return { actor: req.user, communityId, memberId };
+}
+
+async function linkMemberAccount(req, res) {
+  const member = await CommunityService.linkMemberAccount(
+    { ...memberInput(req), email: req.validated.body.email },
+    req.executionContext
+  );
+  return sendSuccess(res, {
+    message: 'Account linked to community member successfully',
+    data: serializeManagedMember(member)
+  });
+}
+
+// A row with no display name is deleted when its own account unlinks: the answer is then null.
+async function unlinkMemberAccount(req, res) {
+  const member = await CommunityService.unlinkMemberAccount(memberInput(req), req.executionContext);
+  return sendSuccess(res, {
+    message: member
+      ? 'Account unlinked from community member successfully'
+      : 'Account unlinked and community member removed successfully',
+    data: member ? serializeManagedMember(member) : null
+  });
+}
+
+async function admitMemberPhotoUpload(req, res, next) {
+  await CommunityService.authorizeMemberPhotoUpload(memberInput(req), req.executionContext);
+  return next();
+}
+
+async function uploadMemberPhoto(req, res) {
+  const { communityId, memberId } = req.validated.params;
+  const { member, image, file } = await CommunityService.uploadMemberPhoto(
+    { ...memberInput(req), file: req.file },
+    req.executionContext
+  );
+  return sendSuccess(res, {
+    message: 'Member photo uploaded successfully',
+    data: {
+      memberId,
+      filename: file.filename,
+      url: imageUrl({
+        path: `/communities/${communityId}/images/${image.imageId}`,
+        version: image.version
+      }),
+      version: image.version,
+      size: file.size,
+      mimetype: file.mimetype,
+      member: serializeManagedMember(member)
+    }
+  });
+}
+
+async function removeMemberPhoto(req, res) {
+  const member = await CommunityService.removeMemberPhoto(memberInput(req), req.executionContext);
+  return sendSuccess(res, {
+    message: 'Member photo removed successfully',
+    data: serializeManagedMember(member)
+  });
+}
+
+// The signed-in preview shows the photo whether or not the member is shown on Glocal, so it is
+// never cached by a shared cache (C8).
+async function getMemberPhoto(req, res, next) {
+  const image = await CommunityService.getMemberPhotoForEditor(
+    memberInput(req),
+    req.executionContext
+  );
+  return sendImage(res, next, {
+    image,
+    missingMessage: 'Member photo not found',
+    cacheControl: 'no-store'
+  });
 }
 
 module.exports = {
@@ -160,5 +252,11 @@ module.exports = {
   listMembers,
   addMember,
   updateMember,
-  removeMember
+  removeMember,
+  linkMemberAccount,
+  unlinkMemberAccount,
+  admitMemberPhotoUpload,
+  uploadMemberPhoto,
+  removeMemberPhoto,
+  getMemberPhoto
 };

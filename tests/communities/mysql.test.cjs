@@ -61,6 +61,8 @@ test(
   async (t) => {
     process.env.NODE_ENV = 'test';
     process.env.NETZERO_PUBLIC_API_BASE_URL = 'https://fixture.example.test/netzero-api';
+    // Replaced member photos queue their files for removal.
+    process.env.IMAGE_RETIREMENT_ENABLED = 'true';
     const scratch = await mkdtemp('/tmp/netzero-communities-');
     // Set before config/env loads, so uploads never reach the development files folder.
     process.env.UPLOAD_DIR = path.join(scratch, 'uploads');
@@ -79,24 +81,27 @@ test(
       await pool.execute('DELETE FROM communities');
     });
 
-    await t.test('presets load the nine Glocal communities and the five its products reference', async () => {
-      await applySqlFile(pool, 'netzero-server/sql/seed/insert/00-communities.sql');
-      const expected = JSON.parse(
-        await readFile(path.join(__dirname, 'fixtures/glocal-catalog-expected.json'), 'utf8')
-      );
-      const listed = expected.communitySlugs;
-      const referenced = expected.productOnlyCommunitySlugs;
-      const [rows] = await pool.execute('SELECT id, slug, status FROM communities ORDER BY id');
-      assert.deepEqual(
-        rows.map((row) => row.slug),
-        [...listed, ...referenced]
-      );
-      assert.deepEqual(
-        rows.map((row) => row.id),
-        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
-      );
-      assert.ok(rows.every((row) => row.status === 'active'));
-    });
+    await t.test(
+      'presets load the nine Glocal communities and the five its products reference',
+      async () => {
+        await applySqlFile(pool, 'netzero-server/sql/seed/insert/00-communities.sql');
+        const expected = JSON.parse(
+          await readFile(path.join(__dirname, 'fixtures/glocal-catalog-expected.json'), 'utf8')
+        );
+        const listed = expected.communitySlugs;
+        const referenced = expected.productOnlyCommunitySlugs;
+        const [rows] = await pool.execute('SELECT id, slug, status FROM communities ORDER BY id');
+        assert.deepEqual(
+          rows.map((row) => row.slug),
+          [...listed, ...referenced]
+        );
+        assert.deepEqual(
+          rows.map((row) => row.id),
+          [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        );
+        assert.ok(rows.every((row) => row.status === 'active'));
+      }
+    );
 
     await t.test('readiness requires the community schema', async () => {
       const { verifyPipelineReadiness } = fromMain('src/config/pipelineReadiness');
@@ -166,7 +171,11 @@ test(
         head1: { userId: 4, role: 'seller' },
         head2: { userId: 5, role: 'seller' },
         member1: { userId: 6, role: 'user' },
-        inactive: { userId: 7, role: 'seller' }
+        inactive: { userId: 7, role: 'seller' },
+        lead5: { userId: 21, role: 'seller' },
+        mate5: { userId: 22, role: 'user' },
+        guest: { userId: 23, role: 'user' },
+        namesake: { userId: 25, role: 'user' }
       },
       mounts: [
         ['products', 'product'],
@@ -178,6 +187,13 @@ test(
         ['glocal/products', 'glocalProduct']
       ]
     });
+    const memberId = async (communityId, userId) =>
+      (
+        await pool.execute(
+          'SELECT id FROM community_members WHERE community_id = ? AND user_id = ?',
+          [communityId, userId]
+        )
+      )[0][0].id;
     const productTitle = async (productId) =>
       (await pool.execute('SELECT title FROM products WHERE id = ?', [productId]))[0][0].title;
 
@@ -490,8 +506,8 @@ test(
       await pool.query(
         "INSERT INTO community_members (community_id, user_id, role) VALUES (1, 5, 'head')"
       );
-      const demote = (actor, userId) =>
-        request('communities/1/members/' + userId, {
+      const demote = async (actor, userId) =>
+        request('communities/1/members/' + (await memberId(1, userId)), {
           method: 'PATCH',
           actor,
           body: { role: 'member' }
@@ -511,7 +527,7 @@ test(
     });
 
     await t.test('the last active head cannot leave', async () => {
-      const response = await request('communities/2/members/5', {
+      const response = await request('communities/2/members/' + (await memberId(2, 5)), {
         method: 'DELETE',
         actor: 'head2'
       });
@@ -520,19 +536,20 @@ test(
     });
 
     await t.test('showing a member on Glocal requires agreement and records consent', async () => {
+      const row = await memberId(1, 6);
       const show = (body) =>
-        request('communities/1/members/6', { method: 'PATCH', actor: 'head1', body });
+        request('communities/1/members/' + row, { method: 'PATCH', actor: 'head1', body });
       assert.equal((await show({ showOnGlocal: true })).status, 400);
       const shown = await show({ showOnGlocal: true, memberAgreed: true, displayOrder: 1 });
       assert.equal(shown.status, 200);
       const body = await shown.json();
       assert.equal(body.data.glocalConsent.confirmedBy, 4);
       assert.ok(!('email' in body.data));
-      const [[row]] = await pool.execute(
+      const [[stored]] = await pool.execute(
         'SELECT show_on_glocal, glocal_consent_by FROM community_members WHERE community_id = 1 AND user_id = 6'
       );
-      assert.deepEqual({ ...row }, { show_on_glocal: 1, glocal_consent_by: 4 });
-      const selfHide = await request('communities/1/members/6', {
+      assert.deepEqual({ ...stored }, { show_on_glocal: 1, glocal_consent_by: 4 });
+      const selfHide = await request('communities/1/members/' + row, {
         method: 'PATCH',
         actor: 'member1',
         body: { displayOrder: 5 }
@@ -695,6 +712,596 @@ test(
         } finally {
           mover.release();
         }
+      }
+    );
+
+    // Community 5: user 21 heads it (and community 7, archived below), 22 is a member, 23 and 25
+    // have no membership. Community 2's head (user 5, `head2`) is "a head of another community".
+    // Rows are made through SQL so each case starts from a known row.
+    let nextAccount = 30;
+    const newAccount = async (names = ['Linked', 'Person']) => {
+      const id = nextAccount++;
+      await pool.execute(
+        'INSERT INTO users (id, email, password, firstName, lastName, role, isActive) VALUES (?, ?, ?, ?, ?, ?, 1)',
+        [id, `account${id}@example.com`, 'x', names[0], names[1], 'user']
+      );
+      return { id, email: `account${id}@example.com` };
+    };
+    const newRow = async (communityId, fields = {}) => {
+      const values = { display_name_en: 'Row person', ...fields };
+      const columns = ['community_id', ...Object.keys(values)];
+      const [result] = await pool.execute(
+        `INSERT INTO community_members (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
+        [communityId, ...Object.values(values)]
+      );
+      return result.insertId;
+    };
+    const rowOf = async (id) =>
+      (await pool.execute('SELECT * FROM community_members WHERE id = ?', [id]))[0][0];
+    const sharp = fromMain('node_modules/sharp');
+    const png = await sharp({ create: { width: 8, height: 6, channels: 3, background: '#c33' } })
+      .png()
+      .toBuffer();
+    const jpeg = await sharp({ create: { width: 9, height: 7, channels: 3, background: '#33c' } })
+      .jpeg()
+      .toBuffer();
+    const photoForm = (buffer = png, type = 'image/png', name = 'photo.png') => {
+      const form = new FormData();
+      form.append('photo', new Blob([buffer], { type }), name);
+      return form;
+    };
+    const uploadPhoto = (actor, row, form = photoForm(), communityId = 5) =>
+      request(`communities/${communityId}/members/${row}/photo`, {
+        method: 'PUT',
+        actor,
+        rawBody: form
+      });
+    const personFiles = async (communityId = 5) => {
+      try {
+        return (
+          await readdir(
+            path.join(process.env.UPLOAD_DIR, 'communities', String(communityId), 'person')
+          )
+        ).sort();
+      } catch (error) {
+        if (error.code === 'ENOENT') return [];
+        throw error;
+      }
+    };
+    const stagedFiles = async () => {
+      try {
+        return await readdir(path.join(process.env.UPLOAD_DIR, 'staging'));
+      } catch (error) {
+        if (error.code === 'ENOENT') return [];
+        throw error;
+      }
+    };
+    const WHO = {
+      head: 'lead5',
+      otherHead: 'head2',
+      member: 'mate5',
+      admin: 'admin',
+      signedOut: undefined
+    };
+    // Runs a route as every kind of actor and checks each status. `call(actor)` makes its own row.
+    const matrix = async (label, call, expected) => {
+      for (const [who, actor] of Object.entries(WHO)) {
+        const response = await call(actor);
+        assert.equal(response.status, expected[who], `${label} as ${who}`);
+      }
+    };
+    const allowedFor = (granted, status = 200) => ({
+      head: granted.includes('head') ? status : 403,
+      otherHead: 403,
+      member: 403,
+      admin: granted.includes('admin') ? status : 403,
+      signedOut: 401
+    });
+
+    await t.test('member API fixtures', async () => {
+      await pool.query(
+        'INSERT INTO users (id, email, password, firstName, lastName, role, isActive) VALUES ' +
+          "(21, 'lead5@example.com', 'x', 'Lead', 'Five', 'seller', 1)," +
+          "(22, 'mate5@example.com', 'x', 'Mate', 'Five', 'user', 1)," +
+          "(23, 'guest@example.com', 'x', 'Guest', 'User', 'user', 1)," +
+          "(25, 'namesake@example.com', 'x', 'Nobody', 'New', 'user', 1)," +
+          "(26, 'gone@example.com', 'x', 'Gone', 'Account', 'user', 0)"
+      );
+      await pool.query(
+        'INSERT INTO community_members (community_id, user_id, role, display_name_en) VALUES ' +
+          "(5, 21, 'head', 'Lead Five'), (5, 22, 'member', 'Mate Five'), (7, 21, 'head', 'Lead Five')"
+      );
+    });
+
+    await t.test('adds a profile-only member and refuses a profile-only head', async () => {
+      const added = await request('communities/5/members', {
+        method: 'POST',
+        actor: 'lead5',
+        body: {
+          displayName: { th: 'ลุงดำ', en: 'Uncle Dam' },
+          occupation: { en: 'Weaver' },
+          isLeader: true
+        }
+      });
+      assert.equal(added.status, 201);
+      const data = (await added.json()).data;
+      assert.deepEqual(
+        [data.userId, data.hasAccount, data.role, data.isLeader, data.occupation.en],
+        [null, false, 'member', true, 'Weaver']
+      );
+      const stored = await rowOf(data.memberId);
+      assert.deepEqual(
+        [stored.user_id, stored.role, stored.added_by, stored.show_on_glocal],
+        [null, 'member', 21, 0]
+      );
+      const [[before]] = await pool.query('SELECT COUNT(*) AS total FROM community_members');
+      for (const body of [
+        { role: 'head', displayName: { th: 'หัวหน้า' } },
+        { occupation: { th: 'ช่าง' } },
+        { displayName: { th: ' ', en: null } }
+      ]) {
+        const response = await request('communities/5/members', {
+          method: 'POST',
+          actor: 'lead5',
+          body
+        });
+        assert.equal(response.status, 400, JSON.stringify(body));
+      }
+      const [[after]] = await pool.query('SELECT COUNT(*) AS total FROM community_members');
+      assert.equal(after.total, before.total);
+    });
+
+    await t.test('a profile row cannot be made a head or lose its last name', async () => {
+      const row = await newRow(5, { display_name_th: 'ชื่อเดียว', display_name_en: null });
+      const patch = (body) =>
+        request(`communities/5/members/${row}`, { method: 'PATCH', actor: 'lead5', body });
+      assert.equal((await patch({ role: 'head' })).status, 409);
+      assert.equal((await patch({ displayName: { th: ' ', en: null } })).status, 400);
+      const stored = await rowOf(row);
+      assert.deepEqual([stored.role, stored.display_name_th], ['member', 'ชื่อเดียว']);
+      assert.equal((await patch({ displayName: { en: 'Only English' } })).status, 200);
+      assert.equal((await patch({ displayName: { th: '' } })).status, 200);
+      assert.equal((await rowOf(row)).display_name_th, null);
+    });
+
+    await t.test('links an account without acceptance and records who linked', async () => {
+      const row = await newRow(5);
+      const account = await newAccount();
+      const link = (actor, email, target = row) =>
+        request(`communities/5/members/${target}/account`, {
+          method: 'PUT',
+          actor,
+          body: { email }
+        });
+      const linked = await link('lead5', account.email);
+      assert.equal(linked.status, 200);
+      const data = (await linked.json()).data;
+      assert.deepEqual([data.userId, data.hasAccount, data.role], [account.id, true, 'member']);
+      assert.ok(!('email' in data), 'a head is never shown the account email');
+      assert.ok(data.linkedAt);
+      const stored = await rowOf(row);
+      assert.deepEqual([stored.user_id, stored.linked_by], [account.id, 21]);
+      assert.ok(stored.linked_at);
+      // The account holder accepted nothing, and is a plain member.
+      const CommunityMember = fromMain('src/models/CommunityMember');
+      assert.equal(
+        await CommunityMember.findRole({ communityId: 5, userId: account.id }),
+        'member'
+      );
+
+      const other = await newRow(5);
+      const again = await link('lead5', account.email, other);
+      assert.equal(again.status, 409, 'an account already in the community');
+      assert.equal((await rowOf(other)).user_id, null);
+      const newer = await newAccount();
+      assert.equal((await link('lead5', newer.email)).status, 409, 'a row that has an account');
+      assert.equal((await rowOf(row)).user_id, account.id);
+      const unknown = await link('lead5', 'nobody@example.com', other);
+      assert.equal(unknown.status, 404);
+      assert.equal((await unknown.json()).message, 'Account not found');
+      assert.equal((await link('lead5', 'gone@example.com', other)).status, 404, 'inactive');
+      const asAdmin = await link('admin', newer.email, other);
+      assert.equal(asAdmin.status, 200);
+      assert.equal((await asAdmin.json()).data.email, newer.email);
+    });
+
+    await t.test('two heads linking one account leave exactly one row linked', async () => {
+      const [first, second] = [await newRow(5), await newRow(5)];
+      const account = await newAccount();
+      const link = (actor, row) =>
+        request(`communities/5/members/${row}/account`, {
+          method: 'PUT',
+          actor,
+          body: { email: account.email }
+        });
+      const statuses = (await Promise.all([link('lead5', first), link('admin', second)]))
+        .map((response) => response.status)
+        .sort();
+      assert.deepEqual(statuses, [200, 409]);
+      const [linked] = await pool.execute(
+        'SELECT id FROM community_members WHERE community_id = 5 AND user_id = ?',
+        [account.id]
+      );
+      assert.equal(linked.length, 1);
+    });
+
+    await t.test('a profile-only row grants no rights', async () => {
+      await pool.query(
+        'INSERT INTO products (id, title, description, price, category, type, user_id, ' +
+          'stock_quantity, unassigned_stock_quantity, community_id) VALUES ' +
+          "(60, 'Community five product', '', 40, 'vegetable', 'market', 1, 5, 5, 5)"
+      );
+      // A profile with the same name as account 25 ("Nobody New"), made before it links.
+      const row = await newRow(5, { display_name_en: 'Nobody New', display_name_th: 'Nobody New' });
+      const edit = () =>
+        request('products/60', { method: 'PUT', actor: 'namesake', body: { title: 'Taken over' } });
+      assert.equal((await edit()).status, 403);
+      assert.equal((await request('communities/5/members', { actor: 'namesake' })).status, 403);
+      const mine = await (await request('communities/my', { actor: 'namesake' })).json();
+      assert.deepEqual(mine.data, []);
+      const CommunityMember = fromMain('src/models/CommunityMember');
+      assert.equal(await CommunityMember.findRole({ communityId: 5, userId: 25 }), null);
+      // Linking makes the account a plain member of the community, never a head.
+      const linked = await request(`communities/5/members/${row}/account`, {
+        method: 'PUT',
+        actor: 'lead5',
+        body: { email: 'namesake@example.com' }
+      });
+      assert.equal(linked.status, 200);
+      assert.equal((await edit()).status, 403);
+      assert.equal(await productTitle(60), 'Community five product');
+      assert.equal(
+        (
+          await request(`communities/5/members/${row}`, {
+            method: 'PATCH',
+            actor: 'namesake',
+            body: { role: 'head' }
+          })
+        ).status,
+        403
+      );
+      await request(`communities/5/members/${row}/account`, { method: 'DELETE', actor: 'admin' });
+    });
+
+    await t.test('every member route checks who is asking', async () => {
+      const granted = allowedFor(['head', 'admin']);
+      const base = 'communities/5/members';
+      await matrix('list', (actor) => request(base, { actor }), granted);
+      await matrix(
+        'add profile',
+        (actor) =>
+          request(base, {
+            method: 'POST',
+            actor,
+            body: { displayName: { en: 'Added by ' + actor } }
+          }),
+        allowedFor(['head', 'admin'], 201)
+      );
+      await matrix(
+        'patch',
+        async (actor) =>
+          request(`${base}/${await newRow(5)}`, {
+            method: 'PATCH',
+            actor,
+            body: { displayOrder: 3 }
+          }),
+        granted
+      );
+      await matrix(
+        'delete',
+        async (actor) => request(`${base}/${await newRow(5)}`, { method: 'DELETE', actor }),
+        granted
+      );
+      await matrix(
+        'link',
+        async (actor) =>
+          request(`${base}/${await newRow(5)}/account`, {
+            method: 'PUT',
+            actor,
+            body: { email: (await newAccount()).email }
+          }),
+        granted
+      );
+      // Only an admin or the linked member unlinks: a head does not.
+      await matrix(
+        'unlink',
+        async (actor) =>
+          request(`${base}/${await newRow(5, { user_id: (await newAccount()).id })}/account`, {
+            method: 'DELETE',
+            actor
+          }),
+        allowedFor(['admin'])
+      );
+      await matrix('photo upload', async (actor) => uploadPhoto(actor, await newRow(5)), granted);
+      await matrix(
+        'photo remove (a row with no photo)',
+        async (actor) => request(`${base}/${await newRow(5)}/photo`, { method: 'DELETE', actor }),
+        allowedFor(['head', 'admin'], 404)
+      );
+      await matrix(
+        'photo preview (a row with no photo)',
+        async (actor) => request(`${base}/${await newRow(5)}/photo`, { actor }),
+        allowedFor(['head', 'admin'], 404)
+      );
+      assert.deepEqual(await stagedFiles(), []);
+    });
+
+    await t.test('an archived community refuses its heads with 409 and still lists', async () => {
+      await pool.execute("UPDATE communities SET status = 'archived' WHERE id = 7");
+      try {
+        const row = await newRow(7);
+        const account = await newAccount();
+        const base = 'communities/7/members';
+        const asHead = (route, options = {}) => request(route, { actor: 'lead5', ...options });
+        const before = await personFiles(7);
+        const attempts = {
+          add: await asHead(base, { method: 'POST', body: { displayName: { en: 'New' } } }),
+          patch: await asHead(`${base}/${row}`, { method: 'PATCH', body: { displayOrder: 1 } }),
+          remove: await asHead(`${base}/${row}`, { method: 'DELETE' }),
+          link: await asHead(`${base}/${row}/account`, {
+            method: 'PUT',
+            body: { email: account.email }
+          }),
+          upload: await uploadPhoto('lead5', row, photoForm(), 7),
+          photoRemove: await asHead(`${base}/${row}/photo`, { method: 'DELETE' })
+        };
+        for (const [name, response] of Object.entries(attempts)) {
+          assert.equal(response.status, 409, name);
+        }
+        assert.equal((await asHead(base)).status, 200);
+        assert.deepEqual(await personFiles(7), before);
+        const row7 = await rowOf(row);
+        assert.deepEqual([row7.user_id, row7.display_order], [null, 0]);
+        const byAdmin = await request(`${base}/${row}`, {
+          method: 'PATCH',
+          actor: 'admin',
+          body: { displayOrder: 2 }
+        });
+        assert.equal(byAdmin.status, 200);
+      } finally {
+        await pool.execute("UPDATE communities SET status = 'active' WHERE id = 7");
+      }
+    });
+
+    await t.test('member photo upload replaces and retires the old photo', async () => {
+      const row = await newRow(5);
+      const first = await uploadPhoto('lead5', row);
+      assert.equal(first.status, 200);
+      const firstData = (await first.json()).data;
+      assert.match(firstData.url, /\/communities\/5\/images\/\d+\?v=1$/);
+      assert.equal(firstData.member.photo.url, firstData.url);
+      const [[firstImage]] = await pool.execute(
+        'SELECT id, role, relative_path, mime_type, width, height FROM community_images WHERE community_id = 5 AND id = (SELECT photo_image_id FROM community_members WHERE id = ?)',
+        [row]
+      );
+      assert.equal(firstImage.role, 'person');
+      assert.match(firstImage.relative_path, /^communities\/5\/person\/person_[0-9a-f-]{36}\.png$/);
+      assert.deepEqual(
+        [firstImage.mime_type, firstImage.width, firstImage.height],
+        ['image/png', 8, 6]
+      );
+      assert.ok((await personFiles()).includes(path.basename(firstImage.relative_path)));
+
+      const second = await uploadPhoto('admin', row, photoForm(jpeg, 'image/jpeg', 'new.jpg'));
+      assert.equal(second.status, 200);
+      const [[stored]] = await pool.execute(
+        'SELECT photo_image_id FROM community_members WHERE id = ?',
+        [row]
+      );
+      assert.notEqual(stored.photo_image_id, firstImage.id);
+      const [images] = await pool.execute(
+        "SELECT id, relative_path FROM community_images WHERE community_id = 5 AND role = 'person' AND id IN (?, ?)",
+        [firstImage.id, stored.photo_image_id]
+      );
+      assert.deepEqual(
+        images.map((image) => image.id),
+        [stored.photo_image_id],
+        'the replaced image row is gone'
+      );
+      const [retirements] = await pool.execute(
+        "SELECT resource, resource_id, relative_path FROM image_retirements WHERE resource = 'community' AND relative_path = ?",
+        [firstImage.relative_path]
+      );
+      assert.deepEqual(
+        retirements.map((entry) => ({ ...entry })),
+        [{ resource: 'community', resource_id: 5, relative_path: firstImage.relative_path }]
+      );
+      // The old file stays until the retirement grace period ends, so cached URLs keep working.
+      assert.ok((await personFiles()).includes(path.basename(firstImage.relative_path)));
+      assert.ok((await personFiles()).includes(path.basename(images[0].relative_path)));
+    });
+
+    await t.test('an invalid photo is a 400 and leaves nothing behind', async () => {
+      const row = await newRow(5);
+      const before = await personFiles();
+      const [[rowsBefore]] = await pool.query('SELECT COUNT(*) AS total FROM community_images');
+      const response = await uploadPhoto(
+        'lead5',
+        row,
+        photoForm(Buffer.from('definitely not an image'), 'image/png', 'fake.png')
+      );
+      assert.equal(response.status, 400);
+      assert.deepEqual(await personFiles(), before);
+      assert.deepEqual(await stagedFiles(), []);
+      const [[rowsAfter]] = await pool.query('SELECT COUNT(*) AS total FROM community_images');
+      assert.equal(rowsAfter.total, rowsBefore.total);
+      assert.equal((await rowOf(row)).photo_image_id, null);
+    });
+
+    await t.test('a hidden member photo is served by the signed-in preview', async () => {
+      const hidden = await newRow(5, { show_on_glocal: 0 });
+      assert.equal((await uploadPhoto('lead5', hidden)).status, 200);
+      const preview = (actor) => request(`communities/5/members/${hidden}/photo`, { actor });
+      for (const actor of ['lead5', 'admin']) {
+        const response = await preview(actor);
+        assert.equal(response.status, 200, actor);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        assert.equal(response.headers.get('content-type'), 'image/png');
+        assert.deepEqual(
+          Buffer.from(await response.arrayBuffer()).subarray(1, 4),
+          Buffer.from('PNG')
+        );
+      }
+      for (const [actor, status] of [
+        ['head2', 403],
+        ['mate5', 403],
+        ['guest', 403],
+        [undefined, 401]
+      ]) {
+        const response = await preview(actor);
+        assert.equal(response.status, status, String(actor));
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+      }
+      // The linked member previews their own photo, hidden or not.
+      const own = await newRow(5, { user_id: 23, show_on_glocal: 0 });
+      assert.equal((await uploadPhoto('admin', own)).status, 200);
+      const ownPreview = await request(`communities/5/members/${own}/photo`, { actor: 'guest' });
+      assert.equal(ownPreview.status, 200);
+      assert.equal(ownPreview.headers.get('cache-control'), 'no-store');
+      const strangers = await request(`communities/5/members/${hidden}/photo`, { actor: 'guest' });
+      assert.equal(strangers.status, 403);
+      // Leave the account free for the next case.
+      await pool.execute('UPDATE community_members SET user_id = NULL WHERE id = ?', [own]);
+    });
+
+    await t.test('removing a photo, or its member, retires the file', async () => {
+      const [[beforeCount]] = await pool.query(
+        "SELECT COUNT(*) AS total FROM image_retirements WHERE resource = 'community'"
+      );
+      const row = await newRow(5);
+      await uploadPhoto('lead5', row);
+      const [[image]] = await pool.execute(
+        'SELECT ci.id, ci.relative_path FROM community_images ci JOIN community_members cm ON cm.photo_image_id = ci.id WHERE cm.id = ?',
+        [row]
+      );
+      const removed = await request(`communities/5/members/${row}/photo`, {
+        method: 'DELETE',
+        actor: 'lead5'
+      });
+      assert.equal(removed.status, 200);
+      assert.equal((await removed.json()).data.photo, null);
+      assert.equal((await rowOf(row)).photo_image_id, null);
+      const [gone] = await pool.execute('SELECT id FROM community_images WHERE id = ?', [image.id]);
+      assert.equal(gone.length, 0);
+
+      await uploadPhoto('lead5', row);
+      const [[second]] = await pool.execute(
+        'SELECT ci.id, ci.relative_path FROM community_images ci JOIN community_members cm ON cm.photo_image_id = ci.id WHERE cm.id = ?',
+        [row]
+      );
+      const deleted = await request(`communities/5/members/${row}`, {
+        method: 'DELETE',
+        actor: 'lead5'
+      });
+      assert.equal(deleted.status, 200);
+      assert.equal(
+        (await pool.execute('SELECT id FROM community_images WHERE id = ?', [second.id]))[0].length,
+        0
+      );
+      const [retired] = await pool.execute(
+        "SELECT relative_path FROM image_retirements WHERE resource = 'community' AND relative_path IN (?, ?)",
+        [image.relative_path, second.relative_path]
+      );
+      assert.equal(retired.length, 2);
+      const [[afterCount]] = await pool.query(
+        "SELECT COUNT(*) AS total FROM image_retirements WHERE resource = 'community'"
+      );
+      assert.equal(afterCount.total - beforeCount.total, 2);
+    });
+
+    await t.test('retirement cleanup knows community files', async () => {
+      await pool.query(
+        "UPDATE image_retirements SET delete_after = TIMESTAMP '2000-01-01 00:00:00' WHERE resource = 'community'"
+      );
+      const { cleanup } = fromMain('src/services/ImageRetirementService');
+      const dry = await cleanup({ limit: 100, dryRun: true });
+      assert.ok(dry.examined >= 3);
+      const summary = await cleanup({ limit: 100, dryRun: false });
+      assert.equal(summary.needsReview, 0);
+      assert.ok(summary.removed >= 3);
+      const [left] = await pool.query(
+        "SELECT id FROM image_retirements WHERE resource = 'community'"
+      );
+      assert.equal(left.length, 0);
+    });
+
+    await t.test('an admin unlink keeps the profile and its display', async () => {
+      const account = await newAccount();
+      const row = await newRow(5, {
+        user_id: account.id,
+        display_name_th: 'ชื่อแสดง',
+        show_on_glocal: 1,
+        glocal_consent_by: 21,
+        linked_by: 21
+      });
+      const unlink = (actor, target = row) =>
+        request(`communities/5/members/${target}/account`, { method: 'DELETE', actor });
+      assert.equal((await unlink('lead5')).status, 403);
+      assert.equal((await unlink('admin')).status, 200);
+      const stored = await rowOf(row);
+      assert.deepEqual(
+        [
+          stored.user_id,
+          stored.show_on_glocal,
+          stored.glocal_consent_by,
+          stored.display_name_th,
+          stored.linked_by
+        ],
+        [null, 1, 21, 'ชื่อแสดง', null]
+      );
+      assert.equal((await unlink('admin')).status, 409, 'nothing left to unlink');
+      const nameless = await newRow(5, { user_id: (await newAccount()).id, display_name_en: null });
+      const refused = await unlink('admin', nameless);
+      assert.equal(refused.status, 409);
+      assert.notEqual((await rowOf(nameless)).user_id, null);
+    });
+
+    await t.test('a head must be demoted before the account is unlinked', async () => {
+      const row = await memberId(5, 21);
+      for (const actor of ['lead5', 'admin']) {
+        const response = await request(`communities/5/members/${row}/account`, {
+          method: 'DELETE',
+          actor
+        });
+        assert.equal(response.status, 409, actor);
+      }
+      assert.equal((await rowOf(row)).user_id, 21);
+    });
+
+    await t.test(
+      'a self-unlink hides the profile, clears consent, or deletes a nameless row',
+      async () => {
+        const own = await memberId(5, 22);
+        await pool.execute(
+          'UPDATE community_members SET show_on_glocal = 1, glocal_consent_by = 21, glocal_consent_at = CURRENT_TIMESTAMP, linked_by = 21 WHERE id = ?',
+          [own]
+        );
+        const left = await request(`communities/5/members/${own}/account`, {
+          method: 'DELETE',
+          actor: 'mate5'
+        });
+        assert.equal(left.status, 200);
+        const stored = await rowOf(own);
+        assert.deepEqual(
+          [
+            stored.user_id,
+            stored.show_on_glocal,
+            stored.glocal_consent_by,
+            stored.glocal_consent_at,
+            stored.display_name_en
+          ],
+          [null, 0, null, null, 'Mate Five']
+        );
+        assert.equal((await request('communities/5/members', { actor: 'mate5' })).status, 403);
+
+        const nameless = await newRow(5, { user_id: 23, display_name_en: null });
+        const gone = await request(`communities/5/members/${nameless}/account`, {
+          method: 'DELETE',
+          actor: 'guest'
+        });
+        assert.equal(gone.status, 200);
+        assert.equal((await gone.json()).data, null);
+        assert.equal(await rowOf(nameless), undefined);
       }
     );
   }

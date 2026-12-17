@@ -29,7 +29,7 @@ const bilingualText = Joi.object({
 const communityIdParams = Joi.object({ communityId: positiveId.required() });
 const memberParams = Joi.object({
   communityId: positiveId.required(),
-  userId: positiveId.required()
+  memberId: positiveId.required()
 });
 const communitySlugParams = Joi.object({ slug: slug.required() });
 const communityPageQuery = Joi.object({
@@ -56,28 +56,72 @@ const updateCommunityBody = Joi.object({
   ...communityFields,
   status: Joi.string().valid(...COMMUNITY_STATUSES)
 }).min(1);
-const addMemberBody = Joi.object({
-  email: Joi.string().email().lowercase().required(),
-  role: Joi.string()
-    .valid(...MEMBER_ROLES)
-    .default('member')
-});
-const updateMemberBody = Joi.object({
-  role: Joi.string().valid(...MEMBER_ROLES),
+const emailField = Joi.string().email().lowercase().required();
+const expertiseList = Joi.array()
+  .max(10)
+  .items(
+    Joi.object({
+      th: Joi.string().trim().min(1).max(255).required(),
+      en: Joi.string().trim().min(1).max(255).required()
+    })
+  );
+const displayOrder = Joi.number().integer().min(0);
+// A bilingual text that may be left out or cleared.
+const optionalText = bilingualText.allow(null);
+const textList = Joi.array()
+  .max(30)
+  .items(
+    Joi.object({
+      th: Joi.string().trim().min(1).max(500).required(),
+      en: Joi.string().trim().max(500).allow('', null)
+    })
+  );
+// Design 5.3: the alumni details Glocal shows for a leader. The validator owns the shape, and
+// an unknown key is an error, so nothing unreviewed is stored in the JSON column.
+const cuDetails = Joi.object({
+  researchProjects: textList,
+  collaborations: textList,
+  advisor: optionalText,
+  faculty: optionalText,
+  major: optionalText,
+  graduationYear: Joi.number().integer().min(1900).max(2200).allow(null)
+}).options({ stripUnknown: false, allowUnknown: false });
+
+const memberProfileFields = {
   displayName: bilingualText,
   title: bilingualText,
-  expertise: Joi.array()
-    .max(10)
-    .items(
-      Joi.object({
-        th: Joi.string().trim().min(1).max(255).required(),
-        en: Joi.string().trim().min(1).max(255).required()
-      })
-    ),
+  occupation: bilingualText,
+  expertise: expertiseList,
+  isLeader: Joi.boolean(),
+  cuAlumni: Joi.boolean().allow(null),
+  cuDetails: cuDetails.allow(null),
+  displayOrder
+};
+// Either an existing account by email (O3), or a person with no account and a display name.
+const addMemberBody = Joi.alternatives().try(
+  Joi.object({
+    email: emailField,
+    role: Joi.string()
+      .valid(...MEMBER_ROLES)
+      .default('member')
+  }),
+  Joi.object({
+    ...memberProfileFields,
+    displayName: bilingualText
+      .required()
+      .custom((value, helpers) =>
+        value.th?.trim() || value.en?.trim() ? value : helpers.error('any.invalid')
+      ),
+    role: Joi.string().valid('member')
+  })
+);
+const updateMemberBody = Joi.object({
+  ...memberProfileFields,
+  role: Joi.string().valid(...MEMBER_ROLES),
   showOnGlocal: Joi.boolean(),
-  memberAgreed: Joi.boolean(),
-  displayOrder: Joi.number().integer().min(0)
+  memberAgreed: Joi.boolean()
 }).min(1);
+const linkAccountBody = Joi.object({ email: emailField });
 
 module.exports = {
   communityIdParams,
@@ -87,5 +131,6 @@ module.exports = {
   createCommunityBody,
   updateCommunityBody,
   addMemberBody,
-  updateMemberBody
+  updateMemberBody,
+  linkAccountBody
 };

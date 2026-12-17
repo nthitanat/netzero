@@ -12,9 +12,10 @@ function imageOptions(req, res) {
   return res.sendStatus(200);
 }
 
-function sendImage(res, next, { image, missingMessage }) {
+// `cacheControl` is for the rare private image (a signed-in preview): public is the default.
+function sendImage(res, next, { image, missingMessage, cacheControl }) {
   res.setHeader('Content-Type', image.mimetype);
-  res.setHeader('Cache-Control', `public, max-age=${IMAGE_CACHE_SECONDS}`);
+  res.setHeader('Cache-Control', cacheControl ?? `public, max-age=${IMAGE_CACHE_SECONDS}`);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');

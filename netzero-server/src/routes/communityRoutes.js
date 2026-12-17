@@ -3,7 +3,8 @@ const CommunityController = require('../controllers/CommunityController');
 const { authenticateToken, authorizeRoles } = require('../middleware/auth');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { privateNoStore } = require('../middleware/cacheControl');
-const { communityMemberQuota } = require('../middleware/rateLimiter');
+const { createImageUpload } = require('../middleware/imageUpload');
+const { communityMemberQuota, imageUploadQuota } = require('../middleware/rateLimiter');
 const { validateRequest } = require('../middleware/validateRequest');
 const {
   communityIdParams,
@@ -13,12 +14,17 @@ const {
   createCommunityBody,
   updateCommunityBody,
   addMemberBody,
-  updateMemberBody
+  updateMemberBody,
+  linkAccountBody
 } = require('../validators/communityValidator');
 
 const router = express.Router();
 const signedIn = [privateNoStore, authenticateToken];
 const adminOnly = [...signedIn, authorizeRoles('admin')];
+// O3: looking an account up by email is limited per head. A profile-only member involves no
+// lookup, so adding people by name is not limited.
+const emailLookupQuota = (req, res, next) =>
+  req.body?.email === undefined ? next() : communityMemberQuota(req, res, next);
 
 router.get(
   '/',
@@ -54,21 +60,55 @@ router.get(
 router.post(
   '/:communityId/members',
   ...signedIn,
-  communityMemberQuota,
+  emailLookupQuota,
   validateRequest({ params: communityIdParams, body: addMemberBody }),
   asyncHandler(CommunityController.addMember)
 );
 router.patch(
-  '/:communityId/members/:userId',
+  '/:communityId/members/:memberId',
   ...signedIn,
   validateRequest({ params: memberParams, body: updateMemberBody }),
   asyncHandler(CommunityController.updateMember)
 );
 router.delete(
-  '/:communityId/members/:userId',
+  '/:communityId/members/:memberId',
   ...signedIn,
   validateRequest({ params: memberParams }),
   asyncHandler(CommunityController.removeMember)
+);
+router.put(
+  '/:communityId/members/:memberId/account',
+  ...signedIn,
+  emailLookupQuota,
+  validateRequest({ params: memberParams, body: linkAccountBody }),
+  asyncHandler(CommunityController.linkMemberAccount)
+);
+router.delete(
+  '/:communityId/members/:memberId/account',
+  ...signedIn,
+  validateRequest({ params: memberParams }),
+  asyncHandler(CommunityController.unlinkMemberAccount)
+);
+router.get(
+  '/:communityId/members/:memberId/photo',
+  ...signedIn,
+  validateRequest({ params: memberParams }),
+  asyncHandler(CommunityController.getMemberPhoto)
+);
+router.put(
+  '/:communityId/members/:memberId/photo',
+  privateNoStore,
+  authenticateToken,
+  imageUploadQuota,
+  validateRequest({ params: memberParams }),
+  asyncHandler(CommunityController.admitMemberPhotoUpload),
+  createImageUpload({ field: 'photo', maxCount: 1, handler: CommunityController.uploadMemberPhoto })
+);
+router.delete(
+  '/:communityId/members/:memberId/photo',
+  ...signedIn,
+  validateRequest({ params: memberParams }),
+  asyncHandler(CommunityController.removeMemberPhoto)
 );
 router.get(
   '/:slug',
