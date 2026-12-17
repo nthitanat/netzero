@@ -98,15 +98,20 @@ const memberProfileFields = {
   displayOrder
 };
 // Either an existing account by email (O3), or a person with no account and a display name.
+// The request parser drops unknown keys, so each form forbids the other's keys explicitly: a
+// body that mixes them is a 400 and never falls through to the other form.
+const forbidden = Joi.any().forbidden();
 const addMemberBody = Joi.alternatives().try(
   Joi.object({
     email: emailField,
     role: Joi.string()
       .valid(...MEMBER_ROLES)
-      .default('member')
+      .default('member'),
+    ...Object.fromEntries(Object.keys(memberProfileFields).map((name) => [name, forbidden]))
   }),
   Joi.object({
     ...memberProfileFields,
+    email: forbidden,
     displayName: bilingualText
       .required()
       .custom((value, helpers) =>

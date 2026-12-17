@@ -315,6 +315,19 @@ test('a profile-only head, or a profile with no name, is a 400', async () => {
   expect(CommunityService.addMember).not.toHaveBeenCalled();
 });
 
+test('a body that mixes the email and profile forms is a 400', async () => {
+  for (const body of [
+    { email: 'bad', displayName: { th: 'ป๊อก' } },
+    { email: 'a@example.com', displayName: { th: 'ป๊อก' } },
+    { email: 'a@example.com', isLeader: true },
+    { email: 'a@example.com', occupation: { th: 'ช่าง' }, expertise: [] }
+  ]) {
+    const response = await request(app).post('/api/v1/communities/1/members').send(body);
+    expect(response.status).toBe(400);
+  }
+  expect(CommunityService.addMember).not.toHaveBeenCalled();
+});
+
 test('removing a member passes the member id', async () => {
   CommunityService.removeMember.mockResolvedValue();
   const response = await request(app).delete('/api/v1/communities/1/members/31');

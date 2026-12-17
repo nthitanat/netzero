@@ -49,6 +49,11 @@ const communityMemberQuota = rateLimit({
   message: { success: false, message: 'Too many member additions. Retry later.' }
 });
 
+// O3: looking an account up by email is limited per head. A profile-only member involves no
+// lookup, so adding people by name is not limited.
+const emailLookupQuota = (req, res, next) =>
+  req.body?.email === undefined ? next() : communityMemberQuota(req, res, next);
+
 // Image uploads of every resource share one budget per account.
 const imageUploadQuota = rateLimit({
   windowMs: 60000,
@@ -65,5 +70,6 @@ module.exports = {
   imageLimiter,
   authLimiter,
   communityMemberQuota,
+  emailLookupQuota,
   imageUploadQuota
 };

@@ -4,7 +4,7 @@ const { authenticateToken, authorizeRoles } = require('../middleware/auth');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { privateNoStore } = require('../middleware/cacheControl');
 const { createImageUpload } = require('../middleware/imageUpload');
-const { communityMemberQuota, imageUploadQuota } = require('../middleware/rateLimiter');
+const { emailLookupQuota, imageUploadQuota } = require('../middleware/rateLimiter');
 const { validateRequest } = require('../middleware/validateRequest');
 const {
   communityIdParams,
@@ -21,10 +21,6 @@ const {
 const router = express.Router();
 const signedIn = [privateNoStore, authenticateToken];
 const adminOnly = [...signedIn, authorizeRoles('admin')];
-// O3: looking an account up by email is limited per head. A profile-only member involves no
-// lookup, so adding people by name is not limited.
-const emailLookupQuota = (req, res, next) =>
-  req.body?.email === undefined ? next() : communityMemberQuota(req, res, next);
 
 router.get(
   '/',
