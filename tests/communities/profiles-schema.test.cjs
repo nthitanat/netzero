@@ -49,68 +49,6 @@ CREATE TABLE community_members (
     REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;`;
 
-// Production's events and products before the drift upgrade (2026-12-16 merge record, finding 1).
-const DRIFTED_EVENTS = `
-CREATE TABLE events (
-  id int NOT NULL AUTO_INCREMENT,
-  title varchar(255) NOT NULL,
-  description text,
-  event_date date NOT NULL,
-  location varchar(255) DEFAULT NULL,
-  category varchar(100) DEFAULT NULL,
-  organizer varchar(255) DEFAULT NULL,
-  organizer_user_id int DEFAULT NULL,
-  contact_email varchar(255) DEFAULT NULL,
-  contact_phone varchar(20) DEFAULT NULL,
-  max_participants int DEFAULT '0',
-  current_participants int DEFAULT '0',
-  registration_deadline date DEFAULT NULL,
-  status enum('active','inactive','cancelled') DEFAULT 'active',
-  isRecommended tinyint(1) DEFAULT '0',
-  created_at timestamp NULL,
-  updated_at timestamp NULL,
-  community_id int DEFAULT NULL,
-  PRIMARY KEY (id),
-  KEY idx_events_event_date (event_date),
-  KEY idx_events_category (category),
-  KEY idx_events_status (status),
-  KEY idx_events_isRecommended (isRecommended),
-  KEY idx_events_created_at (created_at),
-  KEY idx_events_organizer_user_id (organizer_user_id),
-  KEY idx_events_community_id (community_id),
-  CONSTRAINT fk_events_organizer FOREIGN KEY (organizer_user_id) REFERENCES users (id) ON DELETE SET NULL,
-  CONSTRAINT fk_events_community FOREIGN KEY (community_id) REFERENCES communities (id) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;`;
-const DRIFTED_PRODUCTS = `
-CREATE TABLE products (
-  id int NOT NULL AUTO_INCREMENT,
-  project_id int DEFAULT NULL,
-  title varchar(255) NOT NULL,
-  description text,
-  price decimal(10,2) NOT NULL,
-  category varchar(100) NOT NULL,
-  type enum('market','willing','barter') NOT NULL,
-  address text,
-  coordinate varchar(255) DEFAULT NULL COMMENT 'Stored as comma-separated lat,lng values',
-  stock_quantity int DEFAULT '0',
-  isRecommend tinyint(1) DEFAULT '0',
-  user_id int NOT NULL,
-  created_at timestamp NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  unassigned_stock_quantity int DEFAULT '0' COMMENT 'Stock available for assignment to events',
-  next_gallery_image_number int unsigned NOT NULL DEFAULT '1',
-  community_id int DEFAULT NULL,
-  PRIMARY KEY (id),
-  KEY idx_products_user_id (user_id),
-  KEY idx_products_category (category),
-  KEY idx_products_type (type),
-  KEY idx_products_isRecommend (isRecommend),
-  KEY idx_products_created_at (created_at),
-  KEY idx_products_community_id (community_id),
-  CONSTRAINT products_ibfk_1 FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
-  CONSTRAINT fk_products_community FOREIGN KEY (community_id) REFERENCES communities (id) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb3;`;
-
 const sqlFile = (relative) => readFile(path.join(server, relative), 'utf8');
 
 // A connection on its own database, so one fixture server can hold several schemas to compare.
@@ -600,46 +538,174 @@ test(
       assert.deepEqual(rows.map((row) => ({ ...row })), [{ id: 4, resource: 'product', resource_id: 2 }]);
     });
 
-    await t.test('events drift upgrade matches canonical and keeps rows', async () => {
-      const connection = await openSchema(pool, 'drifted');
+    // Every value of every row, as text: dates and times as written (a DATE reads as midnight),
+    // text as its bytes. Columns are read by name, so a different column order does not matter.
+    async function rowValues(connection, table) {
+      const [columns] = await connection.query(
+        'SELECT COLUMN_NAME AS name, DATA_TYPE AS type FROM information_schema.COLUMNS ' +
+          'WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY COLUMN_NAME',
+        [table]
+      );
+      const select = columns.map(({ name, type }) => {
+        if (['date', 'datetime', 'timestamp'].includes(type)) {
+          return `DATE_FORMAT(\`${name}\`, '%Y-%m-%d %H:%i:%s') AS \`${name}\``;
+        }
+        if (/char|text|enum/.test(type)) return `HEX(\`${name}\`) AS \`${name}\``;
+        return `CAST(\`${name}\` AS CHAR) AS \`${name}\``;
+      });
+      const [rows] = await connection.query(`SELECT ${select.join(', ')} FROM \`${table}\` ORDER BY id`);
+      return rows.map((row) => ({ ...row }));
+    }
+    // Values are read in UTC; the upgrade runs in another zone, so a conversion between DATETIME
+    // and TIMESTAMP (which reads a DATETIME in the session's zone) would show as a shifted value.
+    const valuesOf = async (connection) => {
+      await connection.query("SET time_zone = '+00:00'");
+      return {
+        events: await rowValues(connection, 'events'),
+        products: await rowValues(connection, 'products')
+      };
+    };
+    const applyDrift = async (connection) => {
+      await connection.query("SET time_zone = '+07:00'");
+      const [results] = await connection.query(
+        await sqlFile('sql/upgrades/2026-12-17-events-production-drift.sql')
+      );
+      return results.filter(Array.isArray).flat();
+    };
+    const columnsOf = async (schema, table) =>
+      Object.fromEntries(
+        (
+          await pool.query(
+            'SELECT COLUMN_NAME, COLUMN_TYPE, COLUMN_DEFAULT, EXTRA, CHARACTER_SET_NAME ' +
+              'FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?',
+            [schema, table]
+          )
+        )[0].map((column) => [column.COLUMN_NAME, { ...column }])
+      );
+    // The description of a table without column positions, with the named column types replaced.
+    const withoutOrder = (description, types = {}) => ({
+      ...description,
+      columns: description.columns
+        .map(({ ORDINAL_POSITION, ...column }) => ({
+          ...column,
+          COLUMN_TYPE: types[column.COLUMN_NAME] ?? column.COLUMN_TYPE
+        }))
+        .sort((left, right) => left.COLUMN_NAME.localeCompare(right.COLUMN_NAME))
+    });
+
+    await t.test('events drift upgrade on production tables keeps every value', async () => {
+      const connection = await openSchema(pool, 'production_copy');
       t.after(() => connection.release());
-      await applyCreateFiles(connection, ['00-communities', '01-users']);
-      await connection.query(DRIFTED_EVENTS + DRIFTED_PRODUCTS);
+      await applyCreateFiles(connection, ['01-users']);
+      // Production's real tables (schema only, from the 2026-12-16 backup), then the upgrades
+      // production received after that backup on the same day (2026-12-16 merge record).
+      await connection.query(
+        await readFile(
+          path.join(__dirname, 'fixtures/production-2026-12-16-events-products.sql'),
+          'utf8'
+        )
+      );
+      await connection.query(await sqlFile('sql/upgrades/2026-11-17-event-management.sql'));
+      await connection.query(await sqlFile('sql/upgrades/2026-12-16-communities.sql'));
+      // Made-up rows of production's shape: DATE days, DATETIME stamps (or none), a NULL
+      // max_participants, the `inactive` status, a long phone and Thai text.
       await connection.query(
         "INSERT INTO users (id, email, password, firstName, lastName, role, isActive) VALUES (1, 'a@example.test', 'x', 'A', 'A', 'user', 1);" +
-          "INSERT INTO events (id, title, description, event_date, registration_deadline, location, category, organizer, status, created_at, updated_at) VALUES " +
-          "(4, 'ธุรกิจแมตชิ่ง Business Matching', 'รายละเอียดภาษาไทย', '2026-12-10', '2026-12-01', 'จุฬาฯ', 'งานแสดงสินค้า', 'ศูนย์ชุมชนจุฬาฯ', 'inactive', '2026-12-16 10:00:00', '2026-12-16 11:00:00');" +
-          "INSERT INTO products (id, title, description, price, category, type, address, user_id) VALUES (12, 'ผ้าม้ง', 'งานปัก', 100, 'textile', 'market', '99 หมู่ 3 ตำบลขุนสถาน อำเภอนาน้อย จังหวัดน่าน', 1)"
+          "INSERT INTO communities (id, slug, name_th, name_en) VALUES (3, 'fixture-group', 'กลุ่มทดสอบ', 'Fixture Group');" +
+          'INSERT INTO events (id, title, description, event_date, location, category, organizer, ' +
+          'contact_phone, max_participants, current_participants, registration_deadline, status, ' +
+          'isRecommended, community_id, created_at, updated_at) VALUES ' +
+          "(1, 'ปลูกป่าชายเลน', 'รายละเอียดภาษาไทย\nบรรทัดที่สอง', '2025-11-20', 'บางขุนเทียน', 'สิ่งแวดล้อม', 'ชมรม', '02-123-4567', NULL, 3, '2025-11-15', 'active', 0, NULL, '2025-11-01 09:15:00', '2025-11-02 18:30:45')," +
+          "(4, 'ธุรกิจแมตชิ่ง Business Matching', 'ติดต่อ: 096-000-0000', '2025-12-03', 'ริยาด', 'จับคู่ธุรกิจ', 'สมาคม', '096-000-0000, 097-000-0000 (ฝ่ายประสานงาน)', 0, 0, '2025-12-02', 'inactive', 1, 3, '2026-12-16 16:45:00', '2026-12-16 16:45:00')," +
+          "(5, 'งานแสดงสินค้า', NULL, '2025-12-07', NULL, NULL, NULL, NULL, 40, 0, NULL, 'cancelled', 0, NULL, NULL, NULL);" +
+          'INSERT INTO products (id, title, description, price, category, type, address, user_id, ' +
+          'community_id, created_at) VALUES ' +
+          "(12, 'ยอดฟักทอง บ้านขุนสถาน', 'ผักสดจากแปลง', 100, 'ผัก', 'market', '99 หมู่ 3 ตำบลขุนสถาน อำเภอนาน้อย จังหวัดน่าน', 1, 3, '2025-10-10 10:10:10')"
       );
-      const snapshot = async () => {
-        const [events] = await connection.query(
-          'SELECT id, HEX(title) AS title, HEX(description) AS description, DATE(event_date) AS event_day, ' +
-            'DATE(registration_deadline) AS deadline_day, HEX(location) AS location, HEX(category) AS category, HEX(organizer) AS organizer, status, ' +
-            'created_at, updated_at FROM events'
-        );
-        const [products] = await connection.query(
-          'SELECT id, HEX(title) AS title, HEX(description) AS description, HEX(address) AS address, price, user_id FROM products'
-        );
-        return { events, products };
-      };
-      const before = await snapshot();
-      const upgrade = await sqlFile('sql/upgrades/2026-12-17-events-production-drift.sql');
-      await connection.query(upgrade);
+      const before = await valuesOf(connection);
+      const preflight = await applyDrift(connection);
+      const after = await valuesOf(connection);
 
-      const compared = ['events', 'products'];
-      await assertMatchesCanonical(pool, 'drifted', compared);
-      const after = await snapshot();
+      // No value changed, Thai text keeps its bytes, events 4 stays `inactive`.
       assert.deepEqual(after, before);
-      assert.equal(after.events[0].status, 'inactive');
-      const [[typed]] = await connection.query(
-        "SELECT event_date, registration_deadline FROM events WHERE id = 4"
+      assert.equal(Buffer.from(after.events[1].status, 'hex').toString(), 'inactive');
+      assert.equal(after.events[0].event_date, '2025-11-20 00:00:00');
+      assert.equal(after.events[0].created_at, '2025-11-01 09:15:00');
+      assert.equal(after.events[0].max_participants, null);
+      // The preflight shows the time zones the file ran in.
+      assert.ok(
+        preflight.some((row) => row.global_time_zone && row.session_time_zone === '+07:00'),
+        'the preflight prints both time zones'
       );
-      assert.equal(typed.event_date.toISOString().slice(0, 10), '2026-12-10');
-      assert.equal(typed.registration_deadline.toISOString().slice(0, 10), '2026-12-01');
 
-      await connection.query(upgrade);
-      await assertMatchesCanonical(pool, 'drifted', compared);
-      assert.deepEqual(await snapshot(), before);
+      // What the API needs: `completed`, DATETIME days, timestamp defaults and utf8mb4.
+      const events = await columnsOf('production_copy', 'events');
+      assert.equal(events.status.COLUMN_TYPE, "enum('active','inactive','cancelled','completed')");
+      assert.equal(events.event_date.COLUMN_TYPE, 'datetime');
+      assert.equal(events.registration_deadline.COLUMN_TYPE, 'datetime');
+      for (const name of ['created_at', 'updated_at']) {
+        assert.equal(events[name].COLUMN_TYPE, 'datetime', `${name} keeps its type`);
+        assert.equal(events[name].COLUMN_DEFAULT, 'CURRENT_TIMESTAMP');
+      }
+      assert.match(events.updated_at.EXTRA, /on update CURRENT_TIMESTAMP/i);
+      assert.equal(events.max_participants.COLUMN_DEFAULT, '0');
+      assert.equal(events.contact_phone.COLUMN_TYPE, 'varchar(50)', 'never shrunk');
+      for (const table of ['events', 'products']) {
+        for (const column of Object.values(await columnsOf('production_copy', table))) {
+          if (column.CHARACTER_SET_NAME) assert.equal(column.CHARACTER_SET_NAME, 'utf8mb4');
+        }
+      }
+
+      // Products now match canonical exactly. Events differ only by the accepted drift (C16):
+      // DATETIME stamps, the wider phone column and the column order.
+      await assertMatchesCanonical(pool, 'production_copy', ['products']);
+      const accepted = {
+        created_at: 'datetime',
+        updated_at: 'datetime',
+        contact_phone: 'varchar(50)'
+      };
+      const canonical = withoutOrder(await describeTables(pool, 'netzero_fixture', ['events']), accepted);
+      const described = await describeTables(pool, 'production_copy', ['events']);
+      assert.deepEqual(withoutOrder(described), canonical);
+
+      // A second run changes nothing.
+      await applyDrift(connection);
+      assert.deepEqual(await valuesOf(connection), before);
+      assert.deepEqual(await describeTables(pool, 'production_copy', ['events']), described);
+      await assertMatchesCanonical(pool, 'production_copy', ['products']);
+
+      // New rows get their stamps and may be `completed`.
+      await connection.query(
+        "INSERT INTO events (id, title, event_date, status) VALUES (6, 'ใหม่', '2026-12-20 09:00:00', 'completed')"
+      );
+      const [[created]] = await connection.query(
+        'SELECT created_at, updated_at, max_participants FROM events WHERE id = 6'
+      );
+      assert.ok(created.created_at instanceof Date && created.updated_at instanceof Date);
+      assert.equal(created.max_participants, 0);
+    });
+
+    await t.test('events drift upgrade is harmless on canonical tables, old and new', async () => {
+      const connection = await openSchema(pool, 'canonical_copy');
+      t.after(() => connection.release());
+      await applyCreateFiles(connection, ['00-communities', '01-users', '02-events', '03-products']);
+      // The canonical status before 2026-12-17 had no `inactive`.
+      await connection.query(
+        "ALTER TABLE events MODIFY COLUMN status enum('active','cancelled','completed') DEFAULT 'active'"
+      );
+      await connection.query(
+        "INSERT INTO users (id, email, password, firstName, lastName, role, isActive) VALUES (1, 'a@example.test', 'x', 'A', 'A', 'user', 1);" +
+          'INSERT INTO events (id, title, description, event_date, status, created_at, updated_at) VALUES ' +
+          "(9001, 'งานที่จบแล้ว', 'รายละเอียด', '2025-12-03 09:00:00', 'completed', '2026-12-16 10:00:00', '2026-12-16 11:00:00')," +
+          "(9002, 'งานถัดไป', NULL, '2027-01-10 13:30:00', 'active', '2026-12-17 08:00:00', '2026-12-17 08:00:00');" +
+          "INSERT INTO products (id, title, price, category, type, address, user_id) VALUES (9004, 'ผ้าม้ง', 100, 'textile', 'market', 'น่าน', 1)"
+      );
+      const before = await valuesOf(connection);
+      for (let run = 0; run < 2; run += 1) {
+        await applyDrift(connection);
+        await assertMatchesCanonical(pool, 'canonical_copy', ['events', 'products']);
+        assert.deepEqual(await valuesOf(connection), before);
+      }
     });
 
     await t.test('readiness requires community_members.photo_image_id', async () => {
