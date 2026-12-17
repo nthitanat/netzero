@@ -1,0 +1,1 @@
+-- No preset course_mini_contents.

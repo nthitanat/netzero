@@ -17,6 +17,15 @@ async function verifyPipelineReadiness({ tx, imageRetirementEnabled }) {
     await tx.execute('SELECT video_key FROM community_videos LIMIT 0');
     await tx.execute('SELECT kind FROM community_links LIMIT 0');
     await tx.execute('SELECT price_on_request FROM product_glocal_listings LIMIT 0');
+    await tx.execute('SELECT slug FROM course_categories LIMIT 0');
+    await tx.execute('SELECT public_id FROM courses LIMIT 0');
+    await tx.execute('SELECT relative_path FROM course_images LIMIT 0');
+    await tx.execute('SELECT banner_image_id FROM course_details LIMIT 0');
+    await tx.execute('SELECT language_code FROM course_languages LIMIT 0');
+    await tx.execute('SELECT section_key FROM course_sections LIMIT 0');
+    await tx.execute('SELECT lesson_key FROM course_lessons LIMIT 0');
+    await tx.execute('SELECT content_type FROM course_lesson_contents LIMIT 0');
+    await tx.execute('SELECT video_key FROM course_mini_contents LIMIT 0');
     if (imageRetirementEnabled) {
       await tx.execute(
         'SELECT resource, resource_id, delete_after, needs_review FROM image_retirements LIMIT 0'
