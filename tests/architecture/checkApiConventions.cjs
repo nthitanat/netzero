@@ -15,7 +15,7 @@ const DEPENDENCIES = {
   middleware: ['config', 'errors', 'middleware', 'security', 'utils'],
   services: ['adapters', 'config', 'errors', 'models', 'security', 'services', 'utils'],
   models: ['config', 'errors', 'models', 'utils'],
-  adapters: ['config', 'errors', 'security', 'utils'],
+  adapters: ['adapters', 'config', 'errors', 'security', 'utils'],
   utils: ['utils']
 };
 const RESOURCE_NAMES = {

@@ -109,3 +109,23 @@ test.each([
   expect(uploaded.filename).toMatch(new RegExp(`^cover_2_[\\w-]+\\.${format}$`));
   expect((await sharp(path.join(uploadRoot, 'products', 'cover', '2', uploaded.filename)).metadata()).format).toBe(format);
 });
+
+test('retirement removes only generated product names through the shared store', async () => {
+  const directory = path.join(uploadRoot, 'products', 'cover', '2');
+  await fs.mkdir(directory, { recursive: true });
+  const generated = 'cover_2_11111111-2222-4333-8444-555555555555.jpg';
+  await fs.writeFile(path.join(directory, generated), 'new');
+  await fs.writeFile(path.join(directory, 'cover_2.png'), 'legacy');
+
+  expect(
+    await imageStorage.discardRetiredImage({ productId: 2, relativePath: 'products/cover/2/cover_2.png' })
+  ).toBe(false);
+  expect(
+    await imageStorage.discardRetiredImage({ productId: 3, relativePath: `products/cover/2/${generated}` })
+  ).toBe(false);
+  expect(
+    await imageStorage.discardRetiredImage({ productId: 2, relativePath: `products/cover/2/${generated}` })
+  ).toBe(true);
+  await expect(fs.access(path.join(directory, generated))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await fs.readFile(path.join(directory, 'cover_2.png'), 'utf8')).toBe('legacy');
+});

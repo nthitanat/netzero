@@ -1,8 +1,8 @@
 const multer = require('multer');
-const path = require('node:path');
 const fs = require('node:fs');
 const { randomUUID } = require('node:crypto');
 const config = require('../config/env');
+const { getStagingRoot } = require('../config/uploadRoot');
 const { applicationError } = require('../errors/applicationError');
 
 const MAX_ACTIVE_UPLOADS = 2;
@@ -10,7 +10,7 @@ const activeStreams = new WeakMap();
 let activeUploads = 0;
 
 function payloadTooLarge() {
-  return applicationError('PAYLOAD_TOO_LARGE', 'Product upload exceeds the request size limit');
+  return applicationError('PAYLOAD_TOO_LARGE', 'Upload exceeds the request size limit');
 }
 
 function meterUpload(req, busboy) {
@@ -48,21 +48,27 @@ const ALLOWED_IMAGE_TYPES = new Set([
 ]);
 const INVALID_FILE_TYPE = 'Invalid file type. Only JPEG, PNG, GIF, and WebP images are allowed.';
 
-function getUploadRoot() {
-  return path.isAbsolute(config.upload.dir)
-    ? config.upload.dir
-    : path.resolve(__dirname, '../../', config.upload.dir);
+function stagedFiles(req) {
+  return [...(req.files ?? []), ...(req.file ? [req.file] : [])];
 }
 
-function createProductUpload(imageKind, maxCount, handler) {
+// Every file Multer staged is removed when the request ends, whichever way it ended.
+// Handlers consume what they commit, so already-removed files are expected.
+async function discardStaged(req) {
+  await Promise.all(
+    stagedFiles(req).map((file) =>
+      fs.promises.unlink(file.path).catch((error) => {
+        if (error.code !== 'ENOENT')
+          console.error('Unable to discard staged upload', { requestId: req.id });
+      })
+    )
+  );
+}
+
+function createImageUpload({ field, maxCount, handler }) {
   const storage = multer.diskStorage({
     destination(req, file, callback) {
-      const directory = path.join(
-        getUploadRoot(),
-        'products',
-        imageKind,
-        String(req.validated.params.id)
-      );
+      const directory = getStagingRoot();
       fs.mkdir(directory, { recursive: true }, (error) => callback(error, directory));
     },
     filename(req, file, callback) {
@@ -85,28 +91,32 @@ function createProductUpload(imageKind, maxCount, handler) {
       fieldSize: 1024
     }
   });
-  const parse = maxCount === 1 ? upload.single(imageKind) : upload.array(imageKind, maxCount);
+  const parse = maxCount === 1 ? upload.single(field) : upload.array(field, maxCount);
 
-  return async function uploadProductFiles(req, res, next) {
+  return async function uploadImageFiles(req, res, next) {
     const signal = req.executionContext?.signal;
     if (signal?.aborted) return next(signal.reason);
     if (Number(req.headers['content-length']) > config.upload.maxProductRequestBytes)
       return next(payloadTooLarge());
     if (activeUploads >= MAX_ACTIVE_UPLOADS) {
-      return next(applicationError('SERVICE_BUSY', 'Product uploads are temporarily busy'));
+      return next(applicationError('SERVICE_BUSY', 'Image uploads are temporarily busy'));
     }
     activeUploads += 1;
+    let failure;
     try {
       await new Promise((resolve, reject) => {
         parse(req, res, (error) => (error ? reject(mapUploadError(error)) : resolve()));
       });
       await handler(req, res, next);
     } catch (error) {
-      return next(error);
+      failure = error;
     } finally {
       activeStreams.get(req)?.();
       activeUploads -= 1;
     }
+    // Clean up before the error response goes out, so a failed request leaves no staged file.
+    await discardStaged(req);
+    if (failure) return next(failure);
   };
 }
 
@@ -130,4 +140,4 @@ function mapUploadError(error) {
   return uploadError;
 }
 
-module.exports = { createProductUpload };
+module.exports = { createImageUpload };

@@ -1,24 +1,11 @@
 const fs = require('fs/promises');
 const path = require('path');
-const config = require('../config/env');
+const { getUploadRoot, resolveStoragePath } = require('./imageFileStore');
 
 const IMAGE_FILES = Object.freeze({
   poster: { directory: 'posterImage', prefix: 'poster' },
   thumbnail: { directory: 'thumbnail', prefix: 'thumbnail' }
 });
-
-function getUploadRoot() {
-  return path.isAbsolute(config.upload.dir)
-    ? config.upload.dir
-    : path.resolve(__dirname, '../../', config.upload.dir);
-}
-
-function resolveStoragePath(relativePath) {
-  const root = path.resolve(getUploadRoot());
-  const absolutePath = path.resolve(root, relativePath);
-  if (!absolutePath.startsWith(`${root}${path.sep}`)) throw new Error('Invalid image storage path');
-  return absolutePath;
-}
 
 async function findEventImage({ eventId, imageType }) {
   const image = IMAGE_FILES[imageType];

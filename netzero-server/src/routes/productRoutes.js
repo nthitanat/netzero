@@ -3,7 +3,7 @@ const ProductController = require('../controllers/ProductController');
 const { authenticateToken } = require('../middleware/auth');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { validateRequest } = require('../middleware/validateRequest');
-const { createProductUpload } = require('../middleware/imageUpload');
+const { createImageUpload } = require('../middleware/imageUpload');
 const {
   productUploadAdmission,
   productUploadQuota
@@ -146,17 +146,25 @@ const uploadAccess = [
 router.post(
   '/:id/upload/thumbnail',
   ...uploadAccess,
-  createProductUpload('thumbnail', 1, ProductController.uploadProductThumbnail)
+  createImageUpload({
+    field: 'thumbnail',
+    maxCount: 1,
+    handler: ProductController.uploadProductThumbnail
+  })
 );
 router.post(
   '/:id/upload/cover',
   ...uploadAccess,
-  createProductUpload('cover', 1, ProductController.uploadProductCover)
+  createImageUpload({ field: 'cover', maxCount: 1, handler: ProductController.uploadProductCover })
 );
 router.post(
   '/:id/upload/images',
   ...uploadAccess,
-  createProductUpload('images', 10, ProductController.uploadProductImages)
+  createImageUpload({
+    field: 'images',
+    maxCount: 10,
+    handler: ProductController.uploadProductImages
+  })
 );
 
 module.exports = router;
