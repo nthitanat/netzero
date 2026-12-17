@@ -168,6 +168,8 @@ netzero-server
   GET /api/v1/surveys/:id/analytics | src/routes/surveyRoutes.js | privateNoStore -> authenticateToken -> authorizeRoles('admin') -> validateRequest({ params: surveyIdParams }) -> asyncHandler(SurveyController.getSurveyAnalytics)
   GET /api/v1/glocal/products | src/routes/glocalProductRoutes.js | validateRequest({ query: catalogQuery }) -> asyncHandler(GlocalProductController.listCatalogProducts)
   GET /api/v1/glocal/products/:id | src/routes/glocalProductRoutes.js | validateRequest({ params: catalogProductParams }) -> asyncHandler(GlocalProductController.getCatalogProduct)
+  GET /api/v1/glocal/communities | src/routes/glocalCommunityRoutes.js | validateRequest({ query: catalogQuery }) -> asyncHandler(GlocalCommunityController.listCommunities)
+  GET /api/v1/glocal/communities/:slug | src/routes/glocalCommunityRoutes.js | validateRequest({ params: catalogCommunityParams }) -> asyncHandler(GlocalCommunityController.getCommunity)
   POST /api/v1/glocal/survey-checkins/verify | src/routes/glocalRoutes.js | privateNoStore -> validateRequest({ body: verifyCheckinBody }) -> asyncHandler(GlocalController.verifyCheckin)
   GET /api/v1/glocal/survey-checkins | src/routes/glocalRoutes.js | privateNoStore -> authenticateToken -> authorizeRoles('admin') -> validateRequest({ query: checkinFilters }) -> asyncHandler(GlocalController.listCheckins)
   GET /api/v1/glocal/survey-checkins/:id | src/routes/glocalRoutes.js | privateNoStore -> authenticateToken -> authorizeRoles('admin') -> validateRequest({ params: checkinIdParams }) -> asyncHandler(GlocalController.getCheckinById)

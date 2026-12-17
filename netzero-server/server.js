@@ -26,6 +26,7 @@ const chatAppRoutes = require('./src/routes/chatAppRoutes');
 const surveyRoutes = require('./src/routes/surveyRoutes');
 const glocalRoutes = require('./src/routes/glocalRoutes');
 const glocalProductRoutes = require('./src/routes/glocalProductRoutes');
+const glocalCommunityRoutes = require('./src/routes/glocalCommunityRoutes');
 const systemRoutes = require('./src/routes/systemRoutes');
 
 // Initialize Express app
@@ -98,6 +99,7 @@ app.use(`${apiPrefix}/${apiVersion}/reservations`, reservationRoutes);
 app.use(`${apiPrefix}/${apiVersion}/chatapps`, chatAppRoutes);
 app.use(`${apiPrefix}/${apiVersion}/surveys`, surveyRoutes);
 app.use(`${apiPrefix}/${apiVersion}/glocal/products`, glocalProductRoutes);
+app.use(`${apiPrefix}/${apiVersion}/glocal/communities`, glocalCommunityRoutes);
 app.use(`${apiPrefix}/${apiVersion}/glocal`, glocalRoutes);
 
 // 404 handler
