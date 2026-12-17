@@ -1,7 +1,7 @@
 # Community profiles, NetZero-hosted images and a NetZero-only Glocal catalog: design
 
 **Date** 2026-12-17 Asia/Bangkok
-**Status** Approved for implementation by the user on 2026-12-17 (U10, U11). The user decided U1–U11. C1–C18 are this design's calls; a builder check on 2026-12-17 revised C7, C9, C12 and C13 and added C16–C18.
+**Status** Approved for implementation by the user on 2026-12-17 (U10, U11). The user decided U1–U11. C1–C18 are this design's calls; a builder check on 2026-12-17 revised C7, C9, C12 and C13 and added C16–C18. Implemented and released to production on 2026-12-17 (NetZero `4b15dae`, Glocal `ec36420`). [Result](../architecture-logs/code-changes/2026-12-17-community-profiles.md).
 **Owner** The NetZero server owns this cross-stack design. The NetZero client and Glocal client plans link here. It builds on the [communities design](2026-12-16-communities-and-glocal-products-design.md) and replaces that design's P6, O4 and the bundled-catalog parts of its section 9 ([section 13](#13-coordination)).
 **Rules** general-architecture `277e2a31b8eda973a435f0fc618344d2d4fee8f82c335bdbdb8fde3118f4843c` and Superpowers 7.0.1 ([NetZero instructions](../../../AGENTS.md)), the [NetZero architecture](../../GENERAL_ARCHITECTURE.md) (product and event images, canonical seeds, `/api/v1` compatibility) and the [Glocal architecture](../../../../glocal-project/docs/GENERAL_ARCHITECTURE.md).
 

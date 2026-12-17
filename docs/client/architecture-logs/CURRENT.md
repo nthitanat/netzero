@@ -1,10 +1,12 @@
 # NetZero client architecture handoff
 
-**Updated:** 2026-12-16 Asia/Bangkok
+**Updated:** 2026-12-17 Asia/Bangkok
+
+- The community page editor ("หน้าชุมชน" tab) and the reworked members panel are released to production with `4b15dae`: profile-only people, account linking, member photos and the show-on-Glocal flag. No browser walk-through was done. [Canonical server-owned result](../../server/architecture-logs/code-changes/2026-12-17-community-profiles.md).
 
 - Shared image pipeline rules (server-owned): controller admission, one file store, versioned image URLs and the image budget. [Rule record](../../server/architecture-logs/rule-updates/2026-12-17-shared-image-pipeline.md).
 
-- Communities client (rollout step 3) is built and tested in development on branch `communities-client`: membership-based menus with the `community_head` fallback, community selectors, dashboards grouped by community, community management and the Glocal listing editor. Unit and build checks pass; the browser walk-through is not verified. Merged to `main` on 2026-12-16; not deployed. [Development result](code-changes/2026-12-16-communities-client-dev.md), [canonical server-owned result](../../server/architecture-logs/code-changes/2026-12-16-communities-server-dev.md), [merge and production result](../../server/architecture-logs/code-changes/2026-12-16-communities-merge-and-production-data.md).
+- Communities client (rollout step 3) is built and tested in development on branch `communities-client`: membership-based menus with the `community_head` fallback, community selectors, dashboards grouped by community, community management and the Glocal listing editor. Unit and build checks pass; the browser walk-through is not verified. Merged to `main` on 2026-12-16; released to production with `4b15dae` on 2026-12-17. [Development result](code-changes/2026-12-16-communities-client-dev.md), [canonical server-owned result](../../server/architecture-logs/code-changes/2026-12-16-communities-server-dev.md), [merge and production result](../../server/architecture-logs/code-changes/2026-12-16-communities-merge-and-production-data.md).
 
 - The Products API review links storefront request reductions to OWASP checks for public catalog fields, filter options and cache safety. [Canonical server-owned audit](../../server/architecture-logs/code-changes/2026-11-15-products-api-concurrency-review.md#owasp-plan-audit).
 

@@ -84,6 +84,8 @@ Product, event and community images share one pipeline ([Images](../GENERAL_ARCH
 
 Community files live under the upload root as `communities/<communityId>/<role>/<role>_<uuid>.<ext>`. Uploads wait in `staging/` under the same root. The store commits a file with a hard link, so the upload root, including `staging/`, must be one filesystem that supports hard links; a bind mount that spans filesystems, or a share that refuses links, makes every upload fail. Image rows, not the files, say which images exist. The backup script and `UPLOAD_DIR` already cover the whole root.
 
+Request size: the API accepts image files up to `MAX_FILE_SIZE` (production `10485760`, 10 MB). On the engagement host, the shared nginx `location /netzero-api/` sets no `client_max_body_size`, so nginx's 1 MB default applies first. Larger uploads get nginx's 413, and the editor shows "This file is too large." (checked 2026-12-17). To allow full-size photos, the site owner raises `client_max_body_size` for that location to at least `MAX_FILE_SIZE`, runs `nginx -t` and reloads nginx gracefully.
+
 ### Community profiles upgrades
 
 Apply these in order, on a restored copy first, then on production after a verified database backup. Both are idempotent and print row counts before and after.
