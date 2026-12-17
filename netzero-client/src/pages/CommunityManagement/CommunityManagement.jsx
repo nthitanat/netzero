@@ -4,6 +4,7 @@ import styles from "./CommunityManagement.module.scss";
 import useCommunityManagement from "./useCommunityManagement";
 import { FloatingNavBar, GoogleIcon, OrganicDecoration } from "../../components/common";
 import CommunityMembersPanel from "../../components/community/CommunityMembersPanel/CommunityMembersPanel";
+import CommunityProfilePanel from "../../components/community/CommunityProfilePanel/CommunityProfilePanel";
 import CommunityAdminPanel from "../../components/community/CommunityAdminPanel/CommunityAdminPanel";
 import useCommunityAdmin from "../../components/community/CommunityAdminPanel/useCommunityAdmin";
 import { useAuth } from "../../contexts/AuthContext";
@@ -19,7 +20,9 @@ export default function CommunityManagement() {
         adminStatus: adminState.status
     });
     const [activeTab, setActiveTab] = useState("members");
-    const access = resolveAccess({ allowed: canManageCommunities(user, memberships), user, membershipStatus, authLoading: isLoading });
+    const canManage = canManageCommunities(user, memberships);
+    const access = resolveAccess({ allowed: canManage, user, membershipStatus, authLoading: isLoading });
+    const tabs = [["members", "สมาชิก"], ["page", "หน้าชุมชน"], ...(admin ? [["communities", "ชุมชนทั้งหมด"]] : [])];
     const selected = options.find((option) => option.id === selectedId);
 
     if (access !== "allowed") {
@@ -52,27 +55,21 @@ export default function CommunityManagement() {
                 <p className={styles.Subtitle}>สมาชิกและข้อมูลที่แสดงบน Glocal</p>
             </div>
 
-            {admin && (
+            {canManage && (
                 <div className={styles.TabContainer}>
                     <div className={styles.TabButtons} role="tablist">
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={activeTab === "members"}
-                            className={`${styles.TabButton} ${activeTab === "members" ? styles.Active : ""}`}
-                            onClick={() => setActiveTab("members")}
-                        >
-                            สมาชิก
-                        </button>
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={activeTab === "communities"}
-                            className={`${styles.TabButton} ${activeTab === "communities" ? styles.Active : ""}`}
-                            onClick={() => setActiveTab("communities")}
-                        >
-                            ชุมชนทั้งหมด
-                        </button>
+                        {tabs.map(([id, label]) => (
+                            <button
+                                key={id}
+                                type="button"
+                                role="tab"
+                                aria-selected={activeTab === id}
+                                className={`${styles.TabButton} ${activeTab === id ? styles.Active : ""}`}
+                                onClick={() => setActiveTab(id)}
+                            >
+                                {label}
+                            </button>
+                        ))}
                     </div>
                 </div>
             )}
@@ -99,7 +96,11 @@ export default function CommunityManagement() {
                         {status === "loading" && <span role="status">กำลังโหลด...</span>}
                         {status === "failed" && <span role="alert">ไม่สามารถโหลดรายชื่อชุมชนได้</span>}
                     </div>
-                    <CommunityMembersPanel communityId={selectedId} communityName={selected?.nameTh || ""} />
+                    {activeTab === "page" ? (
+                        <CommunityProfilePanel communityId={selectedId} communityName={selected?.nameTh || ""} />
+                    ) : (
+                        <CommunityMembersPanel communityId={selectedId} communityName={selected?.nameTh || ""} />
+                    )}
                     </>
                 )}
             </div>
