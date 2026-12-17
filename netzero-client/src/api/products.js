@@ -1,6 +1,7 @@
 import axiosInstance from './client.js';
 import { ApiResponse, PaginatedResponse, ApiError, API_ERROR_TYPES, apiCache } from './types.js';
 import { fetchAllPages } from './paging.js';
+import { uploadImages } from './imageUpload.js';
 
 // Products API Service
 class ProductsService {
@@ -352,24 +353,13 @@ class ProductsService {
   // Upload product thumbnail
   async uploadProductThumbnail(productId, file) {
     try {
-      const formData = new FormData();
-      formData.append('thumbnail', file);
+      const body = await uploadImages({
+        path: `${this.baseUrl}/${productId}/upload/thumbnail`,
+        field: 'thumbnail',
+        files: file,
+      });
 
-      const response = await axiosInstance.post(
-        `${this.baseUrl}/${productId}/upload/thumbnail`,
-        formData,
-        {
-          headers: {
-            'Content-Type': 'multipart/form-data',
-          },
-        }
-      );
-
-      const apiResponse = new ApiResponse(
-        response.data.data,
-        response.data.success,
-        response.data.message
-      );
+      const apiResponse = new ApiResponse(body.data, body.success, body.message);
 
       console.log(`✅ Uploaded thumbnail for product ID: ${productId}`);
       return apiResponse;
@@ -379,8 +369,8 @@ class ProductsService {
       throw new ApiError(
         'Failed to upload product thumbnail',
         API_ERROR_TYPES.SERVER_ERROR,
-        error.response?.status || 500,
-        { originalError: error.response?.data || error.message }
+        error.statusCode || 500,
+        { originalError: error.details || error.message }
       );
     }
   }
@@ -388,24 +378,13 @@ class ProductsService {
   // Upload product cover image
   async uploadProductCover(productId, file) {
     try {
-      const formData = new FormData();
-      formData.append('cover', file);
+      const body = await uploadImages({
+        path: `${this.baseUrl}/${productId}/upload/cover`,
+        field: 'cover',
+        files: file,
+      });
 
-      const response = await axiosInstance.post(
-        `${this.baseUrl}/${productId}/upload/cover`,
-        formData,
-        {
-          headers: {
-            'Content-Type': 'multipart/form-data',
-          },
-        }
-      );
-
-      const apiResponse = new ApiResponse(
-        response.data.data,
-        response.data.success,
-        response.data.message
-      );
+      const apiResponse = new ApiResponse(body.data, body.success, body.message);
 
       console.log(`✅ Uploaded cover for product ID: ${productId}`);
       return apiResponse;
@@ -415,8 +394,8 @@ class ProductsService {
       throw new ApiError(
         'Failed to upload product cover',
         API_ERROR_TYPES.SERVER_ERROR,
-        error.response?.status || 500,
-        { originalError: error.response?.data || error.message }
+        error.statusCode || 500,
+        { originalError: error.details || error.message }
       );
     }
   }
@@ -424,28 +403,13 @@ class ProductsService {
   // Upload product images
   async uploadProductImages(productId, files) {
     try {
-      const formData = new FormData();
-      
-      // Append multiple files
-      for (let i = 0; i < files.length; i++) {
-        formData.append('images', files[i]);
-      }
+      const body = await uploadImages({
+        path: `${this.baseUrl}/${productId}/upload/images`,
+        field: 'images',
+        files: Array.from(files),
+      });
 
-      const response = await axiosInstance.post(
-        `${this.baseUrl}/${productId}/upload/images`,
-        formData,
-        {
-          headers: {
-            'Content-Type': 'multipart/form-data',
-          },
-        }
-      );
-
-      const apiResponse = new ApiResponse(
-        response.data.data,
-        response.data.success,
-        response.data.message
-      );
+      const apiResponse = new ApiResponse(body.data, body.success, body.message);
 
       console.log(`✅ Uploaded ${files.length} images for product ID: ${productId}`);
       return apiResponse;
@@ -455,8 +419,8 @@ class ProductsService {
       throw new ApiError(
         'Failed to upload product images',
         API_ERROR_TYPES.SERVER_ERROR,
-        error.response?.status || 500,
-        { originalError: error.response?.data || error.message }
+        error.statusCode || 500,
+        { originalError: error.details || error.message }
       );
     }
   }

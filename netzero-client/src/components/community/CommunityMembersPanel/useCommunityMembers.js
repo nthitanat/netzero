@@ -7,9 +7,12 @@ import { useAuth } from "../../../contexts/AuthContext";
  *
  * @param {number | null} communityId the selected community; null loads nothing
  * @returns {{ members, status: 'idle' | 'loading' | 'ready' | 'failed', error: string | null, pending: boolean,
- *   reload: () => Promise<void>, addMember: ({ email, role }) => Promise<boolean>,
- *   updateMember: (userId, updates) => Promise<boolean>, removeMember: (userId) => Promise<boolean> }}
- * Mutations resolve to true when they succeeded for the community still selected. They refuse to start
+ *   reload: () => Promise<void>,
+ *   addAccountMember: ({ email, role }) => Promise<boolean>, addProfileMember: (profile) => Promise<boolean>,
+ *   saveMember: (memberId, updates) => Promise<boolean>, removeMember: (memberId) => Promise<boolean>,
+ *   linkAccount: (memberId, email) => Promise<boolean>, unlinkAccount: (memberId) => Promise<boolean>,
+ *   uploadPhoto: (memberId, file) => Promise<boolean>, removePhoto: (memberId) => Promise<boolean> }}
+ * Members are keyed by `memberId` (a profile-only member has no account). Mutations resolve to true when they succeeded for the community still selected. They refuse to start
  * while another is pending, keep the list unchanged and set `error` to the server's message on failure,
  * and reload the list on success. A change that finishes after another community was selected never
  * touches the new community's list, status or notices.
@@ -72,21 +75,52 @@ const useCommunityMembers = (communityId) => {
     }
   }, [communityId, load, refreshMemberships]);
 
-  const addMember = useCallback(
+  const addAccountMember = useCallback(
     ({ email, role }) => mutate((id) => communitiesService.addMember(id, { email, role }), false),
     [mutate]
   );
-  const updateMember = useCallback(
-    (userId, updates) => mutate((id) => communitiesService.updateMember(id, userId, updates), userId === user?.id),
-    [mutate, user]
+  const addProfileMember = useCallback(
+    (profile) => mutate((id) => communitiesService.addMember(id, { profile }), false),
+    [mutate]
+  );
+  const isSelf = useCallback(
+    (memberId) => members.some((entry) => entry.memberId === memberId && entry.userId != null && entry.userId === user?.id),
+    [members, user]
+  );
+  const saveMember = useCallback(
+    (memberId, updates) => mutate((id) => communitiesService.updateMember(id, memberId, updates), isSelf(memberId)),
+    [mutate, isSelf]
   );
   const removeMember = useCallback(
-    (userId) => mutate((id) => communitiesService.removeMember(id, userId), userId === user?.id),
-    [mutate, user]
+    (memberId) => mutate((id) => communitiesService.removeMember(id, memberId), isSelf(memberId)),
+    [mutate, isSelf]
+  );
+  // The linked account is not known to the client (and the server never reveals it), so a link may be
+  // to the signed-in account itself: refresh memberships either way.
+  const linkAccount = useCallback(
+    (memberId, email) => mutate((id) => communitiesService.linkMemberAccount(id, memberId, email), true),
+    [mutate]
+  );
+  // The server answers with the updated row, or 204 when it deleted a nameless row; both are handled by
+  // the reload that follows every successful change.
+  const unlinkAccount = useCallback(
+    (memberId) => mutate((id) => communitiesService.unlinkMemberAccount(id, memberId), isSelf(memberId)),
+    [mutate, isSelf]
+  );
+  const uploadPhoto = useCallback(
+    (memberId, file) => mutate((id) => communitiesService.uploadMemberPhoto(id, memberId, file), false),
+    [mutate]
+  );
+  const removePhoto = useCallback(
+    (memberId) => mutate((id) => communitiesService.removeMemberPhoto(id, memberId), false),
+    [mutate]
   );
   const reload = useCallback(() => load(communityId), [load, communityId]);
 
-  return { members, status, error, pending, reload, addMember, updateMember, removeMember };
+  return {
+    members, status, error, pending, reload,
+    addAccountMember, addProfileMember, saveMember, removeMember, linkAccount, unlinkAccount, uploadPhoto, removePhoto
+  };
 };
 
 export default useCommunityMembers;

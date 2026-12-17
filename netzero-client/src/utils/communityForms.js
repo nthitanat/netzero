@@ -3,23 +3,75 @@
  * The server validates everything again; these checks only give earlier, clearer messages.
  */
 
-// O4: member photos are Glocal asset paths only.
-export const PHOTO_PATH_PATTERN = /^images\/[a-z0-9][a-z0-9/_.-]*\.(jpe?g|png|webp)$/;
 const MAX_EXPERTISE = 10;
+const GRADUATION_YEAR_PATTERN = /^[0-9]{4}$/;
 
 const text = value => (value === null || value === undefined ? '' : String(value));
 const trimmed = value => text(value).trim();
+const toRows = items => (items || []).map(item => ({ th: text(item.th), en: text(item.en) }));
+const trimRows = rows => rows.map(item => ({ th: trimmed(item.th), en: trimmed(item.en) }));
 
-/** @returns {object} editable form state for a ManagedMember */
+const pairOrNull = (th, en) => {
+  const pair = { th: trimmed(th), en: trimmed(en) };
+  return pair.th || pair.en ? pair : null;
+};
+
+function requireBothLanguages(rows, label) {
+  if (rows.some(item => !item.th || !item.en)) throw new Error(`${label}แต่ละรายการต้องมีทั้งภาษาไทยและภาษาอังกฤษ`);
+  return rows;
+}
+
+/** The cuDetails a form describes, in the API's shape (design 5.3), trimmed but not yet validated. */
+function normalizeCuDetails(form) {
+  const year = trimmed(form.graduationYear);
+  return {
+    researchProjects: trimRows(form.researchProjects),
+    collaborations: trimRows(form.collaborations),
+    advisor: pairOrNull(form.advisorTh, form.advisorEn),
+    faculty: pairOrNull(form.facultyTh, form.facultyEn),
+    major: pairOrNull(form.majorTh, form.majorEn),
+    graduationYear: GRADUATION_YEAR_PATTERN.test(year) ? Number(year) : year || null
+  };
+}
+
+/** @throws {Error} with a Thai message when a row, name or the graduation year is incomplete */
+function validateCuDetails(details) {
+  requireBothLanguages(details.researchProjects, 'โครงการวิจัย');
+  requireBothLanguages(details.collaborations, 'ความร่วมมือ');
+  [['advisor', 'อาจารย์ที่ปรึกษา'], ['faculty', 'คณะ'], ['major', 'สาขาวิชา']].forEach(([key, label]) => {
+    if (details[key] && (!details[key].th || !details[key].en)) {
+      throw new Error(`${label}ต้องมีทั้งภาษาไทยและภาษาอังกฤษ`);
+    }
+  });
+  if (details.graduationYear !== null && typeof details.graduationYear !== 'number') {
+    throw new Error('ปีที่สำเร็จการศึกษาต้องเป็นตัวเลข 4 หลัก');
+  }
+  return details;
+}
+
+/** @returns {object} editable form state for a ManagedMember (the photo is uploaded, never typed) */
 export function toMemberForm(member) {
+  const details = member.cuDetails || {};
   return {
     role: member.role,
+    isLeader: Boolean(member.isLeader),
     displayNameTh: text(member.displayName?.th),
     displayNameEn: text(member.displayName?.en),
     titleTh: text(member.title?.th),
     titleEn: text(member.title?.en),
-    expertise: (member.expertise || []).map(item => ({ th: text(item.th), en: text(item.en) })),
-    photoUrl: text(member.photoUrl),
+    occupationTh: text(member.occupation?.th),
+    occupationEn: text(member.occupation?.en),
+    expertise: toRows(member.expertise),
+    cuAlumni: Boolean(member.cuAlumni),
+    researchProjects: toRows(details.researchProjects),
+    collaborations: toRows(details.collaborations),
+    advisorTh: text(details.advisor?.th),
+    advisorEn: text(details.advisor?.en),
+    facultyTh: text(details.faculty?.th),
+    facultyEn: text(details.faculty?.en),
+    majorTh: text(details.major?.th),
+    majorEn: text(details.major?.en),
+    graduationYear: text(details.graduationYear),
     showOnGlocal: Boolean(member.showOnGlocal),
     memberAgreed: false,
     displayOrder: String(member.displayOrder ?? 0)
@@ -28,15 +80,17 @@ export function toMemberForm(member) {
 
 /**
  * The PATCH body for the fields that changed, in the API's shape; {} when nothing changed.
- * Switching Glocal display on requires the member's recorded agreement (P8).
+ * Switching Glocal display on requires the member's recorded agreement (P8). cuDetails is sent whole
+ * (the server replaces it), so an edit to one part keeps the others.
  *
- * @throws {Error} with a Thai message for a missing consent, bad expertise, photo path or order
+ * @throws {Error} with a Thai message for a missing consent, bad expertise, CU details or order
  */
 export function buildMemberUpdate(form, member) {
   const original = toMemberForm(member);
   const updates = {};
 
   if (form.role !== original.role) updates.role = form.role;
+  if (Boolean(form.isLeader) !== original.isLeader) updates.isLeader = Boolean(form.isLeader);
 
   if (trimmed(form.displayNameTh) !== trimmed(original.displayNameTh) ||
     trimmed(form.displayNameEn) !== trimmed(original.displayNameEn)) {
@@ -45,23 +99,21 @@ export function buildMemberUpdate(form, member) {
   if (trimmed(form.titleTh) !== trimmed(original.titleTh) || trimmed(form.titleEn) !== trimmed(original.titleEn)) {
     updates.title = { th: trimmed(form.titleTh), en: trimmed(form.titleEn) };
   }
+  if (trimmed(form.occupationTh) !== trimmed(original.occupationTh) ||
+    trimmed(form.occupationEn) !== trimmed(original.occupationEn)) {
+    updates.occupation = { th: trimmed(form.occupationTh), en: trimmed(form.occupationEn) };
+  }
 
-  const expertise = form.expertise.map(item => ({ th: trimmed(item.th), en: trimmed(item.en) }));
-  if (JSON.stringify(expertise) !== JSON.stringify(original.expertise.map(item => ({ th: trimmed(item.th), en: trimmed(item.en) })))) {
+  const expertise = trimRows(form.expertise);
+  if (JSON.stringify(expertise) !== JSON.stringify(trimRows(original.expertise))) {
     if (expertise.length > MAX_EXPERTISE) throw new Error('ใส่ความเชี่ยวชาญได้ไม่เกิน 10 รายการ');
-    if (expertise.some(item => !item.th || !item.en)) {
-      throw new Error('ความเชี่ยวชาญแต่ละรายการต้องมีทั้งภาษาไทยและภาษาอังกฤษ');
-    }
-    updates.expertise = expertise;
+    updates.expertise = requireBothLanguages(expertise, 'ความเชี่ยวชาญ');
   }
 
-  const photoUrl = trimmed(form.photoUrl);
-  if (photoUrl !== trimmed(original.photoUrl)) {
-    if (photoUrl && (!PHOTO_PATH_PATTERN.test(photoUrl) || photoUrl.includes('..'))) {
-      throw new Error('รูปภาพต้องเป็นไฟล์ใน images/ ของ Glocal (jpg, png หรือ webp)');
-    }
-    updates.photoUrl = photoUrl || null;
-  }
+  if (Boolean(form.cuAlumni) !== original.cuAlumni) updates.cuAlumni = Boolean(form.cuAlumni);
+
+  const cuDetails = normalizeCuDetails(form);
+  if (JSON.stringify(cuDetails) !== JSON.stringify(normalizeCuDetails(original))) updates.cuDetails = validateCuDetails(cuDetails);
 
   if (form.showOnGlocal !== original.showOnGlocal) {
     if (form.showOnGlocal && !form.memberAgreed) {
@@ -78,6 +130,17 @@ export function buildMemberUpdate(form, member) {
   }
 
   return updates;
+}
+
+/**
+ * The profile of a member with no NetZero account yet. The row needs a display name in at least one
+ * language; everything else is edited afterwards.
+ * @throws {Error} with a Thai message when both names are empty
+ */
+export function buildProfileMemberInput({ nameTh, nameEn }) {
+  const displayName = { th: trimmed(nameTh), en: trimmed(nameEn) };
+  if (!displayName.th && !displayName.en) throw new Error('กรุณาใส่ชื่อที่แสดงอย่างน้อยหนึ่งภาษา');
+  return { displayName };
 }
 
 export const COMMUNITY_SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;

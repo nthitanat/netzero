@@ -161,3 +161,61 @@
   gap: 0.5rem;
   margin-top: 0.75rem;
 }
+
+.Photo {
+  flex: none;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.PhotoEmpty {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #eef4f0;
+  color: #5f6b66;
+  font-weight: 600;
+}
+
+.Identity {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.ModeChoice {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  label {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+  }
+}
+
+.Section {
+  margin: 1rem 0;
+  padding: 0.75rem;
+  border: 1px solid #e6ece9;
+  border-radius: 8px;
+}
+
+.SectionRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+
+  input[type="email"] {
+    flex: 1 1 14rem;
+  }
+}
