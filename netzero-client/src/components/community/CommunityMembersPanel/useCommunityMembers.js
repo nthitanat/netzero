@@ -8,7 +8,7 @@ import { useAuth } from "../../../contexts/AuthContext";
  * @param {number | null} communityId the selected community; null loads nothing
  * @returns {{ members, status: 'idle' | 'loading' | 'ready' | 'failed', error: string | null, pending: boolean,
  *   reload: () => Promise<void>, addMember: ({ email, role }) => Promise<boolean>,
- *   updateMember: (userId, updates) => Promise<boolean>, removeMember: (userId) => Promise<boolean> }}
+ *   updateMember: (memberId, updates) => Promise<boolean>, removeMember: (memberId) => Promise<boolean> }}
  * Mutations resolve to true when they succeeded for the community still selected. They refuse to start
  * while another is pending, keep the list unchanged and set `error` to the server's message on failure,
  * and reload the list on success. A change that finishes after another community was selected never
@@ -76,13 +76,17 @@ const useCommunityMembers = (communityId) => {
     ({ email, role }) => mutate((id) => communitiesService.addMember(id, { email, role }), false),
     [mutate]
   );
+  const isSelf = useCallback(
+    (memberId) => members.some((entry) => entry.memberId === memberId && entry.userId != null && entry.userId === user?.id),
+    [members, user]
+  );
   const updateMember = useCallback(
-    (userId, updates) => mutate((id) => communitiesService.updateMember(id, userId, updates), userId === user?.id),
-    [mutate, user]
+    (memberId, updates) => mutate((id) => communitiesService.updateMember(id, memberId, updates), isSelf(memberId)),
+    [mutate, isSelf]
   );
   const removeMember = useCallback(
-    (userId) => mutate((id) => communitiesService.removeMember(id, userId), userId === user?.id),
-    [mutate, user]
+    (memberId) => mutate((id) => communitiesService.removeMember(id, memberId), isSelf(memberId)),
+    [mutate, isSelf]
   );
   const reload = useCallback(() => load(communityId), [load, communityId]);
 

@@ -8,7 +8,7 @@ import { buildMemberUpdate, toMemberForm } from "../../../utils/communityForms";
  * Props:
  * - member (ManagedMember, required)
  * - pending (boolean): a change is being saved; disables the form
- * - onSave (function, required): (userId, updates) => Promise<boolean>; resolves true on success
+ * - onSave (function, required): (memberId, updates) => Promise<boolean>; resolves true on success
  * - onCancel (function, required)
  */
 export default function MemberEditor({ member, pending = false, onSave, onCancel }) {
@@ -19,7 +19,7 @@ export default function MemberEditor({ member, pending = false, onSave, onCancel
         ...previous,
         expertise: previous.expertise.map((item, position) => (position === index ? { ...item, [language]: value } : item))
     }));
-    const prefix = `member-${member.userId}`;
+    const prefix = `member-${member.memberId}`;
     const turningOn = form.showOnGlocal && !member.showOnGlocal;
 
     const handleSubmit = async (event) => {
@@ -36,7 +36,7 @@ export default function MemberEditor({ member, pending = false, onSave, onCancel
             onCancel();
             return;
         }
-        if (await onSave(member.userId, updates)) onCancel();
+        if (await onSave(member.memberId, updates)) onCancel();
     };
 
     return (

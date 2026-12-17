@@ -9,7 +9,7 @@ jest.mock('../../../api/communities', () => ({
   communitiesService: { listMembers: jest.fn(), addMember: jest.fn(), updateMember: jest.fn(), removeMember: jest.fn() }
 }));
 
-const member = userId => ({ userId, firstName: 'User', lastName: String(userId), role: 'member', showOnGlocal: false });
+const member = userId => ({ memberId: userId + 7000, userId, firstName: 'User', lastName: String(userId), role: 'member', showOnGlocal: false });
 const deferred = () => {
   let resolve, reject;
   const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
@@ -41,7 +41,7 @@ test('shows the server message when a change is refused', async () => {
   await waitFor(() => expect(result.current.status).toBe('ready'));
 
   let succeeded;
-  await act(async () => { succeeded = await result.current.removeMember(1003); });
+  await act(async () => { succeeded = await result.current.removeMember(8003); });
 
   expect(succeeded).toBe(false);
   expect(result.current.error).toBe('A community must keep at least one head');
@@ -57,13 +57,13 @@ test('does not start a second change while one is pending', async () => {
   await waitFor(() => expect(result.current.status).toBe('ready'));
 
   let first, second;
-  act(() => { first = result.current.updateMember(9101, { role: 'head' }); });
-  await act(async () => { second = await result.current.updateMember(9101, { role: 'member' }); });
+  act(() => { first = result.current.updateMember(16101, { role: 'head' }); });
+  await act(async () => { second = await result.current.updateMember(16101, { role: 'member' }); });
   await act(async () => { slow.resolve({}); await first; });
 
   expect(second).toBe(false);
   expect(communitiesService.updateMember).toHaveBeenCalledTimes(1);
-  expect(communitiesService.updateMember).toHaveBeenCalledWith(4, 9101, { role: 'head' });
+  expect(communitiesService.updateMember).toHaveBeenCalledWith(4, 16101, { role: 'head' });
 });
 
 test('refreshes the signed-in account memberships after changing itself', async () => {
@@ -74,7 +74,7 @@ test('refreshes the signed-in account memberships after changing itself', async 
   const { result } = renderHook(() => useCommunityMembers(4));
   await waitFor(() => expect(result.current.status).toBe('ready'));
 
-  await act(async () => { await result.current.removeMember(1003); });
+  await act(async () => { await result.current.removeMember(8003); });
 
   expect(auth.refreshMemberships).toHaveBeenCalledTimes(1);
 });
@@ -87,7 +87,7 @@ test('a change that finishes after switching communities leaves the new communit
   await waitFor(() => expect(result.current.status).toBe('ready'));
 
   let removal;
-  act(() => { removal = result.current.removeMember(400); });
+  act(() => { removal = result.current.removeMember(7400); });
   rerender({ communityId: 5 });
   await waitFor(() => expect(result.current.members.map(entry => entry.userId)).toEqual([500]));
   let reported;

@@ -16,7 +16,7 @@ export default function CommunityMembersPanel({ communityId, communityName = "" 
     const { members, status, error, pending, reload, addMember, updateMember, removeMember } = useCommunityMembers(communityId);
     const [email, setEmail] = useState("");
     const [role, setRole] = useState("member");
-    const [editingUserId, setEditingUserId] = useState(null);
+    const [editingMemberId, setEditingMemberId] = useState(null);
     const [notice, setNotice] = useState(null);
 
     const handleAdd = async (event) => {
@@ -33,7 +33,7 @@ export default function CommunityMembersPanel({ communityId, communityName = "" 
         const name = [member.firstName, member.lastName].filter(Boolean).join(" ");
         if (!window.confirm(`ลบ ${name} ออกจากชุมชน${communityName ? " " + communityName : ""}?`)) return;
         setNotice(null);
-        if (await removeMember(member.userId)) setNotice("ลบสมาชิกแล้ว");
+        if (await removeMember(member.memberId)) setNotice("ลบสมาชิกแล้ว");
     };
 
     if (!communityId) return null;
@@ -70,7 +70,7 @@ export default function CommunityMembersPanel({ communityId, communityName = "" 
 
             <ul className={styles.Members}>
                 {members.map((member) => (
-                    <li key={member.userId} className={styles.Member}>
+                    <li key={member.memberId} className={styles.Member}>
                         <div className={styles.MemberSummary}>
                             <div>
                                 <strong>{[member.firstName, member.lastName].filter(Boolean).join(" ")}</strong>
@@ -85,7 +85,7 @@ export default function CommunityMembersPanel({ communityId, communityName = "" 
                                 <span>ลำดับ {member.displayOrder}</span>
                             </div>
                             <div className={styles.Actions}>
-                                <button type="button" onClick={() => setEditingUserId(editingUserId === member.userId ? null : member.userId)} disabled={pending}>
+                                <button type="button" onClick={() => setEditingMemberId(editingMemberId === member.memberId ? null : member.memberId)} disabled={pending}>
                                     แก้ไข
                                 </button>
                                 <button type="button" className={styles.Danger} onClick={() => handleRemove(member)} disabled={pending}>
@@ -93,12 +93,12 @@ export default function CommunityMembersPanel({ communityId, communityName = "" 
                                 </button>
                             </div>
                         </div>
-                        {editingUserId === member.userId && (
+                        {editingMemberId === member.memberId && (
                             <MemberEditor
                                 member={member}
                                 pending={pending}
                                 onSave={updateMember}
-                                onCancel={() => setEditingUserId(null)}
+                                onCancel={() => setEditingMemberId(null)}
                             />
                         )}
                     </li>
