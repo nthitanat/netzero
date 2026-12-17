@@ -492,8 +492,9 @@ function describeCourse(entry, index, { categorySlug, skip }) {
   }
   const isMini = entry.format === 'mini';
 
+  // A course is external only when the URL that will be stored passes the URL rule; a refused URL
+  // is reported and leaves a local course.
   let sourceUrl = clean(entry.sourceUrl);
-  const deliveryType = isMini ? 'mini' : sourceUrl ? 'external' : 'local';
   if (sourceUrl) {
     const problem = courseUrlProblem(sourceUrl);
     if (problem) {
@@ -501,6 +502,7 @@ function describeCourse(entry, index, { categorySlug, skip }) {
       sourceUrl = null;
     }
   }
+  const deliveryType = isMini ? 'mini' : sourceUrl ? 'external' : 'local';
 
   let intro = { url: null, duration: null, external: false };
   if (entry.introVideo != null) {

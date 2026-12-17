@@ -607,6 +607,8 @@ test(
       const report = await run({ glocal });
       assert.deepEqual(report.courses.failed, []);
       assert.deepEqual(report.courses.inserted.length, 3);
+      // A refused sourceUrl leaves a local course, not an external one with no URL.
+      assert.equal((await courseByPublicId('chulaxl-CXLHUB00003')).delivery_type, 'local');
       const externalDetail = await detailOf('chulaxl-CXLHUB00003');
       assert.equal(externalDetail.source_url, null);
       assert.equal(externalDetail.intro_video_url, null);
