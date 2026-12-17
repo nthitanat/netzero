@@ -1,7 +1,8 @@
 # NetZero client implementation plans
 
-**Updated:** 2026-12-16 Asia/Bangkok
+**Updated:** 2026-12-17 Asia/Bangkok
 
+- Community page editing (text, images, timeline, videos, links) and member profiles without accounts: [client plan](2026-12-17-community-profiles-client-implementation.md), [server-owned design](../../server/implementation-plans/2026-12-17-community-profiles-and-glocal-netzero-only-design.md). In progress.
 - Membership-based menus, community selectors, community management pages and the Glocal listing editor: built and tested in development on branch `communities-client` ([result](../architecture-logs/code-changes/2026-12-16-communities-client-dev.md)). [Client plan](2026-12-16-communities-client-implementation.md), [server-owned communities design](../../server/implementation-plans/2026-12-16-communities-and-glocal-products-design.md#8-netzero-client-changes).
 - Client API transport, cache and retry checks are covered by the proposed [NetZero API pipeline plan](../../server/implementation-plans/2026-11-17-api-pipeline-reliability-and-security.md#task-1-establish-the-shared-request-lifecycle).
 - Marketplace loading and public catalog response changes are proposed in the Products API reliability and security plan. [Storefront tasks](../../server/implementation-plans/2026-11-17-products-api-reliability-and-security.md#task-4-replace-the-storefront-catalog-walk-with-compact-requests).
