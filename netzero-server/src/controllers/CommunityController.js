@@ -12,7 +12,7 @@ function mapCommunityInput(body) {
 
 function mapMemberUpdates(body) {
   const updates = {};
-  for (const name of ['role', 'expertise', 'photoUrl', 'showOnGlocal', 'displayOrder']) {
+  for (const name of ['role', 'expertise', 'showOnGlocal', 'displayOrder']) {
     if (body[name] !== undefined) updates[name] = body[name];
   }
   if (body.displayName !== undefined) {

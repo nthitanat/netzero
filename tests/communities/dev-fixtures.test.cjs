@@ -58,10 +58,12 @@ test(
       'SELECT COUNT(*) AS count FROM event_images WHERE event_id IN (9001, 9002)'
     );
     assert.equal(eventImages.count, 4);
+    const [[members]] = await pool.query('SELECT COUNT(*) AS count FROM community_members');
+    assert.equal(members.count, 1, 'only the development head; member profiles come from the import');
     const [[shown]] = await pool.query(
       'SELECT COUNT(*) AS count FROM community_members WHERE show_on_glocal = 1'
     );
-    assert.equal(shown.count, 8);
+    assert.equal(shown.count, 0);
     const [[head]] = await pool.query(
       "SELECT c.slug FROM community_members cm JOIN communities c ON c.id = cm.community_id WHERE cm.user_id = 1003 AND cm.role = 'head'"
     );
@@ -86,23 +88,18 @@ test(
       assert.ok(item.images.length > 0, 'images for ' + item.id);
       assert.equal(new Set(item.images).size, item.images.length, 'unique images ' + item.id);
     }
-    const glocal = JSON.parse(
-      await readFile(
-        path.join(root, '../glocal-project/src/lib/catalog/data/products.json'),
-        'utf8'
-      )
+    const expected = JSON.parse(
+      await readFile(path.join(__dirname, 'fixtures/glocal-catalog-expected.json'), 'utf8')
     );
     assert.deepEqual(
       catalog.data.filter((item) => !item.isPinned).map((item) => item.name.en),
-      glocal
-        .filter((item) => !item.isPinned && item.category !== 'event')
-        .map((item) => item.name.en)
+      expected.publishedProductNames
     );
     const listed = await (await request('communities?limit=100')).json();
     assert.equal(listed.count, 14);
     assert.equal(
       listed.data.reduce((total, community) => total + community.members.length, 0),
-      8
+      0
     );
   }
 );

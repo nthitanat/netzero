@@ -10,7 +10,12 @@ async function verifyPipelineReadiness({ tx, productImageRetirementEnabled }) {
     await tx.execute('SELECT community_id FROM products LIMIT 0');
     await tx.execute('SELECT community_id FROM events LIMIT 0');
     await tx.execute('SELECT slug FROM communities LIMIT 0');
-    await tx.execute('SELECT added_by FROM community_members LIMIT 0');
+    await tx.execute('SELECT added_by, photo_image_id FROM community_members LIMIT 0');
+    await tx.execute('SELECT tagline_th FROM community_profiles LIMIT 0');
+    await tx.execute('SELECT relative_path FROM community_images LIMIT 0');
+    await tx.execute('SELECT period_label FROM community_timeline_items LIMIT 0');
+    await tx.execute('SELECT video_key FROM community_videos LIMIT 0');
+    await tx.execute('SELECT kind FROM community_links LIMIT 0');
     await tx.execute('SELECT price_on_request FROM product_glocal_listings LIMIT 0');
     if (productImageRetirementEnabled) {
       await tx.execute('SELECT delete_after, needs_review FROM product_image_retirements LIMIT 0');

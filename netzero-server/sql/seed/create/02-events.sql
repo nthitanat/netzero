@@ -13,7 +13,7 @@ CREATE TABLE `events` (
   `max_participants` int DEFAULT '0',
   `current_participants` int DEFAULT '0',
   `registration_deadline` datetime DEFAULT NULL,
-  `status` enum('active','cancelled','completed') DEFAULT 'active',
+  `status` enum('active','inactive','cancelled','completed') DEFAULT 'active',
   `isRecommended` tinyint(1) DEFAULT '0',
   `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,

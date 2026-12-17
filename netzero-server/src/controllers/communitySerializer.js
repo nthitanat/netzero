@@ -20,7 +20,7 @@ function serializePublicMember(member) {
     },
     title: { th: member.titleTh ?? null, en: member.titleEn ?? null },
     expertise: member.expertise ?? [],
-    photoUrl: member.photoUrl ?? null,
+    photoUrl: null, // member photos return with the profile image pipeline
     role: member.role
   };
 }

@@ -11,7 +11,7 @@ const MEMBER_LOCKS = Object.freeze({ share: ' FOR SHARE OF cm', update: ' FOR UP
 const PROFILE_COLUMNS = `
   cm.community_id, cm.user_id, cm.role, cm.show_on_glocal, cm.glocal_consent_by,
   cm.glocal_consent_at, cm.display_name_th, cm.display_name_en, cm.title_th, cm.title_en,
-  cm.expertise, cm.photo_url, cm.display_order, cm.added_by, cm.joined_at,
+  cm.expertise, cm.display_order, cm.added_by, cm.joined_at,
   u.firstName, u.lastName, u.isActive
 `;
 const MEMBER_FROM = 'FROM community_members cm JOIN users u ON u.id = cm.user_id';
@@ -25,7 +25,6 @@ const UPDATE_COLUMNS = Object.freeze({
   titleTh: 'title_th',
   titleEn: 'title_en',
   expertise: 'expertise',
-  photoUrl: 'photo_url',
   displayOrder: 'display_order'
 });
 
@@ -52,7 +51,6 @@ function mapMember(row) {
     titleTh: row.title_th,
     titleEn: row.title_en,
     expertise: row.expertise ?? [],
-    photoUrl: row.photo_url,
     displayOrder: row.display_order,
     addedBy: row.added_by,
     joinedAt: row.joined_at,

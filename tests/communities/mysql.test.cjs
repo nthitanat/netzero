@@ -81,13 +81,11 @@ test(
 
     await t.test('presets load the nine Glocal communities and the five its products reference', async () => {
       await applySqlFile(pool, 'netzero-server/sql/seed/insert/00-communities.sql');
-      const glocalData = path.join(root, '../glocal-project/src/lib/catalog/data');
-      const glocal = JSON.parse(await readFile(path.join(glocalData, 'communities.json'), 'utf8'));
-      const products = JSON.parse(await readFile(path.join(glocalData, 'products.json'), 'utf8'));
-      const listed = glocal.map((community) => community.slug);
-      const referenced = [...new Set(products.map((product) => product.communityId))].filter(
-        (slug) => !listed.includes(slug)
+      const expected = JSON.parse(
+        await readFile(path.join(__dirname, 'fixtures/glocal-catalog-expected.json'), 'utf8')
       );
+      const listed = expected.communitySlugs;
+      const referenced = expected.productOnlyCommunitySlugs;
       const [rows] = await pool.execute('SELECT id, slug, status FROM communities ORDER BY id');
       assert.deepEqual(
         rows.map((row) => row.slug),

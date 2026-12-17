@@ -3,8 +3,6 @@ const config = require('../config/env');
 const { isCommunitySlug } = require('../utils/glocalCatalog');
 
 const MAX_PAGE_SIZE = config.pagination.maxPageSize;
-// O4: member photos are Glocal asset paths only.
-const PHOTO_PATH = /^images\/[a-z0-9][a-z0-9/_.-]*\.(jpe?g|png|webp)$/;
 const COMMUNITY_TYPES = Object.freeze(['community', 'group']);
 const REGIONS = Object.freeze([
   'north',
@@ -27,9 +25,6 @@ const bilingualText = Joi.object({
   th: Joi.string().trim().max(255).allow('', null),
   en: Joi.string().trim().max(255).allow('', null)
 });
-const photoUrl = Joi.string()
-  .pattern(PHOTO_PATH)
-  .custom((value, helpers) => (value.includes('..') ? helpers.error('any.invalid') : value));
 
 const communityIdParams = Joi.object({ communityId: positiveId.required() });
 const memberParams = Joi.object({
@@ -79,7 +74,6 @@ const updateMemberBody = Joi.object({
         en: Joi.string().trim().min(1).max(255).required()
       })
     ),
-  photoUrl: photoUrl.allow(null),
   showOnGlocal: Joi.boolean(),
   memberAgreed: Joi.boolean(),
   displayOrder: Joi.number().integer().min(0)

@@ -53,7 +53,6 @@ const publicMember = {
   titleTh: 'ช่าง',
   titleEn: 'Artisan',
   expertise: [{ th: 'ย้อม', en: 'Dyeing' }],
-  photoUrl: 'images/communities/x/pok.jpg',
   firstName: 'Pok',
   lastName: 'Dee'
 };
@@ -79,7 +78,7 @@ test('the public list sets the public cache header and hides account fields', as
         displayName: { th: 'Pok Dee', en: 'Pok' },
         title: { th: 'ช่าง', en: 'Artisan' },
         expertise: [{ th: 'ย้อม', en: 'Dyeing' }],
-        photoUrl: 'images/communities/x/pok.jpg',
+        photoUrl: null,
         role: 'member'
       }
     ]
@@ -123,14 +122,12 @@ test('reserved and numeric slugs are rejected', async () => {
   }
 });
 
-test('a photoUrl outside images/ is rejected', async () => {
-  CommunityService.updateMember.mockResolvedValue({ ...publicMember, showOnGlocal: true });
-  const patch = (photoUrl) =>
-    request(app).patch('/api/v1/communities/1/members/9').send({ photoUrl });
-  expect((await patch('https://tracker.example/pixel.jpg')).status).toBe(400);
-  expect((await patch('images/../secrets.png')).status).toBe(400);
-  expect((await patch('images/communities/x/pok.gif')).status).toBe(400);
-  expect((await patch('images/communities/x/pok.jpg')).status).toBe(200);
+test('a photoUrl is no longer accepted on member updates', async () => {
+  const response = await request(app)
+    .patch('/api/v1/communities/1/members/9')
+    .send({ photoUrl: 'images/communities/x/pok.jpg' });
+  expect(response.status).toBe(400);
+  expect(CommunityService.updateMember).not.toHaveBeenCalled();
 });
 
 test('member updates pass the agreement separately from the stored fields', async () => {

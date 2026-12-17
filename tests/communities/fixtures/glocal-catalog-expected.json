@@ -1,0 +1,33 @@
+{
+  "_note": "Snapshot of the expected values the community tests used to read from glocal-project/src/lib/catalog/data (2026-12-17). Glocal deletes those files; keep this copy in step with the development seed.",
+  "communitySlugs": [
+    "chula-glocalized-market-community",
+    "dot-dot-cafe-community",
+    "toga-thai-trade-innovation",
+    "hmong-nan-khun-sathan",
+    "healthy-life-happy-life-sa-kaeo",
+    "akaliko-organic-garden-ubon-ratchathani",
+    "luna-wawe-chiang-rai",
+    "garditchen-chom-bueng-selection",
+    "rao-kon-thai-foundation-network"
+  ],
+  "productOnlyCommunitySlugs": [
+    "index-creative-village",
+    "chiangmai-bioveggie",
+    "hmong-nan-pang-kae",
+    "mani-phruk-thung-chang",
+    "mahachai-witthayakom-school"
+  ],
+  "publishedProductNames": [
+    "ManeeManao Frozen Lime Juice",
+    "Pumpkin Shoots, Ban Khun Sathan",
+    "Curly Kale, Ban Pang Kae",
+    "Mustard Greens, Ban Pang Kae",
+    "Green Pumpkin, Ban Pang Kae",
+    "Persimmon, Father Thaweechai's Plot",
+    "Ginger, Father Thaweechai's Plot",
+    "Hmong Melon, Father Bunchuay's Plot",
+    "Small Natural-Dye Canvas Tote Bag",
+    "Large Natural-Dye Canvas Tote Bag"
+  ]
+}
