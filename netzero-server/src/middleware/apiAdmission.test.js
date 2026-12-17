@@ -5,7 +5,14 @@ const base = '/api/v1';
 function admissionFor(method, path) {
   const apiLimiter = jest.fn((req, res, next) => next('api'));
   const catalogLimiter = jest.fn((req, res, next) => next('catalog'));
-  const admission = createApiAdmission({ apiLimiter, catalogLimiter, runtime: () => null, base });
+  const imageLimiter = jest.fn((req, res, next) => next('image'));
+  const admission = createApiAdmission({
+    apiLimiter,
+    catalogLimiter,
+    imageLimiter,
+    runtime: () => null,
+    base
+  });
   let outcome;
   admission({ method, path, headers: {} }, {}, (value) => {
     outcome = value;
@@ -33,4 +40,41 @@ test('catalog reads use the catalog budget; /communities/my and writes do not', 
   ]) {
     expect(admissionFor(method, base + path)).toBe('api');
   }
+});
+
+test('image reads use the image budget', () => {
+  for (const [method, path] of [
+    ['GET', '/products/3/cover'],
+    ['GET', '/products/3/thumbnail'],
+    ['GET', '/products/3/images/5'],
+    ['HEAD', '/events/4/poster'],
+    ['GET', '/events/4/thumbnail'],
+    ['OPTIONS', '/communities/2/images/9'],
+    ['GET', '/communities/2/images/9']
+  ]) {
+    expect(admissionFor(method, base + path)).toBe('image');
+  }
+});
+
+test('JSON reads keep the general budget', () => {
+  for (const [method, path] of [
+    ['GET', '/products/3/images'],
+    ['GET', '/products/3'],
+    ['GET', '/products/abc/cover'],
+    ['GET', '/products/0/cover'],
+    ['GET', '/communities/2/images'],
+    ['POST', '/products/3/upload/cover'],
+    ['PUT', '/communities/2/images/9'],
+    ['DELETE', '/communities/2/images/9']
+  ]) {
+    expect(admissionFor(method, base + path)).toBe('api');
+  }
+});
+
+test('Glocal community reads use the catalog budget', () => {
+  expect(admissionFor('GET', base + '/glocal/communities')).toBe('catalog');
+  expect(admissionFor('GET', base + '/glocal/communities/dot-dot-cafe-community')).toBe('catalog');
+  expect(admissionFor('HEAD', base + '/glocal/communities/dot-dot-cafe-community')).toBe('catalog');
+  expect(admissionFor('POST', base + '/glocal/communities')).toBe('api');
+  expect(admissionFor('GET', base + '/glocal/communities/Not A Slug')).toBe('api');
 });

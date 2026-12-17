@@ -10,6 +10,8 @@ const MAX_CATEGORY_LENGTH = 100;
 const categoryFilter = Joi.string().max(MAX_CATEGORY_LENGTH);
 const productOffset = Joi.number().integer().min(0).max(config.productPagination.maxOffset);
 const productIdParams = Joi.object({ id: Joi.number().integer().positive().required() });
+// The cache-busting version in image URLs; the lookup ignores it.
+const imageVersionQuery = Joi.object({ v: Joi.number().integer().positive() });
 const productImageParams = Joi.object({
   id: Joi.number().integer().positive().required(),
   imageId: Joi.number().integer().positive().required()
@@ -92,6 +94,7 @@ const glocalListingBody = Joi.object({
 module.exports = {
   productIdParams,
   productImageParams,
+  imageVersionQuery,
   productTypeParams,
   productFilterOptions,
   productSearchParams,

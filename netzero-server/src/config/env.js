@@ -83,6 +83,7 @@ const config = {
     apiMax: Number(getEnvVar('RATE_LIMIT_MAX_REQUESTS', '100')),
     devApiMax: Number(getEnvVar('RATE_LIMIT_DEV_MAX_REQUESTS', '1000')),
     catalogMax: Number(getEnvVar('CATALOG_RATE_LIMIT_MAX_REQUESTS', '600')),
+    imageMax: Number(getEnvVar('IMAGE_RATE_LIMIT_MAX', '2000')),
     authWindowMs: Number(getEnvVar('AUTH_RATE_LIMIT_WINDOW_MS', '900000')),
     authMax: Number(getEnvVar('AUTH_RATE_LIMIT_MAX_REQUESTS', '5'))
   },

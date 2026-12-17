@@ -2,7 +2,9 @@ process.env.NETZERO_PUBLIC_API_BASE_URL = 'https://example.org/netzero-api';
 
 jest.mock('../services/ProductService', () => ({
   uploadProductImages: jest.fn(),
-  getProductImagePath: jest.fn()
+  getProductImagePath: jest.fn(),
+  getProductById: jest.fn(),
+  authorizeProductImageUpload: jest.fn()
 }));
 
 const ProductService = require('../services/ProductService');
@@ -107,4 +109,47 @@ test('fetch uses the stored image MIME type', async () => {
   await ProductController.getProductThumbnail(req, res, jest.fn());
   expect(res.setHeader).toHaveBeenCalledWith('Content-Type', 'image/jpeg');
   expect(res.sendFile).toHaveBeenCalledWith('/tmp/thumbnail_42.jpg', expect.any(Function));
+});
+
+test('image URLs carry the version', async () => {
+  ProductService.getProductById.mockResolvedValue({
+    productId: 7,
+    images: [
+      { role: 'thumbnail', version: 2 },
+      { role: 'cover', version: 3 }
+    ]
+  });
+  const res = response();
+  await ProductController.getProductById({ validated: { params: { id: 7 } } }, res);
+  const { data } = res.json.mock.calls[0][0];
+  expect(data.cover_url).toBe('https://example.org/netzero-api/api/v1/products/7/cover?v=3');
+  expect(data.thumbnail_url).toBe('https://example.org/netzero-api/api/v1/products/7/thumbnail?v=2');
+});
+
+test('legacy images have no version', async () => {
+  ProductService.getProductById.mockResolvedValue({
+    productId: 7,
+    images: [{ role: 'thumbnail' }, { role: 'cover', version: null }]
+  });
+  const res = response();
+  await ProductController.getProductById({ validated: { params: { id: 7 } } }, res);
+  const { data } = res.json.mock.calls[0][0];
+  expect(data.cover_url).toBe('https://example.org/netzero-api/api/v1/products/7/cover');
+  expect(data.thumbnail_url).toBe('https://example.org/netzero-api/api/v1/products/7/thumbnail');
+});
+
+test('admitImageUpload authorizes the actor for the product and continues', async () => {
+  ProductService.authorizeProductImageUpload.mockResolvedValue();
+  const next = jest.fn();
+  const req = {
+    user: { userId: 4 },
+    validated: { params: { id: 7 } },
+    executionContext: { signal: {} }
+  };
+  await ProductController.admitImageUpload(req, response(), next);
+  expect(ProductService.authorizeProductImageUpload).toHaveBeenCalledWith(
+    { actor: req.user, productId: 7 },
+    req.executionContext
+  );
+  expect(next).toHaveBeenCalledWith();
 });

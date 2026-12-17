@@ -27,9 +27,7 @@ const RESOURCE_NAMES = {
 };
 const PASCAL_CASE = /^[A-Z][A-Za-z0-9]*$/;
 const CAMEL_CASE = /^[a-z][A-Za-z0-9]*$/;
-const APPROVED_BOUNDARY_EDGES = new Map([
-  ['src/middleware/productUploadAdmission.js', 'src/services/ProductService.js']
-]);
+const APPROVED_BOUNDARY_EDGES = new Map();
 
 function collectFiles(root) {
   return readdirSync(path.join(root, 'src'), { recursive: true, withFileTypes: true })

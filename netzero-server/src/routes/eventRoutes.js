@@ -4,26 +4,18 @@ const { authenticateToken } = require('../middleware/auth');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { privateNoStore } = require('../middleware/cacheControl');
 const { validateRequest } = require('../middleware/validateRequest');
+const { imageOptions } = require('../middleware/imageResponse');
 const {
   eventIdParams,
   categoryParams,
   eventNameParams,
   eventPageQuery,
+  imageVersionQuery,
   createEventBody,
   updateEventBody
 } = require('../validators/eventValidator');
 
 const router = express.Router();
-
-function imageOptions(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, X-Requested-With, Accept, Origin, Cache-Control'
-  );
-  return res.sendStatus(200);
-}
 
 router.get(
   '/',
@@ -55,14 +47,14 @@ router.get(
 router.get(
   '/:id/poster',
   privateNoStore,
-  validateRequest({ params: eventIdParams }),
+  validateRequest({ params: eventIdParams, query: imageVersionQuery }),
   asyncHandler(EventController.getEventPosterImage)
 );
 router.options('/:id/poster', imageOptions);
 router.get(
   '/:id/thumbnail',
   privateNoStore,
-  validateRequest({ params: eventIdParams }),
+  validateRequest({ params: eventIdParams, query: imageVersionQuery }),
   asyncHandler(EventController.getEventThumbnail)
 );
 router.options('/:id/thumbnail', imageOptions);

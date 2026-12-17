@@ -35,7 +35,8 @@ function serializeCatalogProduct({ product, listing, community, images }) {
       productImageUrl({
         productId: product.productId,
         imageKind: IMAGE_KINDS[image.role],
-        imageId: image.imageId
+        imageId: image.imageId,
+        version: image.version
       })
     ),
     inStock: product.stockQuantity > 0,

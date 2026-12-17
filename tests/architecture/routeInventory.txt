@@ -5,7 +5,7 @@ netzero-server
   BOOTSTRAP | use helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'data:', 'https:'] } } })
   BOOTSTRAP | use securityHeaders
   BOOTSTRAP | use cors(corsOptions)
-  BOOTSTRAP | use require('./src/middleware/apiAdmission').createApiAdmission({ apiLimiter, catalogLimiter, runtime: () => require('./src/config/federation').getFederationRuntime(), base: `${apiPrefix}/${apiVersion}` })
+  BOOTSTRAP | use require('./src/middleware/apiAdmission').createApiAdmission({ apiLimiter, catalogLimiter, imageLimiter, runtime: () => require('./src/config/federation').getFederationRuntime(), base: `${apiPrefix}/${apiVersion}` })
   BOOTSTRAP | use express.json({ limit: config.bodyLimit })
   BOOTSTRAP | use express.urlencoded({ extended: true, limit: config.bodyLimit })
   BOOTSTRAP | use notFound
@@ -19,9 +19,9 @@ netzero-server
   GET /api/v1/events/recommended | src/routes/eventRoutes.js | validateRequest({ query: eventPageQuery }) -> asyncHandler(EventController.getRecommendedEvents)
   GET /api/v1/events/search/:name | src/routes/eventRoutes.js | validateRequest({ params: eventNameParams, query: eventPageQuery }) -> asyncHandler(EventController.getEventByName)
   GET /api/v1/events/my | src/routes/eventRoutes.js | privateNoStore -> authenticateToken -> validateRequest({ query: eventPageQuery }) -> asyncHandler(EventController.getMyEvents)
-  GET /api/v1/events/:id/poster | src/routes/eventRoutes.js | privateNoStore -> validateRequest({ params: eventIdParams }) -> asyncHandler(EventController.getEventPosterImage)
+  GET /api/v1/events/:id/poster | src/routes/eventRoutes.js | privateNoStore -> validateRequest({ params: eventIdParams, query: imageVersionQuery }) -> asyncHandler(EventController.getEventPosterImage)
   OPTIONS /api/v1/events/:id/poster | src/routes/eventRoutes.js | imageOptions
-  GET /api/v1/events/:id/thumbnail | src/routes/eventRoutes.js | privateNoStore -> validateRequest({ params: eventIdParams }) -> asyncHandler(EventController.getEventThumbnail)
+  GET /api/v1/events/:id/thumbnail | src/routes/eventRoutes.js | privateNoStore -> validateRequest({ params: eventIdParams, query: imageVersionQuery }) -> asyncHandler(EventController.getEventThumbnail)
   OPTIONS /api/v1/events/:id/thumbnail | src/routes/eventRoutes.js | imageOptions
   GET /api/v1/events/:id | src/routes/eventRoutes.js | validateRequest({ params: eventIdParams }) -> asyncHandler(EventController.getEventById)
   POST /api/v1/events | src/routes/eventRoutes.js | authenticateToken -> validateRequest({ body: createEventBody }) -> asyncHandler(EventController.createEvent)
@@ -80,11 +80,11 @@ netzero-server
   GET /api/v1/products/filter-options | src/routes/productRoutes.js | validateRequest({ query: productFilterOptions }) -> asyncHandler(ProductController.listProductFilterOptions)
   GET /api/v1/products/search/:searchTerm | src/routes/productRoutes.js | validateRequest({ params: productSearchParams, query: searchFilters }) -> asyncHandler(ProductController.searchProducts)
   GET /api/v1/products/my | src/routes/productRoutes.js | privateNoStore -> authenticateToken -> validateRequest({ query: myProductFilters }) -> asyncHandler(ProductController.getMyProducts)
-  GET /api/v1/products/:id/thumbnail | src/routes/productRoutes.js | privateNoStore -> validateRequest({ params: productIdParams }) -> asyncHandler(ProductController.getProductThumbnail)
+  GET /api/v1/products/:id/thumbnail | src/routes/productRoutes.js | privateNoStore -> validateRequest({ params: productIdParams, query: imageVersionQuery }) -> asyncHandler(ProductController.getProductThumbnail)
   OPTIONS /api/v1/products/:id/thumbnail | src/routes/productRoutes.js | imageOptions
-  GET /api/v1/products/:id/cover | src/routes/productRoutes.js | privateNoStore -> validateRequest({ params: productIdParams }) -> asyncHandler(ProductController.getProductCover)
+  GET /api/v1/products/:id/cover | src/routes/productRoutes.js | privateNoStore -> validateRequest({ params: productIdParams, query: imageVersionQuery }) -> asyncHandler(ProductController.getProductCover)
   OPTIONS /api/v1/products/:id/cover | src/routes/productRoutes.js | imageOptions
-  GET /api/v1/products/:id/images/:imageId | src/routes/productRoutes.js | privateNoStore -> validateRequest({ params: productImageParams }) -> asyncHandler(ProductController.getProductImages)
+  GET /api/v1/products/:id/images/:imageId | src/routes/productRoutes.js | privateNoStore -> validateRequest({ params: productImageParams, query: imageVersionQuery }) -> asyncHandler(ProductController.getProductImages)
   OPTIONS /api/v1/products/:id/images/:imageId | src/routes/productRoutes.js | imageOptions
   GET /api/v1/products/:id/images | src/routes/productRoutes.js | privateNoStore -> validateRequest({ params: productIdParams }) -> asyncHandler(ProductController.listProductImages)
   OPTIONS /api/v1/products/:id/images | src/routes/productRoutes.js | imageOptions
@@ -94,9 +94,9 @@ netzero-server
   GET /api/v1/products/:id/glocal-listing | src/routes/productRoutes.js | privateNoStore -> authenticateToken -> validateRequest({ params: productIdParams }) -> asyncHandler(ProductController.getProductGlocalListing)
   PUT /api/v1/products/:id/glocal-listing | src/routes/productRoutes.js | privateNoStore -> authenticateToken -> validateRequest({ params: productIdParams, body: glocalListingBody }) -> asyncHandler(ProductController.saveProductGlocalListing)
   DELETE /api/v1/products/:id | src/routes/productRoutes.js | privateNoStore -> authenticateToken -> validateRequest({ params: productIdParams }) -> asyncHandler(ProductController.deleteProduct)
-  POST /api/v1/products/:id/upload/thumbnail | src/routes/productRoutes.js | privateNoStore -> authenticateToken -> productUploadQuota -> validateRequest({ params: productIdParams }) -> productUploadAdmission -> createImageUpload({ field: 'thumbnail', maxCount: 1, handler: ProductController.uploadProductThumbnail })
-  POST /api/v1/products/:id/upload/cover | src/routes/productRoutes.js | privateNoStore -> authenticateToken -> productUploadQuota -> validateRequest({ params: productIdParams }) -> productUploadAdmission -> createImageUpload({ field: 'cover', maxCount: 1, handler: ProductController.uploadProductCover })
-  POST /api/v1/products/:id/upload/images | src/routes/productRoutes.js | privateNoStore -> authenticateToken -> productUploadQuota -> validateRequest({ params: productIdParams }) -> productUploadAdmission -> createImageUpload({ field: 'images', maxCount: 10, handler: ProductController.uploadProductImages })
+  POST /api/v1/products/:id/upload/thumbnail | src/routes/productRoutes.js | privateNoStore -> authenticateToken -> imageUploadQuota -> validateRequest({ params: productIdParams }) -> asyncHandler(ProductController.admitImageUpload) -> createImageUpload({ field: 'thumbnail', maxCount: 1, handler: ProductController.uploadProductThumbnail })
+  POST /api/v1/products/:id/upload/cover | src/routes/productRoutes.js | privateNoStore -> authenticateToken -> imageUploadQuota -> validateRequest({ params: productIdParams }) -> asyncHandler(ProductController.admitImageUpload) -> createImageUpload({ field: 'cover', maxCount: 1, handler: ProductController.uploadProductCover })
+  POST /api/v1/products/:id/upload/images | src/routes/productRoutes.js | privateNoStore -> authenticateToken -> imageUploadQuota -> validateRequest({ params: productIdParams }) -> asyncHandler(ProductController.admitImageUpload) -> createImageUpload({ field: 'images', maxCount: 10, handler: ProductController.uploadProductImages })
   GET /api/v1/communities | src/routes/communityRoutes.js | validateRequest({ query: communityPageQuery }) -> asyncHandler(CommunityController.listCommunities)
   GET /api/v1/communities/my | src/routes/communityRoutes.js | privateNoStore -> authenticateToken -> asyncHandler(CommunityController.listMyCommunities)
   GET /api/v1/communities/admin/list | src/routes/communityRoutes.js | privateNoStore -> authenticateToken -> authorizeRoles('admin') -> validateRequest({ query: communityPageQuery }) -> asyncHandler(CommunityController.listAllCommunities)

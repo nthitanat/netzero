@@ -135,3 +135,20 @@ test('unknown categories and malformed slugs are rejected', async () => {
     400
   );
 });
+
+test('catalog image URLs carry the metadata version and legacy rows carry none', async () => {
+  GlocalProductService.getCatalogProduct.mockResolvedValue({
+    ...catalogRow,
+    images: [
+      { role: 'cover', imageId: null, version: 4 },
+      { role: 'gallery', imageId: 3, version: 2 },
+      { role: 'gallery', imageId: 5 }
+    ]
+  });
+  const data = (await request(app).get('/api/v1/glocal/products/12')).body.data;
+  expect(data.images).toEqual([
+    'https://api.example.test/api/v1/products/12/cover?v=4',
+    'https://api.example.test/api/v1/products/12/images/3?v=2',
+    'https://api.example.test/api/v1/products/12/images/5'
+  ]);
+});

@@ -36,12 +36,12 @@ async function findFixedRolesForProducts({ productIds }, { tx } = {}) {
   const placeholders = productIds.map(() => '?').join(', ');
   const [rows] = await database.execute(
     `
-    SELECT product_id, role FROM product_images
+    SELECT product_id, role, version FROM product_images
     WHERE product_id IN (${placeholders}) AND role IN ('thumbnail', 'cover')
   `,
     productIds
   );
-  return rows.map((row) => ({ productId: row.product_id, role: row.role }));
+  return rows.map((row) => ({ productId: row.product_id, role: row.role, version: row.version }));
 }
 
 async function findOne({ productId, role, imageId }, { tx } = {}) {

@@ -4,14 +4,13 @@ const { authenticateToken } = require('../middleware/auth');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { validateRequest } = require('../middleware/validateRequest');
 const { createImageUpload } = require('../middleware/imageUpload');
-const {
-  productUploadAdmission,
-  productUploadQuota
-} = require('../middleware/productUploadAdmission');
+const { imageUploadQuota } = require('../middleware/rateLimiter');
+const { imageOptions } = require('../middleware/imageResponse');
 const { privateNoStore } = require('../middleware/cacheControl');
 const {
   productIdParams,
   productImageParams,
+  imageVersionQuery,
   productTypeParams,
   productFilterOptions,
   productSearchParams,
@@ -25,16 +24,6 @@ const {
 } = require('../validators/productValidator');
 
 const router = express.Router();
-
-function imageOptions(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
-  res.setHeader(
-    'Access-Control-Allow-Headers',
-    'Content-Type, Authorization, X-Requested-With, Accept, Origin, Cache-Control'
-  );
-  return res.sendStatus(200);
-}
 
 router.get(
   '/',
@@ -71,21 +60,21 @@ router.get(
 router.get(
   '/:id/thumbnail',
   privateNoStore,
-  validateRequest({ params: productIdParams }),
+  validateRequest({ params: productIdParams, query: imageVersionQuery }),
   asyncHandler(ProductController.getProductThumbnail)
 );
 router.options('/:id/thumbnail', imageOptions);
 router.get(
   '/:id/cover',
   privateNoStore,
-  validateRequest({ params: productIdParams }),
+  validateRequest({ params: productIdParams, query: imageVersionQuery }),
   asyncHandler(ProductController.getProductCover)
 );
 router.options('/:id/cover', imageOptions);
 router.get(
   '/:id/images/:imageId',
   privateNoStore,
-  validateRequest({ params: productImageParams }),
+  validateRequest({ params: productImageParams, query: imageVersionQuery }),
   asyncHandler(ProductController.getProductImages)
 );
 router.options('/:id/images/:imageId', imageOptions);
@@ -139,9 +128,9 @@ router.delete(
 const uploadAccess = [
   privateNoStore,
   authenticateToken,
-  productUploadQuota,
+  imageUploadQuota,
   validateRequest({ params: productIdParams }),
-  productUploadAdmission
+  asyncHandler(ProductController.admitImageUpload)
 ];
 router.post(
   '/:id/upload/thumbnail',

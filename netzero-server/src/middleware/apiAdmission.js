@@ -4,11 +4,35 @@ const { getAuthProfiles } = require('../config/authProfiles');
 const { isCommunitySlug } = require('../utils/glocalCatalog');
 
 const CATALOG_PRODUCT_ID = /^[1-9]\d{0,14}$/;
+// Binary image reads. The JSON list /products/:id/images is not one of them.
+const IMAGE_PATHS = [
+  /^\/products\/[1-9]\d{0,14}\/(?:thumbnail|cover)$/,
+  /^\/products\/[1-9]\d{0,14}\/images\/[1-9]\d{0,14}$/,
+  /^\/events\/[1-9]\d{0,14}\/(?:thumbnail|poster)$/,
+  /^\/communities\/[1-9]\d{0,14}\/images\/[1-9]\d{0,14}$/
+];
 
-function createApiAdmission({ apiLimiter, catalogLimiter, runtime, base }) {
+function createApiAdmission({ apiLimiter, catalogLimiter, imageLimiter, runtime, base }) {
+  function isImageRead(req) {
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') return false;
+    if (!req.path.startsWith(base + '/')) return false;
+    const relative = req.path.slice(base.length);
+    return IMAGE_PATHS.some((pattern) => pattern.test(relative));
+  }
+
   function isPublicCatalogRead(req) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false;
-    if (req.path === base + '/glocal/products' || req.path === base + '/communities') return true;
+    if (
+      req.path === base + '/glocal/products' ||
+      req.path === base + '/communities' ||
+      req.path === base + '/glocal/communities'
+    ) {
+      return true;
+    }
+    const glocalCommunityPrefix = base + '/glocal/communities/';
+    if (req.path.startsWith(glocalCommunityPrefix)) {
+      return isCommunitySlug(req.path.slice(glocalCommunityPrefix.length));
+    }
     const productPrefix = base + '/glocal/products/';
     if (req.path.startsWith(productPrefix)) {
       return CATALOG_PRODUCT_ID.test(req.path.slice(productPrefix.length));
@@ -63,6 +87,7 @@ function createApiAdmission({ apiLimiter, catalogLimiter, runtime, base }) {
         /* Apply public IP budget. */
       }
     }
+    if (imageLimiter && isImageRead(req)) return imageLimiter(req, res, next);
     if (catalogLimiter && isPublicCatalogRead(req)) return catalogLimiter(req, res, next);
     return apiLimiter(req, res, next);
   };

@@ -113,6 +113,30 @@ test('list and detail image links reach the matching event image routes', async 
   }
 });
 
+test('event image URLs carry the version; legacy rows and bad versions behave', async () => {
+  EventService.getEventById.mockResolvedValue({
+    ...event,
+    images: [
+      { role: 'thumbnail', version: 5 },
+      { role: 'poster', version: null }
+    ]
+  });
+  const detail = (await request(app).get('/api/v1/events/11')).body.data;
+  expect(detail.thumbnail_url).toBe('https://api.example.test/api/v1/events/11/thumbnail?v=5');
+  expect(detail.poster_url).toBe('https://api.example.test/api/v1/events/11/poster');
+  EventService.getEventImagePath.mockResolvedValue({
+    filePath: path.resolve(
+      __dirname,
+      '../../../netzero-client/public/assets/images/events/event-1/poster.png'
+    ),
+    mimetype: 'image/png'
+  });
+  expect((await request(app).get('/api/v1/events/11/poster?v=5')).status).toBe(200);
+  expect(EventService.getEventImagePath).toHaveBeenCalledWith({ eventId: 11, imageType: 'poster' });
+  expect((await request(app).get('/api/v1/events/11/thumbnail?v=x')).status).toBe(400);
+  expect((await request(app).options('/api/v1/events/11/poster')).status).toBe(200);
+});
+
 test('GET /events/my is private and lists the caller events with community fields', async () => {
   EventService.getMyEvents.mockResolvedValue([
     {

@@ -189,6 +189,75 @@ test('stored ownership denial happens before the uploader processes an invalid m
   expect(response.status).toBe(403);
 });
 
+test('upload admission runs before parsing', async () => {
+  const fs = require('node:fs');
+  const { getStagingRoot } = require('../config/uploadRoot');
+  const { applicationError } = require('../errors/applicationError');
+  const staged = () =>
+    fs.existsSync(getStagingRoot()) ? fs.readdirSync(getStagingRoot()).length : 0;
+  const before = staged();
+  ProductService.authorizeProductImageUpload.mockRejectedValue(
+    applicationError('EXTERNAL', 'Product image uploads are paused for image metadata migration')
+  );
+  const response = await request(app)
+    .post('/api/v1/products/2/upload/images')
+    .attach('images', Buffer.from('not parsed'), { filename: 'a.png', contentType: 'image/png' });
+  expect(response.status).toBe(503);
+  expect(ProductService.authorizeProductImageUpload).toHaveBeenCalledWith(
+    { actor: expect.objectContaining({ userId: 7 }), productId: 2 },
+    undefined
+  );
+  expect(staged()).toBe(before);
+});
+
+test('upload quota is shared', async () => {
+  const { applicationError } = require('../errors/applicationError');
+  let isolatedApp;
+  let isolatedService;
+  jest.isolateModules(() => {
+    isolatedService = require('../services/ProductService');
+    const isolatedRoutes = require('./productRoutes');
+    const { errorHandler: isolatedErrors } = require('../middleware/errorHandler');
+    isolatedApp = express();
+    isolatedApp.set('trust proxy', 1);
+    isolatedApp.use('/api/v1/products', isolatedRoutes);
+    isolatedApp.use(isolatedErrors);
+  });
+  isolatedService.authorizeProductImageUpload.mockRejectedValue(
+    applicationError('FORBIDDEN', 'Product not found or access denied')
+  );
+  const targets = ['thumbnail', 'cover', 'images'];
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const response = await request(isolatedApp).post(
+      '/api/v1/products/2/upload/' + targets[attempt % 3]
+    );
+    expect(response.status).toBe(403);
+  }
+  const limited = await request(isolatedApp).post('/api/v1/products/2/upload/cover');
+  expect(limited.status).toBe(429);
+  expect(isolatedService.authorizeProductImageUpload).toHaveBeenCalledTimes(12);
+});
+
+test('image routes accept the version query and reject a malformed one', async () => {
+  ProductService.getProductImagePath.mockResolvedValue({
+    filePath: path.resolve(
+      __dirname,
+      '../../../netzero-client/public/assets/images/events/event-1/poster.png'
+    ),
+    mimetype: 'image/png'
+  });
+  const versioned = await request(app).get('/api/v1/products/2/cover?v=3');
+  expect(versioned.status).toBe(200);
+  expect(ProductService.getProductImagePath).toHaveBeenCalledWith(
+    expect.objectContaining({ productId: 2, imageKind: 'cover' }),
+    undefined
+  );
+  const gallery = await request(app).get('/api/v1/products/2/images/4?v=1');
+  expect(gallery.status).toBe(200);
+  expect((await request(app).get('/api/v1/products/2/cover?v=abc')).status).toBe(400);
+  expect((await request(app).options('/api/v1/products/2/cover')).status).toBe(200);
+});
+
 test('category options use the selected product type and expose only facet fields', async () => {
   ProductService.listProductFilterOptions.mockResolvedValue({
     categories: ['Fixture'],

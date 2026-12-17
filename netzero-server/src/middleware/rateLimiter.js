@@ -27,6 +27,12 @@ const catalogLimiter = createLimiter({
   max: config.rateLimit.catalogMax,
   message: 'Too many catalog requests from this IP, please try again later.'
 });
+// Image reads have their own per-IP budget: a page loads many images at once.
+const imageLimiter = createLimiter({
+  windowMs: config.rateLimit.apiWindowMs,
+  max: config.rateLimit.imageMax,
+  message: 'Too many image requests from this IP, please try again later.'
+});
 const authLimiter = createLimiter({
   windowMs: config.rateLimit.authWindowMs,
   max: config.rateLimit.authMax,
@@ -43,4 +49,21 @@ const communityMemberQuota = rateLimit({
   message: { success: false, message: 'Too many member additions. Retry later.' }
 });
 
-module.exports = { apiLimiter, catalogLimiter, authLimiter, communityMemberQuota };
+// Image uploads of every resource share one budget per account.
+const imageUploadQuota = rateLimit({
+  windowMs: 60000,
+  limit: 12,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => String(req.user.userId ?? req.user.id),
+  message: { success: false, message: 'Too many image uploads. Retry later.' }
+});
+
+module.exports = {
+  apiLimiter,
+  catalogLimiter,
+  imageLimiter,
+  authLimiter,
+  communityMemberQuota,
+  imageUploadQuota
+};

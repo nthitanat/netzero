@@ -5,18 +5,18 @@ const { sendImage } = require('../middleware/imageResponse');
 const { productImageUrl, serializeGlocalListing } = require('./productSerializer');
 const { serializeCommunityRef } = require('./communitySerializer');
 
+function fixedImageUrl(product, imageKind) {
+  const image = product.images?.find((row) => row.role === imageKind);
+  return !config.productImages.readsEnabled || image
+    ? productImageUrl({ productId: product.productId, imageKind, version: image?.version })
+    : null;
+}
+
 function serializeProduct(product) {
   return {
     id: product.productId,
-    thumbnail_url:
-      !config.productImages.readsEnabled ||
-      product.images?.some((image) => image.role === 'thumbnail')
-        ? productImageUrl({ productId: product.productId, imageKind: 'thumbnail' })
-        : null,
-    cover_url:
-      !config.productImages.readsEnabled || product.images?.some((image) => image.role === 'cover')
-        ? productImageUrl({ productId: product.productId, imageKind: 'cover' })
-        : null,
+    thumbnail_url: fixedImageUrl(product, 'thumbnail'),
+    cover_url: fixedImageUrl(product, 'cover'),
     project_id: product.projectId,
     title: product.title,
     description: product.description,
@@ -239,11 +239,25 @@ async function listProductImages(req, res) {
       productId,
       images: images.map((image) => ({
         ...image,
-        url: productImageUrl({ productId, imageKind: 'images', imageId: image.imageId })
+        url: productImageUrl({
+          productId,
+          imageKind: 'images',
+          imageId: image.imageId,
+          version: image.version
+        })
       })),
       totalImages: images.length
     }
   });
+}
+
+// Runs before the multipart parser, so a refused upload stages nothing.
+async function admitImageUpload(req, res, next) {
+  await ProductService.authorizeProductImageUpload(
+    { actor: req.user, productId: req.validated.params.id },
+    req.executionContext
+  );
+  return next();
 }
 
 async function uploadProductImage(req, res, imageKind) {
@@ -351,6 +365,7 @@ module.exports = {
   getProductCover,
   listProductImages,
   getProductImages,
+  admitImageUpload,
   uploadProductThumbnail,
   uploadProductCover,
   uploadProductImages,

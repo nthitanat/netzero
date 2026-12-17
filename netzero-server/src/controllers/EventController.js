@@ -4,19 +4,20 @@ const { sendSuccess } = require('../middleware/response');
 
 const { sendImage } = require('../middleware/imageResponse');
 const { serializeCommunityRef } = require('./communitySerializer');
+const { imageUrl } = require('./imageSerializer');
+
+function eventImageUrl(event, role) {
+  const image = event.images?.find((row) => row.role === role);
+  return !config.imageMetadataReadsEnabled || image
+    ? imageUrl({ path: `/events/${event.eventId}/${role}`, version: image?.version })
+    : null;
+}
 
 function serializeEvent(event) {
-  const imageUrlBase = config.publicApiBase + '/events/' + event.eventId;
   return {
     id: event.eventId,
-    thumbnail_url:
-      !config.imageMetadataReadsEnabled || event.images?.some((image) => image.role === 'thumbnail')
-        ? `${imageUrlBase}/thumbnail`
-        : null,
-    poster_url:
-      !config.imageMetadataReadsEnabled || event.images?.some((image) => image.role === 'poster')
-        ? `${imageUrlBase}/poster`
-        : null,
+    thumbnail_url: eventImageUrl(event, 'thumbnail'),
+    poster_url: eventImageUrl(event, 'poster'),
     title: event.title,
     description: event.description,
     event_date: event.eventDate,

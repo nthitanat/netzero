@@ -2,6 +2,16 @@ const { applicationError } = require('../errors/applicationError');
 const config = require('../config/env');
 const IMAGE_CACHE_SECONDS = config.cache.imageMaxAgeSeconds;
 
+function imageOptions(req, res) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Authorization, X-Requested-With, Accept, Origin, Cache-Control'
+  );
+  return res.sendStatus(200);
+}
+
 function sendImage(res, next, { image, missingMessage }) {
   res.setHeader('Content-Type', image.mimetype);
   res.setHeader('Cache-Control', `public, max-age=${IMAGE_CACHE_SECONDS}`);
@@ -43,4 +53,4 @@ function sendImage(res, next, { image, missingMessage }) {
   });
 }
 
-module.exports = { sendImage };
+module.exports = { sendImage, imageOptions };

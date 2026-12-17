@@ -1,8 +1,8 @@
-const config = require('../config/env');
+const { imageUrl } = require('./imageSerializer');
 
-function productImageUrl({ productId, imageKind, imageId }) {
+function productImageUrl({ productId, imageKind, imageId, version }) {
   const imagePath = imageKind === 'images' ? `images/${imageId}` : imageKind;
-  return `${config.publicApiBase}/products/${productId}/${imagePath}`;
+  return imageUrl({ path: `/products/${productId}/${imagePath}`, version });
 }
 
 function serializeGlocalListing(listing) {
