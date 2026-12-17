@@ -6,7 +6,7 @@ import { PairFields } from "./ProfileForm";
 const IMAGE_TYPES = "image/jpeg,image/png,image/gif,image/webp";
 
 /**
- * One optional image with upload (replace) and remove, for the cover, a timeline item or a video thumbnail.
+ * One optional image with upload (replace) and, when `onRemove` is given, remove, for the cover (replace only: a published page needs one), a timeline item or a video thumbnail.
  * The picture is the public URL the API returned; its alt text is edited for gallery images only.
  *
  * Props:
@@ -15,7 +15,7 @@ const IMAGE_TYPES = "image/jpeg,image/png,image/gif,image/webp";
  * - id (string, required): unique input id
  * - pending (boolean): a change is being saved
  * - onUpload (function, required): (file) => Promise<boolean>
- * - onRemove (function, required): () => Promise<boolean>
+ * - onRemove (function): () => Promise<boolean>; omit for the cover, which is replaced by upload and never removed
  */
 export function ImageSlot({ image, label, id, pending = false, onUpload, onRemove }) {
     const handleFile = async (event) => {
@@ -31,7 +31,7 @@ export function ImageSlot({ image, label, id, pending = false, onUpload, onRemov
             <div className={styles.SectionRow}>
                 <label htmlFor={id}>{image ? `เปลี่ยน${label}` : `อัปโหลด${label}`}</label>
                 <input id={id} type="file" accept={IMAGE_TYPES} onChange={handleFile} disabled={pending} />
-                {image && <button type="button" onClick={onRemove} disabled={pending}>{`ลบ${label}`}</button>}
+                {image && onRemove && <button type="button" onClick={onRemove} disabled={pending}>{`ลบ${label}`}</button>}
             </div>
         </div>
     );
@@ -54,7 +54,7 @@ function GalleryItem({ image, index, pending, onSaveAlt }) {
 }
 
 /**
- * The cover (one picture, replaced by a new upload) and the gallery (several uploads at once, alt text, move up or down, remove).
+ * The cover (one picture, replaced by a new upload) and the gallery (several uploads at once, alt text, move up or down, remove). The cover has no remove action.
  * The server limits a request to 10 files and the gallery to 60 and refuses a whole batch for one bad file; its message is
  * shown by the panel.
  *
@@ -62,7 +62,7 @@ function GalleryItem({ image, index, pending, onSaveAlt }) {
  * - cover (object | null), gallery (array, in order): images from the editor data
  * - pending (boolean): a change is being saved
  * - images (object, required): the hook's `images` actions
- * - onRemoveImage (function, required): (image) => void; the caller confirms and removes
+ * - onRemoveImage (function, required): (image) => void for a gallery image; the caller confirms and removes
  */
 export default function ImageManager({ cover, gallery, pending = false, images, onRemoveImage }) {
     const handleGallery = async (event) => {
@@ -82,7 +82,7 @@ export default function ImageManager({ cover, gallery, pending = false, images, 
         <div>
             <fieldset className={styles.Section} disabled={pending}>
                 <legend>รูปปก (Cover)</legend>
-                <ImageSlot image={cover} label="รูปปก" id="cover-upload" pending={pending} onUpload={images.uploadCover} onRemove={() => cover && onRemoveImage(cover)} />
+                <ImageSlot image={cover} label="รูปปก" id="cover-upload" pending={pending} onUpload={images.uploadCover} />
             </fieldset>
             <fieldset className={styles.Section} disabled={pending}>
                 <legend>แกลเลอรี (Gallery) — {gallery.length} / 60</legend>

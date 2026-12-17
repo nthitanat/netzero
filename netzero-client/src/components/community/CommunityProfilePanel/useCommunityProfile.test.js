@@ -286,3 +286,14 @@ test('saves the first edit of a page with no profile row using version 0', async
 
   expect(communitiesService.updateProfile).toHaveBeenCalledWith(4, { version: 0, tagline: { th: 'ก', en: '' } });
 });
+
+test('a different 409 does not start the conflict flow', async () => {
+  communitiesService.updateProfile.mockRejectedValue(refused('A published page needs a tagline, a story and a cover', 409));
+  const { result } = await ready();
+
+  await act(async () => { await result.current.saveProfile({ tagline: { th: 'x', en: 'x' } }); });
+
+  expect(result.current.error).toBe('A published page needs a tagline, a story and a cover');
+  expect(result.current.conflict).toBe(false);
+  expect(communitiesService.getProfile).toHaveBeenCalledTimes(1);
+});

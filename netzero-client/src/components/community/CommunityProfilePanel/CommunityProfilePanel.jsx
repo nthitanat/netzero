@@ -220,10 +220,7 @@ export default function CommunityProfilePanel({ communityId, communityName = "" 
                             gallery={data.gallery}
                             pending={pending}
                             images={images}
-                            onRemoveImage={(image) => confirmed(
-                                image.role === "cover" ? "ลบรูปปก? หน้าที่เผยแพร่ต้องมีรูปปก" : "ลบรูปนี้ออกจากแกลเลอรี?",
-                                () => images.remove(image.id)
-                            )}
+                            onRemoveImage={(image) => confirmed("ลบรูปนี้ออกจากแกลเลอรี?", () => images.remove(image.id))}
                         />
                     )}
 
@@ -251,7 +248,7 @@ export default function CommunityProfilePanel({ communityId, communityName = "" 
                                 <VideoForm video={video} pending={pending} onSubmit={(body) => videos.update(video.id, body)}>
                                     <ImageSlot image={video.thumbnail} label="รูปปกวิดีโอ" id={`video-${video.id}-thumbnail`} pending={pending}
                                         onUpload={(file) => images.uploadVideoThumbnail(video.id, file)} onRemove={() => images.removeVideoThumbnail(video.id)} />
-                                    <p className={styles.Muted}>ไม่ได้ใส่รูปปก: Glocal ใช้รูปตัวอย่างจาก YouTube</p>
+                                    <p className={styles.Muted}>ไม่ได้ใส่รูปปก: Glocal จะแสดงรูปมาตรฐานแทน</p>
                                 </VideoForm>
                             )}
                             addForm={<><h4 className={styles.SectionTitle}>เพิ่มวิดีโอ</h4><VideoForm video={null} pending={pending} onSubmit={videos.create} /></>}

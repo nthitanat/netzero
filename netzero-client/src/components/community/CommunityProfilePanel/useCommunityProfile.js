@@ -64,7 +64,7 @@ const requestBody = {
 };
 
 const isVersionConflict = (failure) =>
-  failure.statusCode === 409 && /version|stale|someone else|modified|changed/i.test(failure.message || "") && !/archiv/i.test(failure.message || "");
+  failure.statusCode === 409 && /changed by someone else/i.test(failure.message || "");
 
 const MESSAGES = { saved: "บันทึกแล้ว", added: "เพิ่มแล้ว", removed: "ลบแล้ว", ordered: "เรียงลำดับแล้ว", uploaded: "อัปโหลดรูปแล้ว" };
 

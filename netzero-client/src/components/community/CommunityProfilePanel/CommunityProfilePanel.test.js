@@ -272,3 +272,15 @@ test('keeps unsaved profile text when switching sub-tabs', async () => {
 
   expect(screen.getByLabelText('คำโปรย (ไทย)').value).toBe('คำโปรย!');
 });
+
+test('the cover can be replaced but not removed, and a video without a thumbnail says Glocal shows the standard image', async () => {
+  await open();
+  await userEvent.click(screen.getByRole('tab', { name: /รูปภาพ/ }));
+
+  expect(screen.getByLabelText('เปลี่ยนรูปปก')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'ลบรูปปก' })).toBeNull();
+
+  await userEvent.click(screen.getByRole('tab', { name: /วิดีโอ/ }));
+  expect(screen.getByText(/Glocal จะแสดงรูปมาตรฐานแทน/)).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/YouTube ใช้|จาก YouTube/);
+});
