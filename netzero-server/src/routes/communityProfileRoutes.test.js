@@ -634,3 +634,27 @@ test('service errors keep their status: 403, 404 and 409', async () => {
     expect((await request(app).get('/api/v1/communities/1/profile')).status).toBe(status);
   }
 });
+
+test('control characters in a link value or label are a 400', async () => {
+  const before = Service.createLink.mock.calls.length;
+  for (const body of [
+    { kind: 'other', value: 'java\tscript:alert(1)' },
+    { kind: 'other', value: '\u0001javascript:alert(1)' },
+    { kind: 'other', value: 'java\nscript:alert(1)' },
+    { kind: 'website', value: 'https://example.com', label: { th: 'a\tb' } },
+    { kind: 'website', value: 'https://example.com', label: { en: 'a\u0001b' } }
+  ]) {
+    const response = await request(app).post('/api/v1/communities/1/links').send(body);
+    expect([JSON.stringify(body), response.status]).toEqual([JSON.stringify(body), 400]);
+  }
+  const patched = await request(app)
+    .patch('/api/v1/communities/1/links/8')
+    .send({ label: { th: 'x\ty' } });
+  expect(patched.status).toBe(400);
+  const both = await request(app)
+    .patch('/api/v1/communities/1/links/8')
+    .send({ kind: 'other', value: 'java\tscript:alert(1)' });
+  expect(both.status).toBe(400);
+  expect(Service.createLink.mock.calls.length).toBe(before);
+  expect(Service.updateLink).not.toHaveBeenCalled();
+});

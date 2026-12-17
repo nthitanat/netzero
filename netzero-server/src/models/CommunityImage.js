@@ -87,13 +87,14 @@ async function listGallery(communityId, { tx } = {}) {
 }
 
 // One query for a page of communities; a community without a cover has no entry.
-async function findCover(communityIds, { tx } = {}) {
+async function findCover(communityIds, { tx, lock } = {}) {
   if (communityIds.length === 0) return [];
+  const suffix = lockSuffix(lock, tx);
   const database = tx || pool;
   const placeholders = communityIds.map(() => '?').join(', ');
   const [rows] = await database.execute(
     `SELECT ${IMAGE_COLUMNS} FROM community_images
-     WHERE role = 'cover' AND community_id IN (${placeholders}) ORDER BY community_id`,
+     WHERE role = 'cover' AND community_id IN (${placeholders}) ORDER BY community_id${suffix}`,
     communityIds
   );
   return rows.map(mapImage);

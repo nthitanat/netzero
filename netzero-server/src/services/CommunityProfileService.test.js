@@ -324,7 +324,7 @@ describe('updateGlocalSettings', () => {
       },
       { tx }
     );
-    expect(CommunityImage.findCover).toHaveBeenCalledWith([1], { tx });
+    expect(CommunityImage.findCover).toHaveBeenCalledWith([1], { tx, lock: 'share' });
   });
 
   test('featured, order and unpublishing need no content', async () => {
@@ -437,6 +437,7 @@ describe('timeline', () => {
     CommunityTimelineItem.findById.mockResolvedValue({ id: 5, imageId: 11 });
     CommunityImage.findById.mockResolvedValue({
       imageId: 11,
+      role: 'timeline',
       relativePath: 'communities/1/timeline/timeline_a.jpg'
     });
     await Service.deleteTimelineItem({ actor: head, communityId: 1, itemId: 5 });
@@ -465,7 +466,7 @@ describe('timeline', () => {
     expect(CommunityImage.deleteById).not.toHaveBeenCalled();
     config.communityImages.retirementEnabled = false;
     CommunityTimelineItem.findById.mockResolvedValue({ id: 5, imageId: 11 });
-    CommunityImage.findById.mockResolvedValue({ imageId: 11, relativePath: 'x' });
+    CommunityImage.findById.mockResolvedValue({ imageId: 11, role: 'timeline', relativePath: 'x' });
     await Service.deleteTimelineItem({ actor: head, communityId: 1, itemId: 5 });
     expect(CommunityImage.deleteById).toHaveBeenCalled();
     expect(recordImageRetirement).not.toHaveBeenCalled();
@@ -556,6 +557,7 @@ describe('videos', () => {
     CommunityVideo.findById.mockResolvedValue({ id: 7, thumbnailImageId: 12 });
     CommunityImage.findById.mockResolvedValue({
       imageId: 12,
+      role: 'video_thumbnail',
       relativePath: 'communities/1/video_thumbnail/v.jpg'
     });
     await Service.deleteVideo({ actor: head, communityId: 1, videoId: 7 });
@@ -628,7 +630,8 @@ describe('links', () => {
     expect(CommunityLink.update).toHaveBeenCalledTimes(2);
     expect(CommunityLink.update.mock.calls[0][0].updates).toEqual({
       kind: 'phone',
-      value: '081 234 5678'
+      value: '081 234 5678',
+      isPublic: false
     });
   });
 
@@ -647,5 +650,110 @@ describe('links', () => {
     });
     await Service.reorderLinks({ actor: head, communityId: 1, ids: [2, 1] });
     expect(CommunityLink.reorder).toHaveBeenCalledWith({ communityId: 1, ids: [2, 1] }, { tx });
+  });
+});
+
+describe('fix round 1', () => {
+  const published = {
+    ...emptyProfile,
+    taglineTh: 'สโลแกน',
+    storyEn: 'Story',
+    glocalStatus: 'published',
+    version: 4
+  };
+  const save = (updates) =>
+    Service.updateProfile({ actor: head, communityId: 1, version: 4, updates });
+
+  test('a published page cannot lose its tagline or its story', async () => {
+    CommunityProfile.findByCommunityId.mockResolvedValue(published);
+    const message = 'A published page needs a tagline, a story and a cover';
+    for (const updates of [
+      { taglineTh: ' ' },
+      { taglineTh: null },
+      { storyEn: null },
+      { storyEn: '', storyTh: '  ' }
+    ]) {
+      await expect(save(updates)).rejects.toMatchObject({ code: 'CONFLICT', message });
+    }
+    expect(CommunityProfile.update).not.toHaveBeenCalled();
+    // Moving the text to the other language, or editing other fields, is fine.
+    await save({ taglineTh: null, taglineEn: 'Tag' });
+    await save({ storyEn: null, storyTh: 'เรื่อง' });
+    await save({ scheduleTh: 'ทุกเสาร์' });
+    expect(CommunityProfile.update).toHaveBeenCalledTimes(3);
+  });
+
+  test('a draft page may be emptied', async () => {
+    CommunityProfile.findByCommunityId.mockResolvedValue({ ...published, glocalStatus: 'draft' });
+    await expect(save({ taglineTh: null, storyEn: null })).resolves.toBeDefined();
+  });
+
+  test('changing a link to phone or email makes it private unless the request says otherwise', async () => {
+    CommunityLink.findById.mockResolvedValue({
+      id: 1,
+      kind: 'other',
+      value: '081 234 5678',
+      isPublic: true
+    });
+    const update = (updates) =>
+      Service.updateLink({ actor: head, communityId: 1, linkId: 1, updates });
+    await update({ kind: 'phone' });
+    await update({ kind: 'phone', isPublic: true });
+    await update({ isPublic: true });
+    CommunityLink.findById.mockResolvedValue({
+      id: 1,
+      kind: 'other',
+      value: 'a@example.com',
+      isPublic: true
+    });
+    await update({ kind: 'email' });
+    CommunityLink.findById.mockResolvedValue({
+      id: 1,
+      kind: 'other',
+      value: 'https://example.com',
+      isPublic: false
+    });
+    await update({ kind: 'website' });
+    CommunityLink.findById.mockResolvedValue({
+      id: 1,
+      kind: 'phone',
+      value: '081 234 5678',
+      isPublic: true
+    });
+    await update({ value: '082 234 5678' });
+    const sent = CommunityLink.update.mock.calls.map(([input]) => input.updates);
+    expect(sent).toEqual([
+      { kind: 'phone', isPublic: false },
+      { kind: 'phone', isPublic: true },
+      { isPublic: true },
+      { kind: 'email', isPublic: false },
+      { kind: 'website' },
+      { value: '082 234 5678' }
+    ]);
+  });
+
+  test('a control character in a link value is a 400', async () => {
+    for (const value of ['java\tscript:alert(1)', '\u0001javascript:alert(1)', 'a\nb']) {
+      await expect(
+        Service.createLink({ actor: head, communityId: 1, data: { kind: 'other', value } })
+      ).rejects.toMatchObject({ code: 'VALIDATION' });
+    }
+  });
+
+  test('only an image of the item role is removed with the item', async () => {
+    CommunityTimelineItem.findById.mockResolvedValue({ id: 5, imageId: 9 });
+    CommunityImage.findById.mockResolvedValue({
+      imageId: 9,
+      role: 'cover',
+      relativePath: 'communities/1/cover/cover_a.jpg'
+    });
+    await Service.deleteTimelineItem({ actor: head, communityId: 1, itemId: 5 });
+    expect(CommunityTimelineItem.deleteById).toHaveBeenCalled();
+    expect(CommunityImage.deleteById).not.toHaveBeenCalled();
+    expect(recordImageRetirement).not.toHaveBeenCalled();
+    CommunityVideo.findById.mockResolvedValue({ id: 7, thumbnailImageId: 9 });
+    await Service.deleteVideo({ actor: head, communityId: 1, videoId: 7 });
+    expect(CommunityImage.deleteById).not.toHaveBeenCalled();
+    expect(recordImageRetirement).not.toHaveBeenCalled();
   });
 });

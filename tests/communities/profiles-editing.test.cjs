@@ -806,6 +806,122 @@ test(
       }
     );
 
+    await t.test('a published page keeps its tagline and story', async () => {
+      await pool.query(
+        "INSERT INTO communities (id, slug, name_th, name_en) VALUES (12, 'mu', 'มิว', 'Mu')"
+      );
+      await insertImage(12, 'cover');
+      const first = await call('communities/12/profile', {
+        method: 'PATCH',
+        actor: 'admin',
+        body: { version: 0, tagline: { th: 'สโลแกน' }, story: { en: 'Story' } }
+      });
+      assert.equal(first.status, 200);
+      const published = await call('communities/12/glocal', {
+        method: 'PATCH',
+        actor: 'admin',
+        body: { glocalStatus: 'published' }
+      });
+      assert.equal(published.status, 200);
+      let version = published.body.data.profile.version;
+      const [stored] = await rows('SELECT * FROM community_profiles WHERE community_id = 12');
+      for (const tagline of [{ th: null }, { th: ' ' }, null]) {
+        const refused = await call('communities/12/profile', {
+          method: 'PATCH',
+          actor: 'admin',
+          body: { version, tagline }
+        });
+        assert.equal(refused.status, 409);
+        assert.equal(refused.body.message, 'A published page needs a tagline, a story and a cover');
+      }
+      const noStory = await call('communities/12/profile', {
+        method: 'PATCH',
+        actor: 'admin',
+        body: { version, story: { en: null } }
+      });
+      assert.equal(noStory.status, 409);
+      assert.deepEqual(
+        (await rows('SELECT * FROM community_profiles WHERE community_id = 12'))[0],
+        stored,
+        'a refused save changed the row'
+      );
+      const moved = await call('communities/12/profile', {
+        method: 'PATCH',
+        actor: 'admin',
+        body: { version, tagline: { th: null, en: 'Tag' }, schedule: { th: 'ทุกเสาร์' } }
+      });
+      assert.equal(moved.status, 200);
+      version = moved.body.data.profile.version;
+      await call('communities/12/glocal', {
+        method: 'PATCH',
+        actor: 'admin',
+        body: { glocalStatus: 'draft' }
+      });
+      const drafted = await call('communities/12/profile', {
+        method: 'PATCH',
+        actor: 'admin',
+        body: { version, story: { en: null } }
+      });
+      assert.equal(drafted.status, 200);
+    });
+
+    await t.test('changing a link to phone or email makes it private', async () => {
+      await pool.query(
+        "INSERT INTO communities (id, slug, name_th, name_en) VALUES (13, 'nu', 'นิว', 'Nu')"
+      );
+      const created = await call('communities/13/links', {
+        method: 'POST',
+        actor: 'admin',
+        body: { kind: 'other', value: '081 234 5678' }
+      });
+      assert.equal(created.body.data.isPublic, true);
+      const phone = await call(`communities/13/links/${created.body.data.id}`, {
+        method: 'PATCH',
+        actor: 'admin',
+        body: { kind: 'phone' }
+      });
+      assert.equal(phone.status, 200);
+      assert.equal(phone.body.data.isPublic, false);
+      const shared = await call(`communities/13/links/${created.body.data.id}`, {
+        method: 'PATCH',
+        actor: 'admin',
+        body: { kind: 'email', value: 'a@example.com', isPublic: true }
+      });
+      assert.equal(shared.body.data.isPublic, true);
+      const control = await call('communities/13/links', {
+        method: 'POST',
+        actor: 'admin',
+        body: { kind: 'other', value: 'java\tscript:alert(1)' }
+      });
+      assert.equal(control.status, 400);
+    });
+
+    await t.test('deleting an item never removes an image of another role', async () => {
+      await pool.query(
+        "INSERT INTO communities (id, slug, name_th, name_en) VALUES (14, 'xi', 'ไซ', 'Xi')"
+      );
+      const item = await call('communities/14/timeline', {
+        method: 'POST',
+        actor: 'admin',
+        body: { periodLabel: '1', title: { th: 'ก' } }
+      });
+      const cover = await insertImage(14, 'cover');
+      await pool.execute('UPDATE community_timeline_items SET image_id = ? WHERE id = ?', [
+        cover,
+        item.body.data.id
+      ]);
+      const deleted = await call(`communities/14/timeline/${item.body.data.id}`, {
+        method: 'DELETE',
+        actor: 'admin'
+      });
+      assert.equal(deleted.status, 200);
+      assert.equal((await rows('SELECT id FROM community_images WHERE id = ?', [cover])).length, 1);
+      assert.deepEqual(
+        await rows("SELECT id FROM image_retirements WHERE relative_path LIKE 'communities/14/%'"),
+        []
+      );
+    });
+
     await t.test('the member routes still answer beside the profile routes', async () => {
       const members = await call('communities/1/members', { actor: 'headX' });
       assert.equal(members.status, 200);

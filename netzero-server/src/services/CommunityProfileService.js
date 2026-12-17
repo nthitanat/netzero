@@ -160,11 +160,22 @@ async function updateProfile({ actor, communityId, version, updates }, context) 
     if (version !== presentProfile(profile).version) {
       throw applicationError('CONFLICT', STALE_VERSION_MESSAGE);
     }
+    const cleaned = cleanFields(updates, PROFILE_TEXT_FIELDS);
+    // A published page keeps its tagline and story: a save cannot empty either.
+    if (profile.glocalStatus === 'published') {
+      const result = { ...profile, ...cleaned };
+      if (
+        !hasText(result.taglineTh, result.taglineEn) ||
+        !hasText(result.storyTh, result.storyEn)
+      ) {
+        throw applicationError('CONFLICT', NOT_PUBLISHABLE_MESSAGE);
+      }
+    }
     const didUpdate = await CommunityProfile.update(
       {
         communityId,
         expectedVersion: profile.version,
-        updates: cleanFields(updates, PROFILE_TEXT_FIELDS),
+        updates: cleaned,
         updatedBy: actorId(actor)
       },
       { tx }
@@ -178,10 +189,10 @@ function hasText(...values) {
   return values.some((value) => typeof value === 'string' && value.trim() !== '');
 }
 
-// C15. Read after the profile row is locked, so the cover cannot be removed in between by a
-// writer that also takes the profile lock first.
+// C15. The cover row is read FOR SHARE after the profile row is locked (the lock order), so it
+// cannot be removed before this transaction ends.
 async function assertPublishable({ communityId, profile }, { tx }) {
-  const covers = await CommunityImage.findCover([communityId], { tx });
+  const covers = await CommunityImage.findCover([communityId], { tx, lock: 'share' });
   if (
     !hasText(profile.taglineTh, profile.taglineEn) ||
     !hasText(profile.storyTh, profile.storyEn) ||
@@ -211,11 +222,12 @@ async function updateGlocalSettings(
 
 // An image row that nothing references any more, and its file when retirement is on. Called
 // after the owning item row is deleted (the foreign key refuses otherwise). The profile row is
-// already locked, so the lock order holds.
-async function removeItemImage({ communityId, imageId }, { tx }) {
+// already locked, so the lock order holds. Only an image of the item's own role is removed; any
+// other row is left alone, as the item no longer points at it.
+async function removeItemImage({ communityId, imageId, role }, { tx }) {
   if (!imageId) return;
   const image = await CommunityImage.findById({ communityId, imageId }, { tx, lock: 'update' });
-  if (!image) return;
+  if (!image || image.role !== role) return;
   await CommunityImage.deleteById({ communityId, imageId }, { tx });
   if (config.communityImages.retirementEnabled) {
     await recordImageRetirement(
@@ -304,7 +316,7 @@ async function deleteTimelineItem({ actor, communityId, itemId }, context) {
       { tx }
     );
     await CommunityTimelineItem.deleteById({ communityId, id: itemId }, { tx });
-    await removeItemImage({ communityId, imageId: item.imageId }, { tx });
+    await removeItemImage({ communityId, imageId: item.imageId, role: 'timeline' }, { tx });
   });
 }
 
@@ -364,7 +376,10 @@ async function deleteVideo({ actor, communityId, videoId }, context) {
       { tx }
     );
     await CommunityVideo.deleteById({ communityId, id: videoId }, { tx });
-    await removeItemImage({ communityId, imageId: video.thumbnailImageId }, { tx });
+    await removeItemImage(
+      { communityId, imageId: video.thumbnailImageId, role: 'video_thumbnail' },
+      { tx }
+    );
   });
 }
 
@@ -403,6 +418,10 @@ async function updateLink({ actor, communityId, linkId, updates }, context) {
     const link = await requireItem(CommunityLink, target, { tx });
     // The stored kind and value are checked together with what the request changes.
     assertLink({ kind: fields.kind ?? link.kind, value: fields.value ?? link.value });
+    // C9: a link that becomes a phone or an email is private unless the request says otherwise.
+    if (fields.kind !== undefined && fields.kind !== link.kind && fields.isPublic === undefined) {
+      if (!defaultIsPublic(fields.kind)) fields.isPublic = false;
+    }
     await CommunityLink.update({ communityId, id: linkId, updates: fields }, { tx });
     return requireItem(CommunityLink, target, { tx });
   });

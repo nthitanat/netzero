@@ -21,6 +21,9 @@ const EMAIL = /^[^\s@<>()[\]\\,;:"]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
 const LINE_ID = /^@?[A-Za-z0-9._-]{1,50}$/;
 // Free text for `other` becomes a URL check as soon as it starts like one (`scheme:` and then
 // text), so a `javascript:` value is never stored as "text".
+// Browsers drop tabs and newlines anywhere in a URL and control characters at its ends, so a
+// control character in a value could hide a `javascript:` scheme. None is accepted.
+const CONTROL_CHARACTERS = /[\u0000-\u001F\u007F]/;
 const LOOKS_LIKE_URL = /^[a-z][a-z0-9+.-]*:\S/i;
 
 function httpsUrlProblem(value) {
@@ -40,10 +43,11 @@ function httpsUrlProblem(value) {
 function validateLinkValue(kind, value) {
   if (!LINK_KINDS.includes(kind)) return 'kind is not supported';
   if (typeof value !== 'string' || value.trim() === '') return 'value is required';
+  if (CONTROL_CHARACTERS.test(value)) return 'value must not contain control characters';
   if (value.length > MAX_VALUE_LENGTH)
     return `value must be at most ${MAX_VALUE_LENGTH} characters`;
   if (WEB_KINDS.has(kind)) return httpsUrlProblem(value);
-  if (kind === 'other') return LOOKS_LIKE_URL.test(value) ? httpsUrlProblem(value) : null;
+  if (kind === 'other') return LOOKS_LIKE_URL.test(value.trim()) ? httpsUrlProblem(value) : null;
   if (kind === 'phone') {
     return PHONE.test(value) ? null : 'phone must be 6 to 20 digits, spaces, +, - or parentheses';
   }
@@ -60,4 +64,9 @@ function defaultIsPublic(kind) {
   return !PRIVATE_BY_DEFAULT.has(kind);
 }
 
-module.exports = { LINK_KINDS, validateLinkValue, defaultIsPublic };
+// Link labels are shown as text; control characters have no place in them either.
+function hasControlCharacters(text) {
+  return typeof text === 'string' && CONTROL_CHARACTERS.test(text);
+}
+
+module.exports = { LINK_KINDS, validateLinkValue, defaultIsPublic, hasControlCharacters };

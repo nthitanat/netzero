@@ -1,4 +1,9 @@
-const { LINK_KINDS, validateLinkValue, defaultIsPublic } = require('./communityLinks');
+const {
+  LINK_KINDS,
+  validateLinkValue,
+  defaultIsPublic,
+  hasControlCharacters
+} = require('./communityLinks');
 
 const ok = (kind, value) => expect(validateLinkValue(kind, value)).toBeNull();
 const bad = (kind, value) => expect(validateLinkValue(kind, value)).toEqual(expect.any(String));
@@ -93,4 +98,32 @@ test('phone and email default private, the rest public', () => {
   for (const kind of ['website', 'line', 'line_oa', 'learn_more', 'other', 'facebook']) {
     expect(defaultIsPublic(kind)).toBe(true);
   }
+});
+
+test('control characters hide no scheme: they are refused in every kind', () => {
+  for (const value of [
+    'java\tscript:alert(1)',
+    'java\nscript:alert(1)',
+    '\u0001javascript:alert(1)',
+    '\u007Fjavascript:alert(1)',
+    'jav\rascript:alert(1)'
+  ]) {
+    for (const kind of LINK_KINDS) bad(kind, value);
+  }
+  bad('website', 'https://exam\tple.com');
+  bad('phone', '081\t234 5678');
+  bad('other', 'plain\u0000text');
+});
+
+test('a scheme behind leading whitespace is still a URL check', () => {
+  bad('other', ' javascript:alert(1)');
+  bad('other', '  javascript:alert(1)  ');
+  ok('other', ' Ask at the hall ');
+});
+
+test('hasControlCharacters', () => {
+  expect(hasControlCharacters('a\tb')).toBe(true);
+  expect(hasControlCharacters('\u0000')).toBe(true);
+  expect(hasControlCharacters('ปกติ')).toBe(false);
+  expect(hasControlCharacters(undefined)).toBe(false);
 });

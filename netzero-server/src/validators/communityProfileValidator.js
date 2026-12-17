@@ -1,5 +1,5 @@
 const Joi = require('joi');
-const { LINK_KINDS, validateLinkValue } = require('../utils/communityLinks');
+const { LINK_KINDS, validateLinkValue, hasControlCharacters } = require('../utils/communityLinks');
 const { parseYoutubeKey } = require('../utils/youtube');
 
 const positiveId = Joi.number().integer().positive();
@@ -71,7 +71,13 @@ const videoUpdateBody = Joi.object({ url: videoUrl, title: titleUpdate }).min(1)
 
 const linkKind = Joi.string().valid(...LINK_KINDS);
 const linkValue = Joi.string().trim().min(1).max(500);
-const linkLabel = bilingual(100).allow(null);
+const linkLabel = bilingual(100)
+  .allow(null)
+  .custom((value, helpers) =>
+    hasControlCharacters(value?.th) || hasControlCharacters(value?.en)
+      ? helpers.message('Link label must not contain control characters')
+      : value
+  );
 
 function checkLinkValue(body, helpers) {
   const problem = validateLinkValue(body.kind, body.value);
