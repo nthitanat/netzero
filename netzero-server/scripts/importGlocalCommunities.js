@@ -1,4 +1,4 @@
-// One-time import of Glocal's bundled community content and product images into NetZero
+// One-time import of Glocal's bundled community content and product covers into NetZero
 // (design section 10; decisions C9, C12, C13, C15, U11).
 //
 //   node scripts/importGlocalCommunities.js --glocal <checkout> --actor <adminId>
@@ -14,6 +14,11 @@
 // the profile text, the fields of a person who matches by display name, and the photo of a
 // matched person who has none. It still never deletes, and it never replaces an image: a cover,
 // a gallery, a timeline image or a photo that exists is kept.
+//
+// --product-map imports only the cover (the first Glocal image) of each mapped product that has
+// no product_images row. That path inserts one image row and a file. A gallery upload is not
+// used, because it updates the product row (next_gallery_image_number), and production rows are
+// never updated.
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -382,7 +387,7 @@ function newReport({ dryRun, replace }) {
     skippedContacts: [],
     skippedOther: [],
     matchedPeople: [],
-    products: { imported: [], skipped: [] }
+    products: { imported: [], skipped: [], failed: [] }
   };
 }
 
@@ -634,10 +639,18 @@ function createImporter({ actor, source, options, report }) {
     const { communityId } = community;
     const slug = plan.slug;
     const existing = await CommunityMember.listMembers({ communityId });
+    // Rows this run has already handled. A second person with the same name is reported and
+    // skipped: it must not update the row just created or attach a second photo to it.
+    const handled = new Set();
     for (const person of plan.people) {
       const name = person.fields.displayNameEn ?? person.fields.displayNameTh;
       const match = findMatch(existing, person.fields);
+      if (match && handled.has(match)) {
+        report.matchedPeople.push({ slug, name, action: 'repeated name in this run, skipped' });
+        continue;
+      }
       if (match) {
+        handled.add(match);
         if (!replace) {
           report.matchedPeople.push({ slug, name, action: 'skipped' });
           continue;
@@ -671,12 +684,14 @@ function createImporter({ actor, source, options, report }) {
             data: { profile: person.fields }
           });
       report.rows.community_members += 1;
-      existing.push({
+      const placeholder = {
         memberId: created.memberId,
         displayNameTh: person.fields.displayNameTh,
         displayNameEn: person.fields.displayNameEn,
         photoImageId: null
-      });
+      };
+      existing.push(placeholder);
+      handled.add(placeholder);
       await attachPhoto({ communityId, slug, memberId: created.memberId, person });
     }
   }
@@ -818,19 +833,22 @@ function createImporter({ actor, source, options, report }) {
     if ((await ProductImage.findForProducts([productId])).length > 0) {
       return skipProduct('already has images');
     }
-    const [cover, ...gallery] = (entry.images ?? []).map(clean);
-    const place = (relative, imageKind) =>
-      placeImage({
-        slug: glocalId,
-        relative,
-        table: 'product_images',
-        upload: (file) =>
-          ProductService.uploadProductImages({ actor, productId, files: [file], imageKind })
-      });
-    let added = 0;
-    if (await place(cover, 'cover')) added += 1;
-    for (const relative of gallery) if (await place(relative, 'images')) added += 1;
-    report.products.imported.push({ glocalId, productId, images: added });
+    const cover = clean((entry.images ?? [])[0]);
+    if (!cover) return skipProduct('has no image in products.json');
+    const placed = await placeImage({
+      slug: glocalId,
+      relative: cover,
+      table: 'product_images',
+      upload: (file) =>
+        ProductService.uploadProductImages({
+          actor,
+          productId,
+          files: [file],
+          imageKind: 'cover'
+        })
+    });
+    if (!placed) return skipProduct('the cover image is missing or not a valid image');
+    report.products.imported.push({ glocalId, productId, images: 1 });
   }
 
   async function run() {
@@ -845,7 +863,7 @@ function createImporter({ actor, source, options, report }) {
       try {
         await importProduct(mapping);
       } catch (error) {
-        report.products.skipped.push({ ...mapping, reason: `failed: ${error.message}` });
+        report.products.failed.push({ ...mapping, error: error.message });
       }
     }
     report.missingFiles = [...missing].sort();
@@ -898,9 +916,10 @@ function formatReport(report) {
     ...report.skippedOther.map((entry) => `  ${entry.slug} ${entry.what}: ${entry.reason}`),
     `People matched by name: ${report.matchedPeople.length}`,
     ...report.matchedPeople.map((entry) => `  ${entry.slug} ${entry.name}: ${entry.action}`),
-    `Products imported: ${report.products.imported.length}`,
-    ...report.products.imported.map(
-      (entry) => `  ${entry.glocalId} -> ${entry.productId}: ${entry.images} images`
+    `Products given a cover: ${report.products.imported.length}`,
+    ...report.products.imported.map((entry) => `  ${entry.glocalId} -> ${entry.productId}: cover`),
+    ...report.products.failed.map(
+      (entry) => `  FAILED ${entry.glocalId} -> ${entry.productId}: ${entry.error}`
     ),
     `Products skipped: ${report.products.skipped.length}`,
     ...report.products.skipped.map(
@@ -910,9 +929,14 @@ function formatReport(report) {
   return lines.join('\n');
 }
 
+// A failed community or a failed product makes the run fail.
+function exitCodeFor(report) {
+  return report.communities.failed.length > 0 || report.products.failed.length > 0 ? 1 : 0;
+}
+
 async function main(argv) {
   const report = await runImport(parseArguments(argv));
-  if (report.communities.failed.length > 0) process.exitCode = 1;
+  process.exitCode = exitCodeFor(report);
 }
 
 if (require.main === module) {
@@ -924,4 +948,4 @@ if (require.main === module) {
     .finally(() => require('../src/config/database').closePool());
 }
 
-module.exports = { runImport, parseArguments, formatReport };
+module.exports = { runImport, parseArguments, formatReport, exitCodeFor };

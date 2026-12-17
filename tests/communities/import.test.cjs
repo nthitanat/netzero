@@ -1,5 +1,15 @@
 const assert = require('node:assert/strict');
-const { cp, mkdir, mkdtemp, readdir, rm, stat, writeFile } = require('node:fs/promises');
+const {
+  copyFile,
+  cp,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  writeFile
+} = require('node:fs/promises');
 const path = require('node:path');
 const test = require('node:test');
 const {
@@ -118,7 +128,7 @@ test(
       )[0].insertId;
 
     // The script reads the pool at load, so it is required after the fixture pool is bound.
-    const { runImport } = fromMain('scripts/importGlocalCommunities');
+    const { runImport, exitCodeFor } = fromMain('scripts/importGlocalCommunities');
     const config = fromMain('src/config/env');
     const base = {
       glocal,
@@ -479,10 +489,12 @@ test(
       }
     });
 
-    await t.test('product images are added only to products without images', async () => {
+    await t.test('product covers are added only to products without images', async () => {
       await reset();
       const withImages = await insertProduct();
       const without = await insertProduct();
+      const noCover = await insertProduct();
+      const failing = await insertProduct();
       await pool.query(
         'INSERT INTO product_images (product_id, role, relative_path, mime_type, size_bytes) ' +
           `VALUES (${withImages}, 'thumbnail', 'products/thumbnail/${withImages}/existing.png', 'image/png', 1)`
@@ -491,13 +503,19 @@ test(
         { glocalId: 'prod-001', productId: withImages },
         { glocalId: 'prod-002', productId: without },
         { glocalId: 'prod-404', productId: without },
-        { glocalId: 'prod-002', productId: 9999 }
+        { glocalId: 'prod-002', productId: 9999 },
+        { glocalId: 'prod-003', productId: noCover }
       ];
+      const productRows = () => rows('SELECT * FROM products ORDER BY id');
+      const productsBefore = await productRows();
       const dry = await run({ productMap, dryRun: true });
       assert.equal(await count('product_images'), 1);
-      assert.equal(dry.rows.product_images, 3);
+      assert.equal(dry.rows.product_images, 1);
 
       const report = await run({ productMap });
+      // U11: only the cover is imported, and no products row is touched: the gallery path
+      // updates next_gallery_image_number, so it is not used.
+      assert.deepEqual(await productRows(), productsBefore);
       assert.deepEqual(
         (
           await rows('SELECT role FROM product_images WHERE product_id = ? ORDER BY role', [
@@ -508,19 +526,20 @@ test(
       );
       const added = await rows(
         'SELECT role, image_number, display_position, relative_path FROM product_images ' +
-          'WHERE product_id = ? ORDER BY role, display_position',
+          'WHERE product_id = ?',
         [without]
       );
       assert.deepEqual(
-        added.map((row) => [row.role, row.display_position]),
-        [
-          ['cover', null],
-          ['gallery', 1],
-          ['gallery', 2]
-        ]
+        added.map((row) => [row.role, row.image_number, row.display_position]),
+        [['cover', null, null]]
       );
       for (const row of added) await stat(path.join(uploadRoot, row.relative_path));
-      assert.equal(report.rows.product_images, 3);
+      assert.equal(await count('product_images', `product_id = ${noCover}`), 0);
+      assert.equal(report.rows.product_images, 1);
+      assert.deepEqual(
+        report.products.imported.map((entry) => [entry.glocalId, entry.productId, entry.images]),
+        [['prod-002', without, 1]]
+      );
       assert.equal(
         report.products.skipped.filter((entry) => /already has images/.test(entry.reason)).length,
         1
@@ -529,12 +548,120 @@ test(
         report.products.skipped.some((entry) => /prod-404/.test(entry.reason + entry.glocalId))
       );
       assert.ok(report.products.skipped.some((entry) => entry.productId === 9999));
-      assert.ok(report.missingFiles.includes('images/products/p2/missing.png'));
+      // A product whose cover is missing is skipped, not reported as imported.
+      assert.ok(
+        report.products.skipped.some(
+          (entry) => entry.productId === noCover && /missing/.test(entry.reason)
+        )
+      );
+      assert.ok(report.missingFiles.includes('images/products/p3/missing.png'));
+      assert.deepEqual(report.products.failed, []);
+      assert.equal(exitCodeFor(report), 0);
 
-      // A second run adds nothing: both products now have rows.
+      // A second run adds nothing: the product now has a row.
       const again = await snapshot();
       await run({ productMap });
       assert.deepEqual(await snapshot(), again);
+      assert.deepEqual(await productRows(), productsBefore);
+
+      // A product import that throws is reported as failed, not as imported, and the exit code
+      // turns to 1.
+      const ProductService = fromMain('src/services/ProductService');
+      const original = ProductService.uploadProductImages;
+      ProductService.uploadProductImages = async () => {
+        throw new Error('injected product failure');
+      };
+      try {
+        const failed = await run({ productMap: [{ glocalId: 'prod-002', productId: failing }] });
+        assert.deepEqual(failed.products.imported, []);
+        assert.equal(failed.products.failed.length, 1);
+        assert.match(failed.products.failed[0].error, /injected product failure/);
+        assert.equal(exitCodeFor(failed), 1);
+      } finally {
+        ProductService.uploadProductImages = original;
+      }
+      assert.equal(await count('product_images', `product_id = ${failing}`), 0);
+      assert.deepEqual(await listFiles(path.join(uploadRoot, 'staging')), []);
+    });
+
+    await t.test('an existing cover is never replaced', async () => {
+      await reset();
+      // A community with a cover (from an editor) and no profile row: the import fills the rest
+      // but leaves the cover row and its file as they are.
+      const stored = 'communities/1/cover/cover_00000000-0000-4000-8000-000000000001.png';
+      await mkdir(path.join(uploadRoot, path.dirname(stored)), { recursive: true });
+      await copyFile(
+        path.join(glocal, 'public/images/communities/alpha-community/leader.png'),
+        path.join(uploadRoot, stored)
+      );
+      await pool.query(
+        'INSERT INTO community_images (community_id, role, relative_path, mime_type, size_bytes, ' +
+          `version) VALUES (1, 'cover', '${stored}', 'image/png', 100, 7)`
+      );
+      const coverRow = () =>
+        rows("SELECT * FROM community_images WHERE role = 'cover' AND community_id = 1");
+      const before = await coverRow();
+      const coverFiles = () => listFiles(path.join(uploadRoot, 'communities/1/cover'));
+      const filesBefore = await coverFiles();
+      const report = await run();
+      assert.deepEqual(report.communities.failed, []);
+      assert.deepEqual(await coverRow(), before);
+      assert.deepEqual(await coverFiles(), filesBefore);
+      assert.equal((await coverRow())[0].version, 7);
+      assert.equal(await count('image_retirements'), 0);
+      // Everything else was imported: the other six alpha images (the cover is the one kept).
+      assert.equal(await count('community_images', 'community_id = 1'), 7);
+      assert.equal((await listFiles(uploadRoot)).length, 1 + 6 + 0);
+      const [profile] = await rows(
+        'SELECT glocal_status FROM community_profiles WHERE community_id = 1'
+      );
+      assert.equal(profile.glocal_status, 'published');
+    });
+
+    await t.test('a repeated name in one community is skipped and reported', async () => {
+      await reset();
+      const original = await readFile(
+        path.join(glocal, 'src/lib/catalog/data/communities.json'),
+        'utf8'
+      );
+      const data = JSON.parse(original);
+      // Member Two appears twice, with a photo each time; the leader's name is repeated too.
+      const alpha = data[0];
+      alpha.members.push({
+        ...alpha.members[0],
+        role: { th: 'ช่างอื่น', en: 'Another role' },
+        photo: 'images/communities/alpha-community/gallery-1.png'
+      });
+      const file = path.join(glocal, 'src/lib/catalog/data/communities.json');
+      try {
+        await writeFile(file, JSON.stringify(data));
+        for (const replace of [false, true]) {
+          await reset();
+          const report = await run({ replace });
+          assert.deepEqual(report.communities.failed, []);
+          const named = await rows(
+            "SELECT * FROM community_members WHERE community_id = 1 AND display_name_en = 'Member One'"
+          );
+          assert.equal(named.length, 1);
+          assert.equal(named[0].title_en, 'Craftsperson');
+          assert.notEqual(named[0].photo_image_id, null);
+          // One photo row for the person: nothing was replaced or removed.
+          assert.equal(await count('community_images', "community_id = 1 AND role = 'person'"), 2);
+          assert.deepEqual(
+            report.matchedPeople
+              .filter((entry) => entry.name === 'Member One')
+              .map((entry) => entry.action),
+            ['repeated name in this run, skipped']
+          );
+          assert.equal(await count('image_retirements'), 0);
+        }
+        // Dry run: the same report, nothing written.
+        await reset();
+        const dry = await run({ dryRun: true, replace: true });
+        assert.equal(dry.rows.community_members, 4);
+      } finally {
+        await writeFile(file, original);
+      }
     });
 
     await t.test('fails fast when the upload switch is off', async () => {

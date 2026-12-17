@@ -15,5 +15,11 @@
       "images/products/p2/c.png",
       "images/products/p2/missing.png"
     ]
+  },
+  {
+    "id": "prod-003",
+    "communityId": "alpha-community",
+    "name": { "th": "สินค้าสาม", "en": "Product three" },
+    "images": ["images/products/p3/missing.png"]
   }
 ]
