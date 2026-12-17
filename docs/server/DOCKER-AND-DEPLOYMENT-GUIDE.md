@@ -139,11 +139,11 @@ The one-time import loads Glocal's nine communities (profile text, cover and gal
    ```
 
    The manifest's `baseline_missing_catalog_image_references` lists references to files that never existed; the import reports those as missing.
-2. **Copy it to the host and check it again.** Use a new folder under the admin account's home, not `/srv` (root-owned) and not the upload root. Then check every file against `SHA256SUMS`:
+2. **Copy it to the host and check it again.** Use a new folder under the admin account's home, not `/srv` (root-owned) and not the upload root. Stream the files with `tar` over SSH, because `scp` to the engagement host fails with "Connection closed". Run these from bash, not zsh, when a pipe is combined with a redirect. Then check every file against `SHA256SUMS`:
 
    ```sh
-   tar -C "$SRC" -c . | ssh <host> 'mkdir ~/glocal-import-55f7d39 && tar -x -C ~/glocal-import-55f7d39'
-   scp "$WORK/SHA256SUMS" <host>:glocal-import-55f7d39.SHA256SUMS
+   tar -C "$SRC" -cf - . | ssh <host> 'mkdir -p ~/glocal-import-55f7d39 && tar -xf - -C ~/glocal-import-55f7d39'
+   ssh <host> 'cat > ~/glocal-import-55f7d39.SHA256SUMS' < "$WORK/SHA256SUMS"
    ssh <host> 'cd ~/glocal-import-55f7d39 && sha256sum -c ../glocal-import-55f7d39.SHA256SUMS | grep -v ": OK$"; echo "done"'   # expect only: done
    ```
 3. **Back up.** Take and verify the database and image recovery copies ([On-premises backups](#on-premises-backups)). Note the upload root's current contents (file count and a checksum list) so the result can be compared.
