@@ -36,6 +36,7 @@
 **Files:**
 - Create: `netzero-client/src/api/imageUpload.js`, `netzero-client/src/api/imageUpload.test.js`
 - Modify: `netzero-client/src/api/communities.js`, `netzero-client/src/api/communities.test.js`, `netzero-client/src/api/products.js` (its three upload methods call the helper; names and return shapes unchanged)
+- Modify (keep the suite and build green): the existing callers of `updateMember`/`removeMember` (`components/community/CommunityMembersPanel/useCommunityMembers.js` and its test) pass the member's `memberId`; Task 2 does the full members UI. Ruling (pre-flight).
 
 **Interfaces:**
 - Produces:
@@ -51,6 +52,7 @@
 
 **Files:**
 - Modify: `netzero-client/src/components/community/CommunityMembersPanel/{CommunityMembersPanel.jsx,MemberEditor.jsx,useCommunityMembers.js,useCommunityMembers.test.js,CommunityMembersPanel.module.scss}`
+- Modify: `netzero-client/src/utils/communityForms.js` and its test — remove `photoUrl` (the server rejects it now; photos are uploaded) and add the new member fields.
 - Create: `netzero-client/src/components/community/CommunityMembersPanel/MemberPhoto.jsx`, `useMemberPhoto.js`, `useMemberPhoto.test.js`
 
 **Interfaces:**
