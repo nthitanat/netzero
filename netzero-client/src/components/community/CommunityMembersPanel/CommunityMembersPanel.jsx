@@ -150,7 +150,7 @@ export default function CommunityMembersPanel({ communityId, communityName = "" 
                                 <MemberPhoto
                                     communityId={communityId}
                                     memberId={member.memberId}
-                                    version={member.photo?.version ?? null}
+                                    photoUrl={member.photo?.url ?? null}
                                     name={memberName(member)}
                                 />
                                 <div>

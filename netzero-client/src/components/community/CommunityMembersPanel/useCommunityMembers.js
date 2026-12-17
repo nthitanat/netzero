@@ -101,8 +101,8 @@ const useCommunityMembers = (communityId) => {
     (memberId, email) => mutate((id) => communitiesService.linkMemberAccount(id, memberId, email), true),
     [mutate]
   );
-  // The server answers with the updated row, or 204 when it deleted a nameless row; both are handled by
-  // the reload that follows every successful change.
+  // The server answers 200 with the updated row, or 200 with `data: null` when it deleted a nameless row;
+  // both are handled by the reload that follows every successful change.
   const unlinkAccount = useCallback(
     (memberId) => mutate((id) => communitiesService.unlinkMemberAccount(id, memberId), isSelf(memberId)),
     [mutate, isSelf]

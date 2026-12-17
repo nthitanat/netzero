@@ -40,7 +40,6 @@ test('accepts a single file and the put method', async () => {
 });
 
 test.each([
-  [400, 'This file is not a supported image (JPEG, PNG, GIF or WebP).'],
   [413, 'This file is too large.'],
   [429, 'Too many uploads. Try again in a minute.'],
   [503, 'Image uploads are paused. Try again later.']
@@ -50,6 +49,30 @@ test.each([
   const failure = uploadImages({ path: '/x', field: 'cover', files: [new File(['a'], 'a.png')] });
 
   await expect(failure).rejects.toMatchObject({ name: 'ApiError', message, statusCode: status });
+});
+
+test.each([
+  'File too large. Maximum size is 5MB.',
+  'Too many files. Maximum is 10 files.',
+  'Invalid file type. Only JPEG, PNG, GIF, and WebP images are allowed.'
+])('keeps the server message of a 400: %s', async (message) => {
+  axiosInstance.post.mockRejectedValue(refusal(400, message));
+
+  const failure = uploadImages({ path: '/x', field: 'images', files: [new File(['a'], 'a.png')] });
+
+  await expect(failure).rejects.toMatchObject({ name: 'ApiError', message, statusCode: 400 });
+});
+
+test('a 400 without a server message gets the image message', async () => {
+  axiosInstance.post.mockRejectedValue({
+    message: 'Request failed with status code 400',
+    response: { status: 400, data: {} }
+  });
+
+  await expect(uploadImages({ path: '/x', field: 'cover', files: [new File(['a'], 'a.png')] })).rejects.toMatchObject({
+    message: 'This file could not be uploaded. Use a JPEG, PNG, GIF or WebP image.',
+    statusCode: 400
+  });
 });
 
 test('maps 413 to the size message', () => {

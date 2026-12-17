@@ -21,6 +21,11 @@ function requireBothLanguages(rows, label) {
   return rows;
 }
 
+function requireThai(rows, label) {
+  if (rows.some(item => !item.th)) throw new Error(`${label}แต่ละรายการต้องมีภาษาไทย (ภาษาอังกฤษใส่หรือไม่ก็ได้)`);
+  return rows;
+}
+
 /** The cuDetails a form describes, in the API's shape (design 5.3), trimmed but not yet validated. */
 function normalizeCuDetails(form) {
   const year = trimmed(form.graduationYear);
@@ -34,15 +39,14 @@ function normalizeCuDetails(form) {
   };
 }
 
-/** @throws {Error} with a Thai message when a row, name or the graduation year is incomplete */
+/**
+ * The same rules as the server: a research project or collaboration needs Thai (English is optional);
+ * advisor, faculty and major need either language (`normalizeCuDetails` already made an empty one null).
+ * @throws {Error} with a Thai message when a row has no Thai or the graduation year is not 4 digits
+ */
 function validateCuDetails(details) {
-  requireBothLanguages(details.researchProjects, 'โครงการวิจัย');
-  requireBothLanguages(details.collaborations, 'ความร่วมมือ');
-  [['advisor', 'อาจารย์ที่ปรึกษา'], ['faculty', 'คณะ'], ['major', 'สาขาวิชา']].forEach(([key, label]) => {
-    if (details[key] && (!details[key].th || !details[key].en)) {
-      throw new Error(`${label}ต้องมีทั้งภาษาไทยและภาษาอังกฤษ`);
-    }
-  });
+  requireThai(details.researchProjects, 'โครงการวิจัย');
+  requireThai(details.collaborations, 'ความร่วมมือ');
   if (details.graduationYear !== null && typeof details.graduationYear !== 'number') {
     throw new Error('ปีที่สำเร็จการศึกษาต้องเป็นตัวเลข 4 หลัก');
   }

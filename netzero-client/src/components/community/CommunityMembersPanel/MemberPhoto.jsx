@@ -10,11 +10,12 @@ import useMemberPhoto from "./useMemberPhoto";
  * Props:
  * - communityId (number, required)
  * - memberId (number, required)
- * - version (number | null): `member.photo.version`, null when the member has no photo
+ * - photoUrl (string | null): `member.photo.url` (image id and version), null when the member has no photo.
+ *   Only the preview's cache key: a replaced photo has a new URL and is loaded again.
  * - name (string): the member's name, for the accessible name and the avatar initial
  */
-export default function MemberPhoto({ communityId, memberId, version = null, name = "" }) {
-    const { src, status } = useMemberPhoto({ communityId, memberId, version });
+export default function MemberPhoto({ communityId, memberId, photoUrl = null, name = "" }) {
+    const { src, status } = useMemberPhoto({ communityId, memberId, photoUrl });
 
     if (src) {
         return <img className={styles.Photo} src={src} alt={`รูปของ ${name}`.trim()} />;

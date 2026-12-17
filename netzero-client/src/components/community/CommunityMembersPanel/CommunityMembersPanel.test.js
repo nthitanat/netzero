@@ -141,3 +141,22 @@ test('uploads a member photo from the editor', async () => {
 
   await waitFor(() => expect(communitiesService.uploadMemberPhoto).toHaveBeenCalledWith(4, 8102, file));
 });
+
+test('a replaced photo is fetched again from the signed-in preview', async () => {
+  const replaced = { ...account, photo: { url: 'https://api.example.invalid/public/pok.jpg?v=4', version: 4 } };
+  communitiesService.listMembers.mockResolvedValueOnce([account, profileOnly]).mockResolvedValue([replaced, profileOnly]);
+  communitiesService.uploadMemberPhoto.mockResolvedValue({});
+  URL.createObjectURL = jest.fn()
+    .mockReturnValueOnce('blob:first-photo')
+    .mockReturnValueOnce('blob:replaced-photo');
+  render(<CommunityMembersPanel communityId={4} />);
+  const row = (await screen.findByText('Pok Eco', { selector: 'strong' })).closest('li');
+  await waitFor(() => expect(within(row).getByRole('img').getAttribute('src')).toBe('blob:first-photo'));
+  await userEvent.click(within(row).getByRole('button', { name: 'แก้ไข' }));
+
+  await userEvent.upload(within(row).getByLabelText('เปลี่ยนรูป'), new File(['y'], 'new.jpg', { type: 'image/jpeg' }));
+
+  await waitFor(() => expect(within(row).getAllByRole('img')[0].getAttribute('src')).toBe('blob:replaced-photo'));
+  expect(communitiesService.fetchMemberPhoto).toHaveBeenCalledTimes(2);
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:first-photo');
+});

@@ -96,13 +96,51 @@ test('edits advisor, faculty, major and graduation year', () => {
   });
 });
 
-test('rejects a CU row or name missing a language and a bad graduation year', () => {
-  const rows = { ...toMemberForm(member), researchProjects: [{ th: 'โครงการ', en: '' }] };
-  expect(() => buildMemberUpdate(rows, member)).toThrow('โครงการวิจัย');
+test('accepts CU rows and names in one language, as the server does', () => {
+  const form = {
+    ...toMemberForm(member),
+    researchProjects: [{ th: 'โครงการ', en: '' }],
+    collaborations: [{ th: 'มูลนิธิ', en: ' ' }],
+    advisorTh: 'อาจารย์',
+    facultyEn: 'Faculty of Science',
+    majorTh: 'เคมี'
+  };
+  expect(buildMemberUpdate(form, member)).toEqual({
+    cuDetails: {
+      researchProjects: [{ th: 'โครงการ', en: '' }],
+      collaborations: [{ th: 'มูลนิธิ', en: '' }],
+      advisor: { th: 'อาจารย์', en: '' },
+      faculty: { th: '', en: 'Faculty of Science' },
+      major: { th: 'เคมี', en: '' },
+      graduationYear: null
+    }
+  });
+});
+
+test('an imported leader with Thai-only CU details can be saved', () => {
+  const imported = {
+    ...member,
+    isLeader: true,
+    cuAlumni: true,
+    cuDetails: {
+      researchProjects: [{ th: 'โครงการวิจัย', en: '' }],
+      collaborations: [],
+      advisor: { th: 'อาจารย์', en: '' },
+      faculty: null,
+      major: null,
+      graduationYear: 2010
+    }
+  };
+  const form = { ...toMemberForm(imported), majorTh: 'เกษตร' };
+  expect(buildMemberUpdate(form, imported).cuDetails.major).toEqual({ th: 'เกษตร', en: '' });
+});
+
+test('rejects a CU row without Thai and a bad graduation year', () => {
+  const empty = { ...toMemberForm(member), researchProjects: [{ th: ' ', en: '' }] };
+  expect(() => buildMemberUpdate(empty, member)).toThrow('โครงการวิจัย');
+  // The server keeps Thai required in a list row; English is optional.
   const collaborations = { ...toMemberForm(member), collaborations: [{ th: '', en: 'Foundation' }] };
   expect(() => buildMemberUpdate(collaborations, member)).toThrow('ความร่วมมือ');
-  const advisor = { ...toMemberForm(member), advisorTh: 'อาจารย์' };
-  expect(() => buildMemberUpdate(advisor, member)).toThrow('อาจารย์ที่ปรึกษา');
   for (const graduationYear of ['abc', '20', '2020.5', '-2020']) {
     expect(() => buildMemberUpdate({ ...toMemberForm(member), graduationYear }, member)).toThrow('ปีที่สำเร็จการศึกษา');
   }

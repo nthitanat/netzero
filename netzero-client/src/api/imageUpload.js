@@ -2,20 +2,24 @@ import { axiosInstance } from './client';
 import { ApiError } from './types';
 
 const MESSAGES = {
-  400: 'This file is not a supported image (JPEG, PNG, GIF or WebP).',
   413: 'This file is too large.',
   429: 'Too many uploads. Try again in a minute.',
   503: 'Image uploads are paused. Try again later.'
 };
+const INVALID_UPLOAD = 'This file could not be uploaded. Use a JPEG, PNG, GIF or WebP image.';
 
 /**
- * The message to show for a failed image upload. 400, 413, 429 and 503 have fixed messages;
- * every other status (409, 403, ...) keeps the server's own message.
+ * The message to show for a failed image upload. 413, 429 and 503 have fixed messages. A 400 keeps
+ * the server's message, which says what was wrong (file too large, too many files, wrong type, not an
+ * image), and has a fixed one only when the server sent none. Every other status (409, 403, ...) keeps
+ * the server's own message.
  * @param {ApiError} error
  * @returns {string}
  */
 export function uploadImageMessage(error) {
-  return MESSAGES[error?.statusCode] || error?.message || 'Upload failed.';
+  if (MESSAGES[error?.statusCode]) return MESSAGES[error.statusCode];
+  if (error?.statusCode === 400) return error.details?.message || INVALID_UPLOAD;
+  return error?.message || 'Upload failed.';
 }
 
 /**
