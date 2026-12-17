@@ -16,7 +16,43 @@ const IMAGE_PATHS = [
   /^\/communities\/[1-9]\d{0,14}\/members\/[1-9]\d{0,14}\/photo$/
 ];
 
-function createApiAdmission({ apiLimiter, catalogLimiter, imageLimiter, runtime, base }) {
+const GLOCAL_SESSION_CLIENT_ID = 'glocal-netzero-session';
+const MAX_AUTHORIZATION_LENGTH = 16384;
+
+function verifyGlocalAccess(token) {
+  return verifyAccessToken({ token, profile: getAuthProfiles().access });
+}
+
+function createApiAdmission({
+  apiLimiter,
+  catalogLimiter,
+  imageLimiter,
+  glocalSessionLimiter,
+  runtime,
+  base,
+  verifyAccess = verifyGlocalAccess
+}) {
+  // Glocal's server calls NetZero from one address with each person's own token, so a verified
+  // Glocal-session token is counted per account. Any other token keeps the per-address budgets.
+  function glocalSessionAccount(req) {
+    const auth = req.headers.authorization;
+    if (
+      !auth?.startsWith('Bearer ') ||
+      auth.length > MAX_AUTHORIZATION_LENGTH ||
+      !req.path.startsWith(base + '/')
+    ) {
+      return null;
+    }
+    try {
+      const payload = verifyAccess(auth.slice(7));
+      if (payload?.client_id !== GLOCAL_SESSION_CLIENT_ID) return null;
+      const account = payload.sub === undefined || payload.sub === null ? '' : String(payload.sub);
+      return account === '' ? null : account;
+    } catch {
+      return null;
+    }
+  }
+
   function isImageRead(req) {
     if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') return false;
     if (!req.path.startsWith(base + '/')) return false;
@@ -60,41 +96,22 @@ function createApiAdmission({ apiLimiter, catalogLimiter, imageLimiter, runtime,
     base + '/auth/refresh',
     base + '/auth/logout'
   ]);
-  const resources = new Set([
-    base + '/auth/verify',
-    base + '/reservations',
-    base + '/reservations/my'
-  ]);
   return (req, res, next) => {
     if (req.path === '/health' && (req.method === 'GET' || req.method === 'HEAD')) return next();
-    const auth = req.headers.authorization;
     const clients = runtime()?.clients;
     if (
       clients &&
       req.method === 'POST' &&
       exchange.has(req.path) &&
-      clients.isRegisteredProof(parseClientProof(auth))
+      clients.isRegisteredProof(parseClientProof(req.headers.authorization))
     ) {
       return next();
     }
-    const product =
-      req.path.startsWith(base + '/products/') &&
-      /^[1-9]\d{0,14}$/.test(req.path.slice((base + '/products/').length));
-    if (
-      clients &&
-      (req.method === 'GET' || req.method === 'POST') &&
-      (resources.has(req.path) || product) &&
-      auth?.startsWith('Bearer ') &&
-      auth.length <= 16384
-    ) {
-      try {
-        if (
-          verifyAccessToken({ token: auth.slice(7), profile: getAuthProfiles().access })
-            .client_id === 'glocal-netzero-session'
-        )
-          return next();
-      } catch {
-        /* Apply public IP budget. */
+    if (clients && glocalSessionLimiter) {
+      const account = glocalSessionAccount(req);
+      if (account) {
+        req.glocalSessionAccountId = account;
+        return glocalSessionLimiter(req, res, next);
       }
     }
     if (imageLimiter && isImageRead(req)) return imageLimiter(req, res, next);

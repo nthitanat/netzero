@@ -2,23 +2,30 @@ const { createApiAdmission } = require('./apiAdmission');
 
 const base = '/api/v1';
 
-function admissionFor(method, path) {
+function admissionFor(method, path, options = {}) {
   const apiLimiter = jest.fn((req, res, next) => next('api'));
   const catalogLimiter = jest.fn((req, res, next) => next('catalog'));
   const imageLimiter = jest.fn((req, res, next) => next('image'));
+  const glocalSessionLimiter = jest.fn((req, res, next) => next('glocal'));
   const admission = createApiAdmission({
     apiLimiter,
     catalogLimiter,
     imageLimiter,
-    runtime: () => null,
-    base
+    glocalSessionLimiter,
+    runtime: options.runtime || (() => null),
+    base,
+    verifyAccess: options.verifyAccess
   });
+  const req = { method, path, headers: options.headers || {} };
   let outcome;
-  admission({ method, path, headers: {} }, {}, (value) => {
+  admission(req, {}, (value) => {
     outcome = value;
   });
-  return outcome;
+  return options.withRequest ? { outcome, req } : outcome;
 }
+
+const glocalPayload = { client_id: 'glocal-netzero-session', sub: 42 };
+const withClients = () => ({ clients: {} });
 
 test('catalog reads use the catalog budget; /communities/my and writes do not', () => {
   for (const path of [
@@ -128,4 +135,68 @@ test('course detail budget', () => {
     expect([path, admissionFor('GET', base + path)]).toEqual([path, 'api']);
   }
   expect(admissionFor('GET', base + '/glocal/courses/' + 'a'.repeat(80))).toBe('catalog');
+});
+
+describe('Glocal-session budget', () => {
+  const glocal = (extra = {}) => ({
+    runtime: withClients,
+    headers: { authorization: 'Bearer glocal' },
+    verifyAccess: jest.fn(() => glocalPayload),
+    ...extra
+  });
+
+  test('a Glocal session uses the per-account budget on any route and method', () => {
+    const options = glocal({ withRequest: true });
+    const { outcome, req } = admissionFor('PATCH', base + '/communities/1/members/2', options);
+    expect(outcome).toBe('glocal');
+    expect(req.glocalSessionAccountId).toBe('42');
+    expect(options.verifyAccess).toHaveBeenCalledWith('glocal');
+  });
+
+  test('former exempt Glocal routes use the per-account budget', () => {
+    expect(admissionFor('GET', base + '/reservations/my', glocal())).toBe('glocal');
+    expect(admissionFor('GET', base + '/products/12', glocal())).toBe('glocal');
+  });
+
+  test("another client's token keeps the general budget", () => {
+    const options = glocal({
+      verifyAccess: jest.fn(() => ({ client_id: 'netzero-web', sub: 42 })),
+      withRequest: true
+    });
+    const { outcome, req } = admissionFor('GET', base + '/reservations/my', options);
+    expect(outcome).toBe('api');
+    expect(req.glocalSessionAccountId).toBeUndefined();
+  });
+
+  test('an invalid token keeps the general budget', () => {
+    const verifyAccess = jest.fn(() => {
+      throw new Error('bad token');
+    });
+    expect(admissionFor('GET', base + '/reservations/my', glocal({ verifyAccess }))).toBe('api');
+  });
+
+  test('without the federation runtime a Glocal token keeps the general budget', () => {
+    const options = glocal({ runtime: () => null });
+    expect(admissionFor('GET', base + '/reservations/my', options)).toBe('api');
+    expect(options.verifyAccess).not.toHaveBeenCalled();
+  });
+
+  test('a token over the length cap or without a subject keeps the general budget', () => {
+    const long = glocal({ headers: { authorization: 'Bearer ' + 'a'.repeat(16384) } });
+    expect(admissionFor('GET', base + '/reservations/my', long)).toBe('api');
+    const noSub = glocal({
+      verifyAccess: jest.fn(() => ({ client_id: 'glocal-netzero-session' }))
+    });
+    expect(admissionFor('GET', base + '/reservations/my', noSub)).toBe('api');
+  });
+
+  test('requests outside the API base and exchange routes are unchanged', () => {
+    const options = glocal();
+    expect(admissionFor('GET', '/other/reservations/my', options)).toBe('api');
+    expect(options.verifyAccess).not.toHaveBeenCalled();
+  });
+
+  test('a Glocal session on a public catalog read uses the per-account budget', () => {
+    expect(admissionFor('GET', base + '/glocal/products', glocal())).toBe('glocal');
+  });
 });

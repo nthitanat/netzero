@@ -64,6 +64,17 @@ const imageUploadQuota = rateLimit({
   message: { success: false, message: 'Too many image uploads. Retry later.' }
 });
 
+// Glocal's server calls NetZero from one address with each signed-in person's own token, so
+// verified Glocal-session requests are counted per account. apiAdmission sets the key.
+const glocalSessionLimiter = rateLimit({
+  windowMs: config.rateLimit.apiWindowMs,
+  limit: config.rateLimit.glocalSessionMax,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: (req) => req.glocalSessionAccountId,
+  message: { success: false, message: 'Too many requests from this Glocal account. Retry later.' }
+});
+
 module.exports = {
   apiLimiter,
   catalogLimiter,
@@ -71,5 +82,6 @@ module.exports = {
   authLimiter,
   communityMemberQuota,
   emailLookupQuota,
-  imageUploadQuota
+  imageUploadQuota,
+  glocalSessionLimiter
 };

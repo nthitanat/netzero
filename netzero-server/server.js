@@ -8,7 +8,12 @@ const { createRequestLifecycle } = require('./src/middleware/requestLifecycle');
 
 // Import configuration and middleware
 const { errorHandler, notFound } = require('./src/middleware/errorHandler');
-const { apiLimiter, catalogLimiter, imageLimiter } = require('./src/middleware/rateLimiter');
+const {
+  apiLimiter,
+  catalogLimiter,
+  imageLimiter,
+  glocalSessionLimiter
+} = require('./src/middleware/rateLimiter');
 const { corsOptions, securityHeaders } = require('./src/middleware');
 
 // Import routes
@@ -74,6 +79,7 @@ app.use(
     apiLimiter,
     catalogLimiter,
     imageLimiter,
+    glocalSessionLimiter,
     runtime: () => require('./src/config/federation').getFederationRuntime(),
     base: `${apiPrefix}/${apiVersion}`
   })
