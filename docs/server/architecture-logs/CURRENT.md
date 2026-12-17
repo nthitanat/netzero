@@ -1,6 +1,8 @@
 # NetZero server architecture handoff
 
-**Updated:** 2026-12-17 Asia/Bangkok
+**Updated:** 2026-12-18 Asia/Bangkok
+
+- Glocal dashboard phase 1, NetZero part, built and tested in development on branch `glocal-dashboard-admission` (not merged or released). `eecdb65`: a request with a Glocal-session access token skips the per-address API budget and counts against a per-account budget instead (`GLOCAL_SESSION_RATE_LIMIT_MAX`, default 600 per 15 minutes). `ceb80fd`: NetZero's "leave event" no longer throws after the server succeeded (`ApiCache.keys()`). Release this before Glocal phase 1. Server 639 and client 254 tests, build and conventions pass. [Canonical Glocal-owned result](../../../../glocal-project/docs/client/architecture-logs/code-changes/2026-12-17-glocal-dashboard-phase1.md).
 
 - Courses from NetZero are released to production. NetZero `c815e62` serves the course categories, courses and course images, and holds Glocal's 3 courses in 3 categories, imported only as additions (production payloads equal development's). Glocal `6f6d6b9` reads courses only from NetZero; only articles stay bundled. Open item: raise the catalog budget before about 20 public courses. [Canonical result](code-changes/2026-12-17-courses.md).
 

@@ -1,7 +1,8 @@
 # NetZero server implementation plans
 
-**Updated:** 2026-12-16 Asia/Bangkok
+**Updated:** 2026-12-18 Asia/Bangkok
 
+- [Glocal dashboard design](../../../../glocal-project/docs/client/implementation-plans/2026-12-17-glocal-dashboard-design.md) (Glocal owns it) — NetZero's part, the per-account budget for Glocal-session calls (section 6.2) and the `ApiCache.keys()` fix, is built and tested in development on branch `glocal-dashboard-admission`; not merged or released. Release it before Glocal phase 1. [Result](../../../../glocal-project/docs/client/architecture-logs/code-changes/2026-12-17-glocal-dashboard-phase1.md).
 - [Communities, community members and Glocal products](2026-12-16-communities-and-glocal-products-design.md) — proposed design for review: community and member tables, community-based rights for products and events, removal of the `community_head` user role, and Glocal reading products from NetZero. Revised after the same-day code audit; O1–O6 decided.
 - [Communities server implementation](2026-12-16-communities-server-implementation.md) — rollout steps 1–2 on branch `communities`, Glocal's dummy catalog as development data, and a step 4 rehearsal in the development database. Built and tested in development ([result](../architecture-logs/code-changes/2026-12-16-communities-server-dev.md)); client and Glocal plans follow.
 - [NetZero API pipeline reliability and security](2026-11-17-api-pipeline-reliability-and-security.md) — local lifecycle and CI standardization in both APIs. Route-family acceptance and rollout remain in progress.
