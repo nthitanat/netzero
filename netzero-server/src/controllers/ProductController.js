@@ -275,7 +275,7 @@ async function uploadProductImage(req, res, imageKind) {
   const responseFiles = uploadedFiles.map((file) => ({
     filename: file.filename,
     path: file.relativePath,
-    url: productImageUrl({ productId, imageKind, imageId: file.index }),
+    url: productImageUrl({ productId, imageKind, imageId: file.index, version: file.version }),
     size: file.size,
     mimetype: file.mimetype,
     ...(file.index !== undefined && { index: file.index })

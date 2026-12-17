@@ -52,6 +52,9 @@ const config = {
     getEnvVar('IMAGE_METADATA_READS_ENABLED', isProduction ? 'false' : 'true') !== 'false',
   imageMetadataUploadsEnabled:
     getEnvVar('IMAGE_METADATA_UPLOADS_ENABLED', isProduction ? 'false' : 'true') !== 'false',
+  // Records replaced and deleted image files for delayed removal. Off until the image_retirements
+  // table exists; PRODUCT_IMAGE_RETIREMENT_ENABLED overrides it for products.
+  imageRetirementEnabled: getEnvVar('IMAGE_RETIREMENT_ENABLED', 'false') === 'true',
 
   // Database configuration
   database: {
@@ -141,7 +144,9 @@ if (
   throw new Error('PRODUCT_MAX_OFFSET must be a nonnegative safe integer');
 }
 config.productImages = {
-  retirementEnabled: process.env.PRODUCT_IMAGE_RETIREMENT_ENABLED === 'true',
+  retirementEnabled:
+    getEnvVar('PRODUCT_IMAGE_RETIREMENT_ENABLED') === 'true' ||
+    (getEnvVar('PRODUCT_IMAGE_RETIREMENT_ENABLED') !== 'false' && config.imageRetirementEnabled),
   readsEnabled:
     getEnvVar('PRODUCT_IMAGE_METADATA_READS_ENABLED') === 'true' ||
     (getEnvVar('PRODUCT_IMAGE_METADATA_READS_ENABLED') !== 'false' &&

@@ -132,7 +132,8 @@ async function startServer() {
   await withDatabaseRead(async (tx) => {
     await verifyPipelineReadiness({
       tx,
-      productImageRetirementEnabled: config.productImages.retirementEnabled
+      imageRetirementEnabled:
+        config.imageRetirementEnabled || config.productImages.retirementEnabled
     });
     await verifyAuthReadiness({ database: tx, features: featureFlags() });
   });

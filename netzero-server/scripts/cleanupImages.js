@@ -1,9 +1,9 @@
-const { cleanup } = require('../src/services/ProductImageRetirementService');
+const { cleanup } = require('../src/services/ImageRetirementService');
 const { closePool } = require('../src/config/database');
 
 async function main(args) {
   if (args.some((arg) => arg !== '--apply' && !/^--limit=\d+$/.test(arg))) {
-    throw new Error('Usage: node scripts/cleanupProductImages.js [--apply] [--limit=100]');
+    throw new Error('Usage: node scripts/cleanupImages.js [--apply] [--limit=100]');
   }
   const limit = Number(args.find((arg) => arg.startsWith('--limit='))?.slice(8) ?? 100);
   const dryRun = !args.includes('--apply');

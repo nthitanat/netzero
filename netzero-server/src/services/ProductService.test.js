@@ -26,7 +26,7 @@ jest.mock('../config/database', () => ({
   withTransaction: jest.fn(),
   withDatabaseRead: jest.fn()
 }));
-jest.mock('../models/ProductImageRetirement', () => ({ enqueue: jest.fn() }), { virtual: true });
+jest.mock('../models/ImageRetirement', () => ({ enqueue: jest.fn() }));
 jest.mock('../models/ProductGlocalListing', () => ({
   unpublishByProductId: jest.fn(),
   findByProductId: jest.fn(),
@@ -45,7 +45,7 @@ jest.mock('./CommunityAccessService', () => {
 const Product = require('../models/Product');
 const ProductImage = require('../models/ProductImage');
 const imageStorage = require('../adapters/productImageStorage');
-const retirement = require('../models/ProductImageRetirement');
+const retirement = require('../models/ImageRetirement');
 const config = require('../config/env');
 const { withTransaction, withDatabaseRead } = require('../config/database');
 const ProductGlocalListing = require('../models/ProductGlocalListing');
@@ -258,7 +258,8 @@ test('replacing a fixed image records retirement on the metadata transaction', a
   });
   expect(retirement.enqueue).toHaveBeenCalledWith(
     {
-      productId: 2,
+      resource: 'product',
+      resourceId: 2,
       relativePath: 'products/thumbnail/2/old.jpg',
       deleteAfter: expect.any(Date)
     },
@@ -384,4 +385,51 @@ test('only an admin edits a listing without a community', async () => {
     listing
   });
   expect(ProductGlocalListing.upsert).toHaveBeenCalledTimes(1);
+});
+
+test('deleting a product retires every image path as a product resource', async () => {
+  config.productImages.retirementEnabled = true;
+  Product.deleteById.mockResolvedValue(true);
+  ProductImage.findForProducts.mockResolvedValue([
+    { relativePath: 'products/thumbnail/2/a.jpg' },
+    { relativePath: 'products/images/2/b.jpg' }
+  ]);
+  await Service.deleteProduct({ actor, productId: 2 });
+  expect(retirement.enqueue.mock.calls.map(([row]) => [row.resource, row.resourceId, row.relativePath])).toEqual([
+    ['product', 2, 'products/thumbnail/2/a.jpg'],
+    ['product', 2, 'products/images/2/b.jpg']
+  ]);
+});
+
+test('a fixed upload returns the version stored by the write transaction', async () => {
+  imageStorage.commitUpload.mockResolvedValue({ storagePath: 'products/cover/2/new.jpg' });
+  ProductImage.replaceFixed.mockResolvedValue(null);
+  ProductImage.findOne.mockResolvedValue({ version: 5 });
+  const uploaded = await Service.uploadProductImages({
+    actor,
+    productId: 2,
+    files: [{ path: '/tmp/new.jpg' }],
+    imageKind: 'cover'
+  });
+  expect(ProductImage.findOne).toHaveBeenCalledWith({ productId: 2, role: 'cover' }, { tx });
+  expect(uploaded).toEqual([expect.objectContaining({ storagePath: 'products/cover/2/new.jpg', version: 5 })]);
+});
+
+test('gallery uploads return the version of each stored row', async () => {
+  imageStorage.commitUpload
+    .mockResolvedValueOnce({ storagePath: 'products/images/2/a.jpg', index: 3 })
+    .mockResolvedValueOnce({ storagePath: 'products/images/2/b.jpg', index: 4 });
+  ProductImage.listGallery.mockResolvedValue([
+    { imageId: 2, version: 9 },
+    { imageId: 3, version: 1 },
+    { imageId: 4, version: 1 }
+  ]);
+  const uploaded = await Service.uploadProductImages({
+    actor,
+    productId: 2,
+    files: [{ path: '/tmp/a.jpg' }, { path: '/tmp/b.jpg' }],
+    imageKind: 'images'
+  });
+  expect(ProductImage.listGallery).toHaveBeenCalledWith(2, { tx });
+  expect(uploaded.map((file) => [file.index, file.version])).toEqual([[3, 1], [4, 1]]);
 });

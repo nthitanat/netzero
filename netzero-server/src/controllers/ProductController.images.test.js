@@ -22,13 +22,14 @@ function response() {
 
 beforeEach(() => jest.clearAllMocks());
 
-test('upload returns the public thumbnail route instead of a disk path URL', async () => {
+test('upload returns the versioned public thumbnail route instead of a disk path URL', async () => {
   ProductService.uploadProductImages.mockResolvedValue([
     {
       filename: 'thumbnail_42.jpg',
       relativePath: 'files/products/thumbnail/42/thumbnail_42.jpg',
       size: 100,
-      mimetype: 'image/jpeg'
+      mimetype: 'image/jpeg',
+      version: 3
     }
   ]);
   const req = {
@@ -43,20 +44,21 @@ test('upload returns the public thumbnail route instead of a disk path URL', asy
   expect(res.json).toHaveBeenCalledWith(
     expect.objectContaining({
       data: expect.objectContaining({
-        url: 'https://example.org/netzero-api/api/v1/products/42/thumbnail'
+        url: 'https://example.org/netzero-api/api/v1/products/42/thumbnail?v=3'
       })
     })
   );
 });
 
-test('gallery upload returns the numbered public route', async () => {
+test('gallery upload returns the numbered, versioned public route', async () => {
   ProductService.uploadProductImages.mockResolvedValue([
     {
       filename: 'image_3.png',
       relativePath: 'files/products/images/42/image_3.png',
       size: 100,
       mimetype: 'image/png',
-      index: 3
+      index: 3,
+      version: 1
     }
   ]);
   const req = {
@@ -73,7 +75,7 @@ test('gallery upload returns the numbered public route', async () => {
       data: expect.objectContaining({
         files: [
           expect.objectContaining({
-            url: 'https://example.org/netzero-api/api/v1/products/42/images/3'
+            url: 'https://example.org/netzero-api/api/v1/products/42/images/3?v=1'
           })
         ]
       })

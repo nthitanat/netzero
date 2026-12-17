@@ -2,15 +2,27 @@
 -- Design: docs/server/implementation-plans/2026-12-17-community-profiles-and-glocal-netzero-only-design.md (5.1-5.4, 5.6)
 -- Rollout: take and verify a database backup first, and apply 2026-12-17-events-production-drift.sql
 -- before this file. Apply this file before the NetZero API code that needs these tables starts: its
--- startup readiness check requires them. Task 4 appends the retirement-table part.
+-- startup readiness check requires them. The last section moves the retirement table:
+-- product_image_retirements becomes image_retirements, with its rows kept.
 -- Production has no community_members rows today; a database that has some keeps them: each gains
 -- an id and keeps its community_id, user_id and role. photo_url is dropped; no row has one in
 -- production (member photos were Glocal asset paths for development fixtures only).
--- The definitions below match canonical CREATE files 29 and 31 to 35. Safe to apply twice.
+-- The definitions below match canonical CREATE files 28, 29 and 31 to 35. Safe to apply twice.
 
 -- Preflight: print the rows this file touches.
 SELECT COUNT(*) AS community_members_rows FROM community_members;
 SELECT COUNT(*) AS communities_rows FROM communities;
+-- photo_url is dropped below. Count the values it holds first (the column is gone after a first run).
+SET @has_photo_url = (
+  SELECT COUNT(*) > 0 FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'community_members' AND COLUMN_NAME = 'photo_url'
+);
+SET @statement = IF(@has_photo_url,
+  'SELECT COUNT(*) AS community_members_with_photo_url FROM community_members WHERE photo_url IS NOT NULL',
+  'DO 0');
+PREPARE step FROM @statement;
+EXECUTE step;
+DEALLOCATE PREPARE step;
 -- community_images is created first: community_members and the other tables refer to it.
 -- Every image reference from another community table is a (community_id, id) foreign key to this table,
 -- so the database refuses a picture from another community.
@@ -138,10 +150,15 @@ CREATE TABLE IF NOT EXISTS `community_links` (
 -- after a failure between the steps finishes the job). The user foreign key becomes RESTRICT: a CHECK
 -- may not use a column with a CASCADE or SET NULL action. MySQL 8.0 refuses to drop and re-add a
 -- constraint name in one ALTER, so the old one is dropped first.
+-- The foreign key is only dropped while the rebuild is still pending (no id column yet): once the
+-- rebuild has run, the key is part of the new table and a second run must leave it alone.
 SET @drop_user_fk = (
   SELECT COUNT(*) > 0 FROM information_schema.REFERENTIAL_CONSTRAINTS
   WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'community_members'
     AND CONSTRAINT_NAME = 'fk_community_members_user' AND DELETE_RULE <> 'RESTRICT'
+) AND NOT EXISTS (
+  SELECT 1 FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'community_members' AND COLUMN_NAME = 'id'
 );
 SET @statement = IF(@drop_user_fk,
   'ALTER TABLE `community_members` DROP FOREIGN KEY `fk_community_members_user`', 'DO 0');
@@ -185,5 +202,36 @@ PREPARE step FROM @statement;
 EXECUTE step;
 DEALLOCATE PREPARE step;
 
+-- Generic image retirement: image_retirements replaces product_image_retirements. The old rows are
+-- copied with their ids and flags as resource = 'product', then the old table is dropped. Each step
+-- is guarded, so a database without the old table (or one where an earlier run stopped before the
+-- drop) ends in the same state; INSERT IGNORE never duplicates a copied id.
+CREATE TABLE IF NOT EXISTS `image_retirements` (
+  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
+  `resource` enum('product','community') NOT NULL,
+  `resource_id` int NOT NULL,
+  `relative_path` varchar(1024) NOT NULL,
+  `delete_after` datetime NOT NULL,
+  `needs_review` tinyint(1) NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  KEY `idx_image_retirements_due` (`needs_review`, `delete_after`, `id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+SET @has_old_retirements = (
+  SELECT COUNT(*) > 0 FROM information_schema.TABLES
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_image_retirements'
+);
+SELECT IF(@has_old_retirements, 'product_image_retirements rows to move', 'no old retirement table') AS retirement_step;
+SET @statement = IF(@has_old_retirements, '
+INSERT IGNORE INTO `image_retirements`
+  (`id`, `resource`, `resource_id`, `relative_path`, `delete_after`, `needs_review`)
+SELECT `id`, ''product'', `product_id`, `relative_path`, `delete_after`, `needs_review`
+FROM `product_image_retirements`', 'DO 0');
+PREPARE step FROM @statement;
+EXECUTE step;
+DEALLOCATE PREPARE step;
+DROP TABLE IF EXISTS `product_image_retirements`;
+
 -- Postflight: the rows are still there.
 SELECT COUNT(*) AS community_members_rows_after FROM community_members;
+SELECT COUNT(*) AS image_retirements_rows_after FROM image_retirements;

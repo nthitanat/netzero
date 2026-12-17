@@ -1,4 +1,4 @@
-async function verifyPipelineReadiness({ tx, productImageRetirementEnabled }) {
+async function verifyPipelineReadiness({ tx, imageRetirementEnabled }) {
   try {
     await tx.execute('SELECT organizer_user_id FROM events LIMIT 0');
     const [keys] = await tx.execute(
@@ -17,8 +17,10 @@ async function verifyPipelineReadiness({ tx, productImageRetirementEnabled }) {
     await tx.execute('SELECT video_key FROM community_videos LIMIT 0');
     await tx.execute('SELECT kind FROM community_links LIMIT 0');
     await tx.execute('SELECT price_on_request FROM product_glocal_listings LIMIT 0');
-    if (productImageRetirementEnabled) {
-      await tx.execute('SELECT delete_after, needs_review FROM product_image_retirements LIMIT 0');
+    if (imageRetirementEnabled) {
+      await tx.execute(
+        'SELECT resource, resource_id, delete_after, needs_review FROM image_retirements LIMIT 0'
+      );
     }
   } catch (cause) {
     const error = new Error('NetZero API storage is not ready', { cause });

@@ -7,6 +7,7 @@ const { startDatabase, applyCanonicalSchema } = require('../support/isolatedMysq
 const root = path.join(__dirname, '../..');
 const server = path.join(root, 'netzero-server');
 const mysqld = process.env.NETZERO_TEST_MYSQLD;
+const RETIREMENT_TABLES = ['image_retirements'];
 const COMMUNITY_TABLES = [
   'community_profiles',
   'community_images',
@@ -208,6 +209,103 @@ test(
       for (const table of COMMUNITY_TABLES) assert.ok(names.includes(table), table);
     });
 
+    await t.test('image_retirements replaces product_image_retirements', async () => {
+      const [rows] = await pool.query('SHOW TABLES');
+      const names = rows.map((row) => Object.values(row)[0]);
+      assert.ok(names.includes('image_retirements'));
+      assert.ok(!names.includes('product_image_retirements'));
+      const [columns] = await pool.query(
+        "SELECT COLUMN_NAME, COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'image_retirements' ORDER BY ORDINAL_POSITION"
+      );
+      assert.deepEqual(
+        columns.map((row) => [row.COLUMN_NAME, row.COLUMN_TYPE]),
+        [
+          ['id', 'bigint unsigned'],
+          ['resource', "enum('product','community')"],
+          ['resource_id', 'int'],
+          ['relative_path', 'varchar(1024)'],
+          ['delete_after', 'datetime'],
+          ['needs_review', 'tinyint(1)']
+        ]
+      );
+      await assert.rejects(
+        pool.execute(
+          "INSERT INTO image_retirements (resource, resource_id, relative_path, delete_after) VALUES ('event', 1, 'x', NOW())"
+        )
+      );
+    });
+
+    await t.test('retirement reference checks use the resource image table', async () => {
+      const ImageRetirement = require(path.join(server, 'src/models/ImageRetirement'));
+      const tx = pool;
+      await pool.execute(
+        "INSERT INTO products (id, title, price, category, type, user_id) VALUES (501, 'p', 1, 'c', 'market', 1)"
+      );
+      await pool.execute(
+        "INSERT INTO product_images (product_id, role, relative_path, mime_type, size_bytes) VALUES (501, 'thumbnail', 'products/thumbnail/501/t.jpg', 'image/jpeg', 1)"
+      );
+      const communityPath = 'communities/1/person/person_ref.png';
+      await pool.execute(
+        'INSERT INTO community_images (community_id, role, relative_path, mime_type, size_bytes) VALUES (1, ?, ?, ?, 1)',
+        ['person', communityPath, 'image/png']
+      );
+      const check = (resource, relativePath) =>
+        ImageRetirement.isReferenced({ resource, relativePath }, { tx });
+      assert.equal(await check('product', 'products/thumbnail/501/t.jpg'), true);
+      assert.equal(await check('community', communityPath), true);
+      // Each resource looks only in its own table.
+      assert.equal(await check('community', 'products/thumbnail/501/t.jpg'), false);
+      assert.equal(await check('product', communityPath), false);
+      assert.equal(await check('product', 'products/thumbnail/501/other.jpg'), false);
+      await assert.rejects(check('event', 'x'), /resource/i);
+    });
+
+    await t.test('retirement rows enqueue, list, postpone, review and delete', async () => {
+      const ImageRetirement = require(path.join(server, 'src/models/ImageRetirement'));
+      const context = { tx: pool };
+      const past = new Date(Date.now() - 1000);
+      await ImageRetirement.enqueue(
+        { resource: 'community', resourceId: 1, relativePath: 'communities/1/x.png', deleteAfter: past },
+        context
+      );
+      await ImageRetirement.enqueue(
+        { resource: 'product', resourceId: 501, relativePath: 'products/x.png', deleteAfter: past },
+        context
+      );
+      const due = await ImageRetirement.listDue({ limit: 10 }, context);
+      assert.deepEqual(
+        due.map(({ resource, resourceId, relativePath }) => [resource, resourceId, relativePath]),
+        [
+          ['community', 1, 'communities/1/x.png'],
+          ['product', 501, 'products/x.png']
+        ]
+      );
+      await ImageRetirement.postpone(due[0].retirementId, context);
+      await ImageRetirement.markForReview(due[1].retirementId, context);
+      assert.deepEqual(await ImageRetirement.listDue({ limit: 10 }, context), []);
+      await ImageRetirement.deleteById(due[0].retirementId, context);
+      await ImageRetirement.deleteById(due[1].retirementId, context);
+      const [[left]] = await pool.query('SELECT COUNT(*) AS count FROM image_retirements');
+      assert.equal(left.count, 0);
+    });
+
+    await t.test('readiness requires image_retirements only when retirement is on', async () => {
+      const { verifyPipelineReadiness } = require(path.join(server, 'src/config/pipelineReadiness'));
+      await verifyPipelineReadiness({ tx: pool, imageRetirementEnabled: true });
+      await pool.query('RENAME TABLE image_retirements TO hidden_image_retirements');
+      try {
+        await verifyPipelineReadiness({ tx: pool });
+        await verifyPipelineReadiness({ tx: pool, imageRetirementEnabled: false });
+        await assert.rejects(verifyPipelineReadiness({ tx: pool, imageRetirementEnabled: true }), {
+          code: 'PIPELINE_SCHEMA_NOT_READY'
+        });
+        // The old option name no longer turns the check on.
+        await verifyPipelineReadiness({ tx: pool, productImageRetirementEnabled: true });
+      } finally {
+        await pool.query('RENAME TABLE hidden_image_retirements TO image_retirements');
+      }
+    });
+
     await t.test('a head needs an account', async () => {
       await assert.rejects(
         pool.execute(
@@ -328,39 +426,133 @@ test(
       t.after(() => connection.release());
       await applyCreateFiles(connection, ['00-communities', '01-users']);
       await connection.query(COMMUNITY_MEMBERS_2026_12_16);
+      // The 2026-11-17 retirement table, as released, with rows queued for deletion.
+      await connection.query(await sqlFile('sql/upgrades/2026-11-17-product-image-retirements.sql'));
       await connection.query(
         'INSERT INTO users (id, email, password, firstName, lastName, role, isActive) VALUES ' +
-          "(1, 'a@example.test', 'x', 'A', 'A', 'user', 1);" +
-          "INSERT INTO communities (id, slug, name_th, name_en) VALUES (1, 'first-community', 'ก', 'A');" +
-          "INSERT INTO community_members (community_id, user_id, role, display_name_th) VALUES (1, 1, 'head', 'หัวหน้า')"
+          "(1, 'a@example.test', 'x', 'A', 'A', 'user', 1), (2, 'b@example.test', 'x', 'B', 'B', 'user', 1)," +
+          "(3, 'c@example.test', 'x', 'C', 'C', 'user', 1);" +
+          "INSERT INTO communities (id, slug, name_th, name_en) VALUES (1, 'first-community', 'ก', 'A'), (2, 'second-community', 'ข', 'B');" +
+          'INSERT INTO community_members (community_id, user_id, role, show_on_glocal, display_name_th, ' +
+          'display_name_en, photo_url, display_order) VALUES ' +
+          "(1, 1, 'head', 1, 'หัวหน้า', 'Head', '/images/members/head.png', 2)," +
+          "(1, 2, 'member', 1, 'สมาชิก', 'Member', 'https://assets.example.test/m.png', 1)," +
+          "(2, 3, 'head', 0, 'ผู้นำ', NULL, NULL, 0);" +
+          'INSERT INTO product_image_retirements (id, product_id, relative_path, delete_after, needs_review) VALUES ' +
+          "(7, 2, 'products/thumbnail/2/thumbnail_2_a.png', '2026-12-01 10:00:00', 0)," +
+          "(9, 3, 'products/images/3/image_4_b.png', '2026-12-02 11:30:00', 1)"
       );
       const upgrade = await sqlFile('sql/upgrades/2026-12-17-community-profiles.sql');
-      await connection.query(upgrade);
+      const printed = (results, name) =>
+        results.filter(Array.isArray).flat().filter((row) => row && name in row);
+      const [firstRun] = await connection.query(upgrade);
+      // Preflight: the photo_url values about to be dropped are counted while the column exists.
+      assert.deepEqual(
+        printed(firstRun, 'community_members_with_photo_url').map((row) => Number(row.community_members_with_photo_url)),
+        [2]
+      );
 
       const [members] = await connection.query(
-        'SELECT id, community_id, user_id, role, display_name_th, is_leader, photo_image_id FROM community_members'
+        'SELECT id, community_id, user_id, role, show_on_glocal, display_name_th, display_name_en, ' +
+          'display_order, is_leader, photo_image_id FROM community_members ORDER BY id'
       );
       assert.deepEqual(
         members.map((row) => ({ ...row })),
         [
-          {
-            id: 1,
-            community_id: 1,
-            user_id: 1,
-            role: 'head',
-            display_name_th: 'หัวหน้า',
-            is_leader: 0,
-            photo_image_id: null
-          }
+          { id: 1, community_id: 1, user_id: 1, role: 'head', show_on_glocal: 1, display_name_th: 'หัวหน้า', display_name_en: 'Head', display_order: 2, is_leader: 0, photo_image_id: null },
+          { id: 2, community_id: 1, user_id: 2, role: 'member', show_on_glocal: 1, display_name_th: 'สมาชิก', display_name_en: 'Member', display_order: 1, is_leader: 0, photo_image_id: null },
+          { id: 3, community_id: 2, user_id: 3, role: 'head', show_on_glocal: 0, display_name_th: 'ผู้นำ', display_name_en: null, display_order: 0, is_leader: 0, photo_image_id: null }
         ]
       );
-      await assertMatchesCanonical(pool, 'upgraded', COMMUNITY_TABLES);
+      const [[photoColumn]] = await connection.query(
+        "SELECT COUNT(*) AS count FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'community_members' AND COLUMN_NAME = 'photo_url'"
+      );
+      assert.equal(photoColumn.count, 0);
+      await assertMatchesCanonical(pool, 'upgraded', [...COMMUNITY_TABLES, ...RETIREMENT_TABLES]);
 
-      // A second apply changes nothing.
-      await connection.query(upgrade);
-      await assertMatchesCanonical(pool, 'upgraded', COMMUNITY_TABLES);
+      // Retirement rows moved with their ids and flags; the old table is gone.
+      const [retirements] = await connection.query(
+        "SELECT id, resource, resource_id, relative_path, DATE_FORMAT(delete_after, '%Y-%m-%d %H:%i:%s') AS delete_after, needs_review FROM image_retirements ORDER BY id"
+      );
+      assert.deepEqual(
+        retirements.map((row) => ({ ...row })),
+        [
+          { id: 7, resource: 'product', resource_id: 2, relative_path: 'products/thumbnail/2/thumbnail_2_a.png', delete_after: '2026-12-01 10:00:00', needs_review: 0 },
+          { id: 9, resource: 'product', resource_id: 3, relative_path: 'products/images/3/image_4_b.png', delete_after: '2026-12-02 11:30:00', needs_review: 1 }
+        ]
+      );
+      const [[oldTable]] = await connection.query(
+        "SELECT COUNT(*) AS count FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_image_retirements'"
+      );
+      assert.equal(oldTable.count, 0);
+
+      // A second apply changes nothing, prints no photo_url count (the column is gone) and
+      // leaves a foreign key of an already rebuilt table alone.
+      // (MySQL refuses a CASCADE key beside the checks, so they are lifted for the probe.)
+      const checks = {
+        chk_community_members_head_account: "`role` <> 'head' OR `user_id` IS NOT NULL",
+        chk_community_members_identity:
+          'user_id IS NOT NULL OR COALESCE(display_name_th, display_name_en) IS NOT NULL'
+      };
+      for (const name of Object.keys(checks)) {
+        await connection.query(`ALTER TABLE community_members DROP CHECK ${name}`);
+      }
+      await connection.query('ALTER TABLE community_members DROP FOREIGN KEY fk_community_members_user');
+      await connection.query(
+        'ALTER TABLE community_members ADD CONSTRAINT fk_community_members_user ' +
+          'FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE'
+      );
+      const [secondRun] = await connection.query(upgrade);
+      assert.deepEqual(printed(secondRun, 'community_members_with_photo_url'), []);
+      const [[userKey]] = await connection.query(
+        "SELECT DELETE_RULE FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'community_members' AND CONSTRAINT_NAME = 'fk_community_members_user'"
+      );
+      assert.equal(userKey.DELETE_RULE, 'CASCADE', 'a rebuilt table keeps its foreign key');
+      await connection.query('ALTER TABLE community_members DROP FOREIGN KEY fk_community_members_user');
+      await connection.query(
+        'ALTER TABLE community_members ADD CONSTRAINT fk_community_members_user ' +
+          'FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE RESTRICT'
+      );
+      for (const [name, clause] of Object.entries(checks)) {
+        await connection.query(`ALTER TABLE community_members ADD CONSTRAINT ${name} CHECK (${clause})`);
+      }
+      await assertMatchesCanonical(pool, 'upgraded', [...COMMUNITY_TABLES, ...RETIREMENT_TABLES]);
       const [[count]] = await connection.query('SELECT COUNT(*) AS count FROM community_members');
-      assert.equal(count.count, 1);
+      assert.equal(count.count, 3);
+      const [[retired]] = await connection.query('SELECT COUNT(*) AS count FROM image_retirements');
+      assert.equal(retired.count, 2);
+    });
+
+    await t.test('upgrade without a retirement table still creates image_retirements', async () => {
+      const connection = await openSchema(pool, 'upgraded_fresh');
+      t.after(() => connection.release());
+      await applyCreateFiles(connection, ['00-communities', '01-users']);
+      await connection.query(COMMUNITY_MEMBERS_2026_12_16);
+      await connection.query(await sqlFile('sql/upgrades/2026-12-17-community-profiles.sql'));
+      await assertMatchesCanonical(pool, 'upgraded_fresh', RETIREMENT_TABLES);
+      const [[count]] = await connection.query('SELECT COUNT(*) AS count FROM image_retirements');
+      assert.equal(count.count, 0);
+    });
+
+    await t.test('upgrade finishes a run that copied the rows but did not drop the old table', async () => {
+      const connection = await openSchema(pool, 'upgraded_partial');
+      t.after(() => connection.release());
+      await applyCreateFiles(connection, ['00-communities', '01-users']);
+      await connection.query(COMMUNITY_MEMBERS_2026_12_16);
+      await connection.query(await sqlFile('sql/upgrades/2026-11-17-product-image-retirements.sql'));
+      await connection.query(
+        "INSERT INTO product_image_retirements (id, product_id, relative_path, delete_after) VALUES (4, 2, 'products/cover/2/cover_2_c.png', '2026-12-03 09:00:00')"
+      );
+      const upgrade = await sqlFile('sql/upgrades/2026-12-17-community-profiles.sql');
+      await connection.query(upgrade);
+      // Put the old table back, as if the drop had failed: the copy must not duplicate the row.
+      await connection.query(await sqlFile('sql/upgrades/2026-11-17-product-image-retirements.sql'));
+      await connection.query(
+        "INSERT INTO product_image_retirements (id, product_id, relative_path, delete_after) VALUES (4, 2, 'products/cover/2/cover_2_c.png', '2026-12-03 09:00:00')"
+      );
+      await connection.query(upgrade);
+      const [rows] = await connection.query('SELECT id, resource, resource_id FROM image_retirements');
+      assert.deepEqual(rows.map((row) => ({ ...row })), [{ id: 4, resource: 'product', resource_id: 2 }]);
     });
 
     await t.test('events drift upgrade matches canonical and keeps rows', async () => {
@@ -370,18 +562,18 @@ test(
       await connection.query(DRIFTED_EVENTS + DRIFTED_PRODUCTS);
       await connection.query(
         "INSERT INTO users (id, email, password, firstName, lastName, role, isActive) VALUES (1, 'a@example.test', 'x', 'A', 'A', 'user', 1);" +
-          "INSERT INTO events (id, title, description, event_date, registration_deadline, location, status, created_at, updated_at) VALUES " +
-          "(4, 'ธุรกิจแมตชิ่ง Business Matching', 'รายละเอียดภาษาไทย', '2026-12-10', '2026-12-01', 'จุฬาฯ', 'inactive', '2026-12-16 10:00:00', '2026-12-16 11:00:00');" +
-          "INSERT INTO products (id, title, description, price, category, type, user_id) VALUES (12, 'ผ้าม้ง', 'งานปัก', 100, 'textile', 'market', 1)"
+          "INSERT INTO events (id, title, description, event_date, registration_deadline, location, category, organizer, status, created_at, updated_at) VALUES " +
+          "(4, 'ธุรกิจแมตชิ่ง Business Matching', 'รายละเอียดภาษาไทย', '2026-12-10', '2026-12-01', 'จุฬาฯ', 'งานแสดงสินค้า', 'ศูนย์ชุมชนจุฬาฯ', 'inactive', '2026-12-16 10:00:00', '2026-12-16 11:00:00');" +
+          "INSERT INTO products (id, title, description, price, category, type, address, user_id) VALUES (12, 'ผ้าม้ง', 'งานปัก', 100, 'textile', 'market', '99 หมู่ 3 ตำบลขุนสถาน อำเภอนาน้อย จังหวัดน่าน', 1)"
       );
       const snapshot = async () => {
         const [events] = await connection.query(
           'SELECT id, HEX(title) AS title, HEX(description) AS description, DATE(event_date) AS event_day, ' +
-            'DATE(registration_deadline) AS deadline_day, HEX(location) AS location, status, ' +
+            'DATE(registration_deadline) AS deadline_day, HEX(location) AS location, HEX(category) AS category, HEX(organizer) AS organizer, status, ' +
             'created_at, updated_at FROM events'
         );
         const [products] = await connection.query(
-          'SELECT id, HEX(title) AS title, HEX(description) AS description, price, user_id FROM products'
+          'SELECT id, HEX(title) AS title, HEX(description) AS description, HEX(address) AS address, price, user_id FROM products'
         );
         return { events, products };
       };

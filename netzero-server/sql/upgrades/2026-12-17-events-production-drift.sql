@@ -1,4 +1,6 @@
--- Events and products drift fix (2026-12-17, design C16). Production only; harmless on a canonical database.
+-- Events and products drift fix (2026-12-17, design C16). Written for production. It is also safe for an
+-- existing non-production database built from the older canonical seed (before the 2026-12-17 canonical
+-- files), which has the same drift, and harmless on one built from the current canonical files.
 -- Production's events and products predate the canonical tables (2026-12-16 merge record, finding 1):
 -- status lacks `completed`, event_date and registration_deadline are DATE, created_at and updated_at
 -- have no defaults, and both tables are utf8mb3. This file makes them match canonical files 02 and 03.

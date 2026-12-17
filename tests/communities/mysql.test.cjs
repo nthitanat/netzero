@@ -100,7 +100,7 @@ test(
 
     await t.test('readiness requires the community schema', async () => {
       const { verifyPipelineReadiness } = fromMain('src/config/pipelineReadiness');
-      await verifyPipelineReadiness({ tx: pool, productImageRetirementEnabled: true });
+      await verifyPipelineReadiness({ tx: pool, imageRetirementEnabled: true });
       await pool.query('RENAME TABLE product_glocal_listings TO pgl_hidden');
       try {
         await assert.rejects(verifyPipelineReadiness({ tx: pool }), {

@@ -1,7 +1,6 @@
 const config = require('../config/env');
 const Product = require('../models/Product');
 const ProductImage = require('../models/ProductImage');
-const ProductImageRetirement = require('../models/ProductImageRetirement');
 const ProductGlocalListing = require('../models/ProductGlocalListing');
 const {
   assertCanManageProduct,
@@ -9,13 +8,13 @@ const {
   getCommunityRole
 } = require('./CommunityAccessService');
 const imageStorage = require('../adapters/productImageStorage');
+const { recordImageRetirement } = require('./ImageRetirementService');
 const { withProductDatabaseWork } = require('../config/productDatabaseWork');
 const { applicationError } = require('../errors/applicationError');
 
 const DEFAULT_PAGE_SIZE = config.pagination.defaultPageSize;
 const MAX_PAGE_SIZE = config.pagination.maxPageSize;
 const MAX_CATEGORIES = 100;
-const IMAGE_RETIREMENT_GRACE_MS = 24 * 60 * 60 * 1000;
 
 function actorId(actor) {
   return actor.userId ?? actor.id;
@@ -153,11 +152,11 @@ async function updateProduct({ actor, productId, updates }, context) {
   );
 }
 
-async function recordRetirement({ productId, relativePath }, { tx }) {
-  const deleteAfter = new Date(
-    Date.now() + Math.max(IMAGE_RETIREMENT_GRACE_MS, config.cache.imageMaxAgeSeconds * 1000)
+function recordRetirement({ productId, relativePath }, { tx }) {
+  return recordImageRetirement(
+    { resource: 'product', resourceId: productId, relativePath },
+    { tx }
   );
-  await ProductImageRetirement.enqueue({ productId, relativePath, deleteAfter }, { tx });
 }
 
 async function deleteProduct({ actor, productId }, context) {
@@ -362,6 +361,23 @@ async function uploadProductImages({ actor, productId, files, imageKind }, conte
             if (previousPath && config.productImages.retirementEnabled) {
               await recordRetirement({ productId, relativePath: previousPath }, { tx });
             }
+          }
+          // The stored version, read in this transaction, versions the URLs in the response.
+          const stored =
+            imageKind === 'images'
+              ? new Map(
+                  (await ProductImage.listGallery(productId, { tx })).map((row) => [
+                    row.imageId,
+                    row
+                  ])
+                )
+              : null;
+          for (const file of uploadedFiles) {
+            const row =
+              imageKind === 'images'
+                ? stored.get(file.index)
+                : await ProductImage.findOne({ productId, role: imageKind }, { tx });
+            file.version = row?.version;
           }
         }
       },

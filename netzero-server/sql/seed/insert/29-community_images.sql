@@ -1,1 +1,1 @@
--- No preset community images. Development images live in dev/insert/.
+-- No preset community images. The one-time community import creates them; development images are not seeded.

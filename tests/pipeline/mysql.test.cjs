@@ -76,7 +76,7 @@ test(
       'startup readiness requires the event management schema and a unique membership index',
       async () => {
         const { verifyPipelineReadiness } = fromMain('src/config/pipelineReadiness');
-        await verifyPipelineReadiness({ tx: pool, productImageRetirementEnabled: true });
+        await verifyPipelineReadiness({ tx: pool, imageRetirementEnabled: true });
         await pool.query(
           'ALTER TABLE user_events DROP INDEX unique_user_event, ADD KEY unique_user_event (user_id, event_id)'
         );
@@ -301,7 +301,7 @@ test(
         const detail = await request('products/2');
         assert.equal(
           (await detail.json()).data.thumbnail_url,
-          'https://fixture.example.test/netzero-api/api/v1/products/2/thumbnail'
+          'https://fixture.example.test/netzero-api/api/v1/products/2/thumbnail?v=1'
         );
         const image = await request('products/2/thumbnail', { headers: { Range: 'bytes=0-2' } });
         assert.equal(image.status, 206);
@@ -313,10 +313,10 @@ test(
         assert.equal(missing.headers.get('cache-control'), 'no-store');
         assert.equal((await readFile(target)).toString(), 'sample');
 
-        const { cleanup } = fromMain('src/services/ProductImageRetirementService');
+        const { cleanup } = fromMain('src/services/ImageRetirementService');
         assert.equal((await cleanup()).examined, 0);
         await pool.execute(
-          'UPDATE product_image_retirements SET delete_after = NOW() WHERE product_id = 2'
+          "UPDATE image_retirements SET delete_after = NOW() WHERE resource = 'product' AND resource_id = 2"
         );
         assert.equal((await cleanup()).examined, 1);
         assert.equal((await cleanup({ dryRun: false })).removed, 1);
