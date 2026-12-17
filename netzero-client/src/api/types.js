@@ -156,6 +156,11 @@ class ApiCache {
   delete(key) {
     this.cache.delete(key);
   }
+
+  // Snapshot of the current keys, safe to delete from while iterating
+  keys() {
+    return Array.from(this.cache.keys());
+  }
 }
 
 export const apiCache = new ApiCache();
