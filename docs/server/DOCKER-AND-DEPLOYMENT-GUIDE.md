@@ -88,7 +88,7 @@ Community files live under the upload root as `communities/<communityId>/<role>/
 
 Apply these in order, on a restored copy first, then on production after a verified database backup. Both are idempotent and print row counts before and after.
 
-1. [`2026-12-17-events-production-drift.sql`](../../netzero-server/sql/upgrades/2026-12-17-events-production-drift.sql) makes `events` and `products` match the canonical tables (status values, date columns, defaults, character set). It changes no row's data.
+1. [`2026-12-17-events-production-drift.sql`](../../netzero-server/sql/upgrades/2026-12-17-events-production-drift.sql) gives `events` and `products` what the API needs: the `completed` status, `DATETIME` event dates, timestamp defaults and `utf8mb4`. It changes no stored value: `created_at` and `updated_at` keep their type (no `DATETIME` to `TIMESTAMP` conversion), and `contact_phone` keeps its width. Its preflight prints the global and session time zones and the column types it found.
 2. [`2026-12-17-community-profiles.sql`](../../netzero-server/sql/upgrades/2026-12-17-community-profiles.sql) creates the community image, profile, timeline, video and link tables, rebuilds `community_members` with an `id` key and without `photo_url`, and moves `product_image_retirements` into `image_retirements`. If any old retirement row was not copied it stops with a deliberate error naming a missing table (`upgrade_stopped_old_retirement_rows_not_copied`) and leaves the old table in place. Reconcile the rows and run it again. Do not apply the older `2026-11-17-product-image-retirements.sql` to a database that has `image_retirements`.
 
 Cautions before the release:
@@ -139,10 +139,10 @@ The one-time import loads Glocal's nine communities (profile text, cover and gal
    ```
 
    The manifest's `baseline_missing_catalog_image_references` lists references to files that never existed; the import reports those as missing.
-2. **Copy it to the host and check it again.** Use a new folder under the admin account's home, not `/srv` (root-owned) and not the upload root. Stream the files with `tar` over SSH, because `scp` to the engagement host fails with "Connection closed". Run these from bash, not zsh, when a pipe is combined with a redirect. Then check every file against `SHA256SUMS`:
+2. **Copy it to the host and check it again.** Use a new folder under the admin account's home, not `/srv` (root-owned) and not the upload root. Stream the files with `tar` over SSH, because `scp` to the engagement host fails with "Connection closed". Run these from bash, not zsh, when a pipe is combined with a redirect. The plain `mkdir` fails if the folder already exists, so the files never merge into a stale copy: move the old folder aside first. Then check every file against `SHA256SUMS`:
 
    ```sh
-   tar -C "$SRC" -cf - . | ssh <host> 'mkdir -p ~/glocal-import-55f7d39 && tar -xf - -C ~/glocal-import-55f7d39'
+   tar -C "$SRC" -cf - . | ssh <host> 'mkdir ~/glocal-import-55f7d39 && tar -xf - -C ~/glocal-import-55f7d39'
    ssh <host> 'cat > ~/glocal-import-55f7d39.SHA256SUMS' < "$WORK/SHA256SUMS"
    ssh <host> 'cd ~/glocal-import-55f7d39 && sha256sum -c ../glocal-import-55f7d39.SHA256SUMS | grep -v ": OK$"; echo "done"'   # expect only: done
    ```
@@ -156,18 +156,18 @@ The one-time import loads Glocal's nine communities (profile text, cover and gal
      netzero-server node scripts/importGlocalCommunities.js --glocal /glocal-import --actor <adminId> --dry-run
    ```
 
-   `<adminId>` is the active admin account recorded as the actor. The report lists counts and any missing or invalid source files. A dry run writes nothing.
+   `<adminId>` is the active admin account recorded as the actor. The report lists counts and any missing or invalid source files. A dry run writes no rows and no image files. Like a real run, it first checks that the container's user can create a file in `/srv/netzero/staging` and hard-link it into `/srv/netzero/communities` (it creates both folders if they are missing and removes its probe files), and stops with the reason (for example `EACCES` or `EXDEV`) if it cannot.
 5. **Import.** Run the same command without `--dry-run`. The live API keeps community uploads off until the result is checked, because the switch is set only on this container. The script fails at once with a message if the switch is off. It publishes each community that ends with a tagline, a story and a cover; the others stay drafts and the report lists them with the missing part.
 6. **Check, then enable.** Check the communities, galleries, member photos and image URLs through the public catalog and the editor, and compare file counts with step 3. Then set `COMMUNITY_IMAGE_UPLOADS_ENABLED=true` for the API and redeploy it.
 
 How the import behaves:
 
-- Without `--replace` it only inserts rows and creates new files. It never updates or deletes an existing row or file. A community that already has a profile is skipped.
+- Without `--replace` it only inserts rows and creates new files. It never deletes a row or file, and the only existing row it changes is a page's profile row when it publishes a page that is not yet published and has a tagline, a story and a cover. A community that already has a profile keeps its profile text; the run still adds what is missing there: a cover if it has none, the gallery if it is empty, people whose display name matches nobody, timeline items, videos and links that are not there yet, and publishing as above. The report lists such communities as already having a profile.
 - `--replace` updates existing profile rows and matched member rows (it fills text and fields a previous run or an editor left). It never deletes a row and never replaces an existing image, but because it updates rows it is for development only. Never use it in production, where the rule is to insert rows and never change existing ones.
 - Running it twice changes nothing the second time.
 - `--product-map prod-001=12,prod-002=13,…` maps Glocal product ids to NetZero product ids and adds only a cover to each mapped product that has no image rows. Mapped products need the product switch as well: add `-e PRODUCT_IMAGE_METADATA_UPLOADS_ENABLED=true` to the one-off command. No product row is updated.
 - A missing or invalid source file is reported and not imported; the rest of that community still imports. A failed product import makes the exit code 1.
-- A run that stops partway can leave a partly filled community. In production, recover by hand in the community editor: finish or correct the page there, because re-running with `--replace` would update existing rows. Do not delete rows from the database.
+- A run that stops partway (the report lists the community as `FAILED` and the exit code is 1) leaves a partly filled community. Recover by fixing the cause and running the same command again, without `--replace`: it completes that community and adds nothing twice. Do this before editors start working on the imported pages, because a later run would add back a timeline item, video, link, gallery or person that an editor removed or renamed. A re-run cannot add the rest of a gallery that already has some images, or an image for a person, timeline item or video created before the failure: compare with the dry run's counts and add those in the community editor. Never use `--replace` in production, and do not delete rows from the database.
 
 ## Remote deployment
 

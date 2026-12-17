@@ -53,7 +53,7 @@ This change makes NetZero the only source:
 | C13 | Imported leaders stay shown, as they are on Glocal today, with the consent fields left empty: their display is carried over, not confirmed by anyone. The 8 JSON members are imported hidden. | Glocal has never displayed the JSON members, and the 2026-12-16 decision is that members appear only after a head or admin records their agreement (P8). Recording an admin's confirmation that nobody gave would be false. |
 | C14 | When NetZero has been unreachable for more than an hour, community pages show the unavailable state, as the showroom does. | P20's one-hour limit now applies to story content too, because it comes from NetZero. |
 | C15 | Publishing a community page requires a tagline, a story and a cover image. | Keeps half-filled pages off Glocal. |
-| C16 | Production's `events` drift (2026-12-16 merge record, finding 1) is fixed additively before the release: `status` gains `completed` and keeps `inactive`; `event_date` and `registration_deadline` become `DATETIME`; `created_at` and `updated_at` get their defaults; `products` and `events` convert to `utf8mb4`. No row changes, so events 4 and 5 stay `inactive`. The canonical `events` status keeps `inactive` too, so canonical and production match. | The API on `main` needs these columns. U11 rules out rewriting existing rows; whether events 4 and 5 become `completed` is a later decision. |
+| C16 | Production's `events` drift (2026-12-16 merge record, finding 1) is fixed additively before the release: `status` gains `completed` and keeps `inactive`; `event_date` and `registration_deadline` become `DATETIME` (a `DATE` becomes midnight of the same day); `created_at` and `updated_at` keep their type and only gain their defaults; `max_participants` defaults to 0 for new rows (metadata only); `products` and `events` convert to `utf8mb4`. No stored value changes, so events 4 and 5 stay `inactive`. The canonical `events` status keeps `inactive` too. Accepted remaining drift in production: `created_at` and `updated_at` stay `DATETIME` (canonical `TIMESTAMP`), `contact_phone` stays `varchar(50)` (canonical `varchar(20)`) and `isRecommended` stays after `updated_at`. The upgrade's test starts from production's real `events` and `products` definitions (schema only, from the 2026-12-16 backup, with that day's upgrades). | The API on `main` needs these columns. U11 rules out rewriting existing rows: a `DATETIME` to `TIMESTAMP` conversion reads every value in the session's time zone, and a narrower column could cut values. Whether events 4 and 5 become `completed` is a later decision. |
 | C17 | When a member unlinks their own account, their display is switched off and the consent fields are cleared; a row with no display name is deleted instead (they leave). An admin's unlink keeps the profile and its display, and needs a display name (`409` otherwise). | After unlinking, the person has no rights left to hide themselves, and the `CHECK` needs a name. |
 | C18 | Community uploads are turned on in production after the import, with a read-only check of the proxy's request body limit. Product uploads keep their own gate in the Products API plan. | Community images have no legacy files to audit; the shared parser's limits are tested in both resources. |
 
@@ -318,8 +318,8 @@ privateNoStore → authenticateToken → imageUploadQuota → validateRequest(pa
   | Events (unchanged) | `/events/:id/thumbnail`, `/events/:id/poster` |
   | Communities (new) | `/communities/:communityId/images/:imageId`, for every community image and member photo |
 
-- **Visibility (C8).** A community image is served publicly only when the community is active. A `person` image is served publicly only while its member row has `show_on_glocal` on and, if linked, an active account. Other community images of an active community are served whether or not the page is published, so editors can preview drafts with plain image URLs.
-- **Budget (C3).** `apiAdmission` sends `GET`, `HEAD` and `OPTIONS` requests on image paths to a new image limiter, configured by `IMAGE_RATE_LIMIT_MAX` over the API window. Image requests no longer count against the general budget. Default proposed: 2,000 per IP per 15 minutes.
+- **Visibility (C8).** A community image is served publicly only when the community is active. A `person` image is served publicly only while its member row has `show_on_glocal` on, a display name or a recorded agreement (`glocal_consent_at`), and, if linked, an active account. Other community images of an active community are served whether or not the page is published, so editors can preview drafts with plain image URLs.
+- **Budget (C3).** `apiAdmission` sends `GET`, `HEAD` and `OPTIONS` requests on image paths (the paths above and the signed-in member photo preview) to a new image limiter, configured by `IMAGE_RATE_LIMIT_MAX` over the API window. Image requests no longer count against the general budget. Default proposed: 2,000 per IP per 15 minutes.
 
 ### 6.3 Retirement
 
@@ -335,7 +335,7 @@ No token, `Cache-Control: public, max-age=60`, catalog budget (P20).
 | Method and path | Returns |
 | --- | --- |
 | `GET /api/v1/glocal/communities` | Published, active communities ordered by `glocal_order`, then id: `id`, `slug`, `name`, `type`, `region`, `province`, `tagline`, `cover` (`{ url, width, height, alt }` or null) and `isFeatured`. Paged like the product catalog. |
-| `GET /api/v1/glocal/communities/:slug` | The summary fields, plus `story`, `storyDetails`, `schedule`, `establishedYear`, `registrationOpen`, `gallery`, `leaders`, `members`, `timeline`, `videos` and public `links`. Leaders and members are shown rows only, with `displayName`, `title`, `occupation`, `expertise` and `photo`; leaders also carry `cuAlumni` and `cuDetails`. Videos carry `provider`, `key`, `title` and `thumbnail`. Unpublished, archived and unknown slugs return `404`. |
+| `GET /api/v1/glocal/communities/:slug` | The summary fields, plus `story`, `storyDetails`, `schedule`, `establishedYear`, `registrationOpen`, `gallery`, `leaders`, `members`, `timeline`, `videos` and public `links`. Leaders and members are shown rows only, with `displayName`, `title`, `occupation`, `expertise` and `photo`; leaders also carry `cuAlumni` and `cuDetails`, which holds only `researchProjects` and `collaborations` (what Glocal renders; advisor, faculty, major and graduation year stay in the editor). `displayName` is the entered display name, each language falling back to the other; the account's own name is used only for a row with no display name when the member's agreement is recorded (`glocal_consent_at`), and a shown row with neither is left out of every public read, photo included. Videos carry `provider`, `key`, `title` and `thumbnail`. Unpublished, archived and unknown slugs return `404`. |
 | `GET /api/v1/glocal/products` | Unchanged, except that image URLs carry versions. |
 
 `GET /api/v1/communities` and `GET /api/v1/communities/:slug` keep serving NetZero's client. Glocal stops reading them.
@@ -370,10 +370,12 @@ Signed in, `no-store`. Heads of the community and admins (U6), unless marked. On
 | `DELETE /communities/:communityId/members/:memberId` | head, admin, the linked member | Last-head rule. |
 | `PUT /communities/:communityId/members/:memberId/account` | head, admin | `{ email }`. No acceptance (U5). Per-head limit, records `linked_by` and `linked_at`, never reveals the account's email or phone. `409` when the account is already a member of the community or the row is already linked. |
 | `DELETE /communities/:communityId/members/:memberId/account` | admin, the linked member | A head must be demoted first. The member's own unlink hides the profile and clears consent, or deletes a row with no display name; an admin's unlink keeps the profile and needs a display name (C17). |
-| `PUT`, `DELETE` `/communities/:communityId/members/:memberId/photo` | head, admin | Upload chain; image role `person`. |
+| `PUT`, `DELETE` `/communities/:communityId/members/:memberId/photo` | head, admin | Upload chain; image role `person`. A new photo replaces the file of the member's existing photo row (same image id, higher version, old file retired), like a cover; a member without a photo gets a new row. |
 | `GET /communities/:communityId/members/:memberId/photo` | head, admin, the linked member | Signed-in preview with `no-store`, whether or not the member is shown (C8). |
 
 The `/members/:userId` paths are replaced. NetZero's client changes in the same release, and neither is in production yet.
+
+`GET /communities/my` items gain `memberId` (the caller's own member row) and `showOnGlocal`, so a linked member can find their row for the self-service actions above. The change is additive: `community` and `role` are unchanged.
 
 ### 7.4 Enforcement
 
@@ -413,7 +415,7 @@ The `/members/:userId` paths are replaced. NetZero's client changes in the same 
   - The leader as a shown profile-only member with `is_leader` and empty consent fields; members as hidden profile-only rows (C13).
   - Timeline items, videos, and links: `link` as a public `learn_more` link, valid `contact` values as non-public links (C9).
   - Stats and announcements are skipped.
-- **Re-runs.** A community that already has a profile is skipped unless `--replace` is given. The dry run reports counts and missing files.
+- **Re-runs.** Without `--replace` a run only inserts rows and creates files. A community that already has a profile keeps its profile text, and the run adds only what is missing (a cover if none, the gallery if empty, people not matched by display name, timeline items, videos and links not there yet, publishing when complete), so re-running completes a community that a failed run left half imported. `--replace` also updates the profile text and matched people, for development only. Before any write, and in the dry run, the script checks that it can stage a file and hard-link it into the upload root. The dry run reports counts and missing files.
 - **Production.** Back up the database and the upload root first. Copy Glocal's image folder to the host and verify checksums before running; the 2026-12-16 image copy incident applies. Follow the [deployment guide](../DOCKER-AND-DEPLOYMENT-GUIDE.md).
 
 ## 11. Rollout order
