@@ -59,6 +59,22 @@ test('image reads use the image budget', () => {
   }
 });
 
+test('course images use the image budget', () => {
+  for (const method of ['GET', 'HEAD', 'OPTIONS']) {
+    expect(admissionFor(method, base + '/courses/3/images/5')).toBe('image');
+  }
+  for (const [method, path] of [
+    ['GET', '/courses/3/images'],
+    ['GET', '/courses/0/images/5'],
+    ['GET', '/courses/3/images/0'],
+    ['GET', '/courses/3/images/5/x'],
+    ['PUT', '/courses/3/images/5'],
+    ['DELETE', '/courses/3/images/5']
+  ]) {
+    expect(admissionFor(method, base + path)).toBe('api');
+  }
+});
+
 test('JSON reads keep the general budget', () => {
   for (const [method, path] of [
     ['GET', '/products/3/images'],

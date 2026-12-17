@@ -173,6 +173,8 @@ netzero-server
   GET /api/v1/glocal/course-categories | src/routes/glocalCourseRoutes.js | validateRequest({ query: categoryQuery }) -> asyncHandler(GlocalCourseController.listCategories)
   GET /api/v1/glocal/courses | src/routes/glocalCourseRoutes.js | validateRequest({ query: catalogQuery }) -> asyncHandler(GlocalCourseController.listCourses)
   GET /api/v1/glocal/courses/:courseId | src/routes/glocalCourseRoutes.js | validateRequest({ params: courseParams }) -> asyncHandler(GlocalCourseController.getCourse)
+  GET /api/v1/courses/:courseId/images/:imageId | src/routes/courseRoutes.js | privateNoStore -> validateRequest({ params: courseImageParams, query: imageVersionQuery }) -> asyncHandler(CourseController.sendCourseImage)
+  OPTIONS /api/v1/courses/:courseId/images/:imageId | src/routes/courseRoutes.js | imageOptions
   POST /api/v1/glocal/survey-checkins/verify | src/routes/glocalRoutes.js | privateNoStore -> validateRequest({ body: verifyCheckinBody }) -> asyncHandler(GlocalController.verifyCheckin)
   GET /api/v1/glocal/survey-checkins | src/routes/glocalRoutes.js | privateNoStore -> authenticateToken -> authorizeRoles('admin') -> validateRequest({ query: checkinFilters }) -> asyncHandler(GlocalController.listCheckins)
   GET /api/v1/glocal/survey-checkins/:id | src/routes/glocalRoutes.js | privateNoStore -> authenticateToken -> authorizeRoles('admin') -> validateRequest({ params: checkinIdParams }) -> asyncHandler(GlocalController.getCheckinById)

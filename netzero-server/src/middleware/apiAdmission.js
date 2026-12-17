@@ -12,6 +12,7 @@ const IMAGE_PATHS = [
   /^\/products\/[1-9]\d{0,14}\/images\/[1-9]\d{0,14}$/,
   /^\/events\/[1-9]\d{0,14}\/(?:thumbnail|poster)$/,
   /^\/communities\/[1-9]\d{0,14}\/images\/[1-9]\d{0,14}$/,
+  /^\/courses\/[1-9]\d{0,14}\/images\/[1-9]\d{0,14}$/,
   /^\/communities\/[1-9]\d{0,14}\/members\/[1-9]\d{0,14}\/photo$/
 ];
 

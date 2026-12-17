@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
-const { mkdtemp } = require('node:fs/promises');
+const { mkdir, mkdtemp, writeFile } = require('node:fs/promises');
+const path = require('node:path');
 const test = require('node:test');
 const {
   startDatabase,
@@ -9,6 +10,11 @@ const {
 } = require('../support/isolatedMysql.cjs');
 
 const mysqld = process.env.NETZERO_TEST_MYSQLD;
+// A 1x1 PNG, written to the temporary upload root so a served image is a real 200.
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64'
+);
 const FORBIDDEN_KEYS = ['email', 'phone', 'userId', 'uploadedBy'];
 const BASE = 'https://fixture.example.test/netzero-api/api/v1';
 
@@ -33,11 +39,17 @@ test(
     process.env.NODE_ENV = 'test';
     process.env.NETZERO_PUBLIC_API_BASE_URL = 'https://fixture.example.test/netzero-api';
     const scratch = await mkdtemp('/tmp/netzero-course-catalog-');
+    process.env.UPLOAD_DIR = path.join(scratch, 'uploads');
+    await mkdir(process.env.UPLOAD_DIR);
     const pool = await startDatabase(t, scratch);
     t.after(() => pool.end());
     await applyCanonicalSchema(pool);
     bindFixturePool(pool);
-    const request = await createHttpFixture(t, scratch, { actors: {}, mounts: [['glocal', 'glocalCourse']] });
+    const request = await createHttpFixture(t, scratch, { actors: {}, mounts: [
+        ['glocal', 'glocalCourse'],
+        ['courses', 'course']
+      ]
+    });
     const json = async (response) => response.json();
 
     await pool.query(
@@ -88,18 +100,13 @@ test(
       );
     };
     const insertImage = async (courseId, role, { version = 1, alt = null } = {}) => {
+      const relative = `courses/${courseId}/${role}/${role}_${courseId}_${version}.png`;
+      await mkdir(path.dirname(path.join(process.env.UPLOAD_DIR, relative)), { recursive: true });
+      await writeFile(path.join(process.env.UPLOAD_DIR, relative), PNG);
       const [{ insertId }] = await pool.execute(
         'INSERT INTO course_images (course_id, role, relative_path, mime_type, size_bytes, alt_th, ' +
           'version, uploaded_by) VALUES (?, ?, ?, ?, ?, ?, ?, 1)',
-        [
-          courseId,
-          role,
-          `courses/${courseId}/${role}/${role}_${courseId}_${version}.png`,
-          'image/png',
-          10,
-          alt,
-          version
-        ]
+        [courseId, role, relative, 'image/png', PNG.length, alt, version]
       );
       return insertId;
     };
@@ -228,6 +235,8 @@ test(
     // Hidden by their own flags: an unpublished course, and a course in an unpublished category.
     await insertCourse({ id: 6, public_id: 'unpublished', category_id: 1, is_published: 0, title_en: 'x' });
     await insertCourse({ id: 7, public_id: 'hidden-cat-course', category_id: 3, title_en: 'x' });
+    const unpublishedImage = await insertImage(6, 'thumbnail');
+    const hiddenCategoryImage = await insertImage(7, 'banner');
 
     await t.test('lists categories with counts', async () => {
       const response = await request('glocal/course-categories');
@@ -480,6 +489,44 @@ test(
         'SELECT COUNT(*) AS uploaded FROM course_images WHERE uploaded_by IS NOT NULL'
       );
       assert.ok(uploaded > 0);
+    });
+
+    await t.test('image of an unpublished course or category is 404', async () => {
+      // A public course serves its file; the same route hides the others like a missing image.
+      const served = await request(`courses/1/images/${thumbnail}?v=3`);
+      assert.equal(served.status, 200);
+      assert.equal(served.headers.get('content-type'), 'image/png');
+      assert.match(served.headers.get('cache-control'), /^public, max-age=/);
+      assert.equal(served.headers.get('x-content-type-options'), 'nosniff');
+      assert.deepEqual(Buffer.from(await served.arrayBuffer()), PNG);
+      assert.equal((await request(`courses/1/images/${thumbnail}`, { method: 'HEAD' })).status, 200);
+      for (const [courseId, imageId] of [
+        [6, unpublishedImage],
+        [7, hiddenCategoryImage],
+        // Another course's image, an unknown image and an unknown course look the same.
+        [2, thumbnail],
+        [1, 999999],
+        [999, thumbnail]
+      ]) {
+        const response = await request(`courses/${courseId}/images/${imageId}`);
+        assert.equal(response.status, 404, `${courseId}/${imageId}`);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        assert.match(response.headers.get('content-type'), /json/);
+        assert.equal((await json(response)).success, false);
+      }
+    });
+
+    await t.test('image of an archived community course is 404', async () => {
+      const route = `courses/5/images/${hiddenImage}`;
+      assert.equal((await request(route)).status, 200);
+      await pool.query("UPDATE communities SET status = 'archived' WHERE id = 2");
+      const hidden = await request(route);
+      assert.equal(hidden.status, 404);
+      assert.equal(hidden.headers.get('cache-control'), 'no-store');
+      assert.match(hidden.headers.get('content-type'), /json/);
+      // Restored for the next test, which archives the community itself.
+      await pool.query("UPDATE communities SET status = 'active' WHERE id = 2");
+      assert.equal((await request(route)).status, 200);
     });
 
     await t.test('archived community hides the course', async () => {
