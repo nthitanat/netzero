@@ -1,4 +1,4 @@
-const CourseService = require('../services/CourseService');
+const GlocalCourseService = require('../services/GlocalCourseService');
 const { sendSuccess } = require('../middleware/response');
 const { setPublicCatalogCache } = require('../middleware/cacheControl');
 const {
@@ -9,7 +9,7 @@ const {
 
 async function listCategories(req, res) {
   const { limit, offset } = req.validated.query;
-  const rows = await CourseService.listCategories(
+  const rows = await GlocalCourseService.listCategories(
     { filters: { limit, offset } },
     req.executionContext
   );
@@ -22,7 +22,7 @@ async function listCategories(req, res) {
 }
 
 async function listCourses(req, res) {
-  const rows = await CourseService.listCourses(
+  const rows = await GlocalCourseService.listCourses(
     { filters: req.validated.query },
     req.executionContext
   );
@@ -35,7 +35,7 @@ async function listCourses(req, res) {
 }
 
 async function getCourse(req, res) {
-  const row = await CourseService.getCourse(
+  const row = await GlocalCourseService.getCourse(
     { publicId: req.validated.params.courseId },
     req.executionContext
   );

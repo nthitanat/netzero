@@ -2,7 +2,11 @@ const express = require('express');
 const GlocalCourseController = require('../controllers/GlocalCourseController');
 const { asyncHandler } = require('../middleware/errorHandler');
 const { validateRequest } = require('../middleware/validateRequest');
-const { categoryQuery, catalogQuery, courseParams } = require('../validators/courseValidator');
+const {
+  categoryQuery,
+  catalogQuery,
+  courseParams
+} = require('../validators/glocalCourseValidator');
 
 const router = express.Router();
 

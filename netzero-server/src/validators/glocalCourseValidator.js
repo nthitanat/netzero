@@ -8,8 +8,6 @@ const slug = () =>
   Joi.string().custom((value, helpers) =>
     isCourseCategorySlug(value) ? value : helpers.error('any.invalid')
   );
-// Up to 15 digits, so every ID stays an exact JavaScript integer.
-const positiveId = () => Joi.number().integer().min(1).max(999999999999999).required();
 
 const categoryQuery = Joi.object({
   limit: Joi.number().integer().min(1).max(MAX_PAGE_SIZE),
@@ -28,6 +26,5 @@ const courseParams = Joi.object({
     .custom((value, helpers) => (isCoursePublicId(value) ? value : helpers.error('any.invalid')))
     .required()
 });
-const courseImageParams = Joi.object({ courseId: positiveId(), imageId: positiveId() });
 
-module.exports = { categoryQuery, catalogQuery, courseParams, courseImageParams };
+module.exports = { categoryQuery, catalogQuery, courseParams };

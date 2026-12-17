@@ -70,7 +70,10 @@ function serializeCourseSummary(row) {
     description: bilingual(row.summaryTh, row.summaryEn),
     level: row.level ?? null,
     language: row.languages ?? [],
-    price: { amount: Number(row.priceAmount ?? 0), currency: row.currency },
+    price: {
+      amount: row.priceAmount == null ? null : Number(row.priceAmount),
+      currency: row.currency
+    },
     featured: Boolean(row.isFeatured),
     rating: null,
     studentsEnrolled: null,

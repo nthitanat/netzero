@@ -1,6 +1,6 @@
 process.env.NETZERO_PUBLIC_API_BASE_URL = 'https://api.example.test';
 
-jest.mock('../services/CourseService', () => ({
+jest.mock('../services/GlocalCourseService', () => ({
   listCategories: jest.fn(),
   listCourses: jest.fn(),
   getCourse: jest.fn()
@@ -8,7 +8,7 @@ jest.mock('../services/CourseService', () => ({
 
 const express = require('express');
 const request = require('supertest');
-const CourseService = require('../services/CourseService');
+const GlocalCourseService = require('../services/GlocalCourseService');
 const glocalCourseRoutes = require('./glocalCourseRoutes');
 const { errorHandler } = require('../middleware/errorHandler');
 const { applicationError } = require('../errors/applicationError');
@@ -67,19 +67,19 @@ test('validates the list query', async () => {
   }
   expect((await request(app).get('/api/v1/glocal/course-categories?limit=0')).status).toBe(400);
   expect((await request(app).get('/api/v1/glocal/course-categories?offset=-1')).status).toBe(400);
-  expect(CourseService.listCourses).not.toHaveBeenCalled();
-  expect(CourseService.listCategories).not.toHaveBeenCalled();
+  expect(GlocalCourseService.listCourses).not.toHaveBeenCalled();
+  expect(GlocalCourseService.listCategories).not.toHaveBeenCalled();
 });
 
 test('passes the validated filters to the service', async () => {
-  CourseService.listCourses.mockResolvedValue([]);
+  GlocalCourseService.listCourses.mockResolvedValue([]);
   const response = await request(app).get(
     '/api/v1/glocal/courses?limit=5&offset=2&categorySlug=sustainability&communitySlug=dot-dot' +
       '&level=advanced&featured=true&language=th&cuOnly=false'
   );
   expect(response.status).toBe(200);
   expect(response.body.count).toBe(0);
-  expect(CourseService.listCourses).toHaveBeenCalledWith(
+  expect(GlocalCourseService.listCourses).toHaveBeenCalledWith(
     {
       filters: {
         limit: 5,
@@ -97,25 +97,27 @@ test('passes the validated filters to the service', async () => {
 });
 
 test('malformed and unknown ids', async () => {
-  CourseService.getCourse.mockRejectedValue(applicationError('NOT_FOUND', 'Course not found'));
+  GlocalCourseService.getCourse.mockRejectedValue(
+    applicationError('NOT_FOUND', 'Course not found')
+  );
   expect((await request(app).get('/api/v1/glocal/courses/a%2Fb')).status).toBe(400);
   expect((await request(app).get('/api/v1/glocal/courses/..%2F')).status).toBe(400);
   expect((await request(app).get('/api/v1/glocal/courses/' + 'a'.repeat(81))).status).toBe(400);
   expect((await request(app).get('/api/v1/glocal/courses/-bad')).status).toBe(400);
-  expect(CourseService.getCourse).not.toHaveBeenCalled();
+  expect(GlocalCourseService.getCourse).not.toHaveBeenCalled();
   const unknown = await request(app).get('/api/v1/glocal/courses/course-999');
   expect(unknown.status).toBe(404);
   expect(unknown.headers['content-type']).toMatch(/json/);
   expect(unknown.body.success).toBe(false);
-  expect(CourseService.getCourse).toHaveBeenCalledWith({ publicId: 'course-999' }, undefined);
+  expect(GlocalCourseService.getCourse).toHaveBeenCalledWith({ publicId: 'course-999' }, undefined);
   // 80 characters is the longest accepted ID.
   expect((await request(app).get('/api/v1/glocal/courses/' + 'a'.repeat(80))).status).toBe(404);
 });
 
 test('sends the public cache header', async () => {
-  CourseService.listCategories.mockResolvedValue([]);
-  CourseService.listCourses.mockResolvedValue([]);
-  CourseService.getCourse.mockResolvedValue({ ...fullCourse, curriculum: [] });
+  GlocalCourseService.listCategories.mockResolvedValue([]);
+  GlocalCourseService.listCourses.mockResolvedValue([]);
+  GlocalCourseService.getCourse.mockResolvedValue({ ...fullCourse, curriculum: [] });
   for (const route of ['/course-categories', '/courses', '/courses/course-007']) {
     const response = await request(app).get('/api/v1/glocal' + route);
     expect([route, response.status]).toEqual([route, 200]);
@@ -124,7 +126,7 @@ test('sends the public cache header', async () => {
 });
 
 test('categories carry text with a fallback, an icon and a count', async () => {
-  CourseService.listCategories.mockResolvedValue([
+  GlocalCourseService.listCategories.mockResolvedValue([
     {
       categoryId: 1,
       slug: 'sustainability',
@@ -138,7 +140,7 @@ test('categories carry text with a fallback, an icon and a count', async () => {
     }
   ]);
   const response = await request(app).get('/api/v1/glocal/course-categories?limit=3&offset=1');
-  expect(CourseService.listCategories).toHaveBeenCalledWith(
+  expect(GlocalCourseService.listCategories).toHaveBeenCalledWith(
     { filters: { limit: 3, offset: 1 } },
     undefined
   );
@@ -155,7 +157,7 @@ test('categories carry text with a fallback, an icon and a count', async () => {
 });
 
 test('a full course summary follows the contract', async () => {
-  CourseService.listCourses.mockResolvedValue([fullCourse]);
+  GlocalCourseService.listCourses.mockResolvedValue([fullCourse]);
   const response = await request(app).get('/api/v1/glocal/courses');
   expect(response.body.count).toBe(1);
   expect(response.body.data[0]).toEqual({
@@ -185,7 +187,7 @@ test('a full course summary follows the contract', async () => {
 });
 
 test('a mini course has a label duration, no community and no thumbnail', async () => {
-  CourseService.listCourses.mockResolvedValue([
+  GlocalCourseService.listCourses.mockResolvedValue([
     {
       ...fullCourse,
       deliveryType: 'mini',
@@ -207,14 +209,14 @@ test('a mini course has a label duration, no community and no thumbnail', async 
     community: null,
     thumbnail: null,
     duration: { label: '5 min' },
-    price: { amount: 0, currency: 'THB' },
+    price: { amount: null, currency: 'THB' },
     certificate: false,
     learningObjectives: []
   });
 });
 
 test('the detail of a full course has a curriculum and no contents', async () => {
-  CourseService.getCourse.mockResolvedValue({
+  GlocalCourseService.getCourse.mockResolvedValue({
     ...fullCourse,
     fullDescriptionTh: 'ยาว',
     fullDescriptionEn: null,
@@ -297,7 +299,7 @@ test('the detail of a full course has a curriculum and no contents', async () =>
 });
 
 test('the detail of a mini course has contents and no curriculum', async () => {
-  CourseService.getCourse.mockResolvedValue({
+  GlocalCourseService.getCourse.mockResolvedValue({
     ...fullCourse,
     deliveryType: 'mini',
     durationLabel: '3 min',
@@ -378,8 +380,8 @@ test('no account fields anywhere in the payload', async () => {
     }
     return found;
   };
-  CourseService.listCourses.mockResolvedValue([{ ...fullCourse, uploadedBy: 5, userId: 1 }]);
-  CourseService.getCourse.mockResolvedValue({
+  GlocalCourseService.listCourses.mockResolvedValue([{ ...fullCourse, uploadedBy: 5, userId: 1 }]);
+  GlocalCourseService.getCourse.mockResolvedValue({
     ...fullCourse,
     uploadedBy: 5,
     images: { thumbnail: { ...thumbnail, uploadedBy: 5 }, banner: null, videoThumbnails: {} },
@@ -391,4 +393,14 @@ test('no account fields anywhere in the payload', async () => {
       expect(keys.has(forbidden)).toBe(false);
     }
   }
+});
+
+test('a null price stays null and a zero price stays zero', async () => {
+  GlocalCourseService.listCourses.mockResolvedValue([
+    { ...fullCourse, priceAmount: null },
+    { ...fullCourse, publicId: 'free-one', priceAmount: '0.00' }
+  ]);
+  const { data } = (await request(app).get('/api/v1/glocal/courses')).body;
+  expect(data[0].price).toEqual({ amount: null, currency: 'THB' });
+  expect(data[1].price).toEqual({ amount: 0, currency: 'THB' });
 });

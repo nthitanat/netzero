@@ -410,13 +410,19 @@ test(
     await t.test('price is a number', async () => {
       const { data } = await json(await request('glocal/courses'));
       for (const item of data) {
-        assert.equal(typeof item.price.amount, 'number', item.id);
+        // Only the two courses with a stored price have a number; the rest have none.
+        const priced = ['full-course-1', 'mini-course-2'].includes(item.id);
+        assert.equal(typeof item.price.amount, priced ? 'number' : 'object', item.id);
+        if (!priced) assert.equal(item.price.amount, null, item.id);
         assert.equal(item.price.currency, 'THB');
       }
       assert.equal(data.find((item) => item.id === 'full-course-1').price.amount, 1500.5);
       assert.equal(data.find((item) => item.id === 'mini-course-2').price.amount, 0);
-      // A course with no price reads as free.
-      assert.equal(data.find((item) => item.id === 'thai-only').price.amount, 0);
+      // A course with no stored price stays null (Glocal drops it); it never reads as free.
+      assert.deepEqual(data.find((item) => item.id === 'thai-only').price, {
+        amount: null,
+        currency: 'THB'
+      });
     });
 
     await t.test('empty text is null and falls back', async () => {
