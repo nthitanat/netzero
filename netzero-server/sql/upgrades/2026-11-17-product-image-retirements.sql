@@ -1,3 +1,4 @@
+-- Superseded by 2026-12-17-community-profiles.sql (image_retirements); do not apply to a database that already has image_retirements.
 -- Add the retirement queue before enabling PRODUCT_IMAGE_RETIREMENT_ENABLED.
 CREATE TABLE IF NOT EXISTS product_image_retirements (
   id bigint unsigned NOT NULL AUTO_INCREMENT,

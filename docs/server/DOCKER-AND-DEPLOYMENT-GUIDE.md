@@ -44,7 +44,7 @@ bash scripts/client-command.sh production netzero build
 
 The shared volume holds `netzero_dev` with the canonical CREATE/INSERT files and development users fixture loaded on first initialization. App rebuilds reuse its records. The previous `netzero-dev-mysql-data` volume is available for recovery. `scripts/reset-dev-database.sh` directs database maintenance to the workspace workflow. [Fixture details](../../netzero-server/sql/seed/README.md).
 
-If the main API logs `PIPELINE_SCHEMA_NOT_READY` after updating an existing development stack, check whether `events.organizer_user_id` and the unique `user_events (user_id, event_id)` index are present in `netzero_dev`. Rebuilding the stack does not upgrade the existing volume. Back up the database and follow the [API pipeline schema prerequisites](#api-pipeline-rollout-prerequisites) for the missing changes. Restart the main API, then check `/health`, `/db-test`, and `/api/v1/events?limit=1` on its configured development port.
+If the main API logs `PIPELINE_SCHEMA_NOT_READY` after updating an existing development stack, check whether `events.organizer_user_id` and the unique `user_events (user_id, event_id)` index are present in `netzero_dev`. Rebuilding the stack does not upgrade the existing volume. Back up the database and follow the [API pipeline schema prerequisites](#api-pipeline-rollout-prerequisites) for the missing changes. Restart the main API, then check `/health`, `/db-test`, and `/api/v1/events?limit=1` on its configured development port. An existing volume needs the two 2026-12-17 upgrades (see [Community profiles upgrades](#community-profiles-upgrades)) before the API starts. Development Compose does not pass the global `IMAGE_METADATA_UPLOADS_ENABLED`, so set `COMMUNITY_IMAGE_UPLOADS_ENABLED=true` explicitly in `.env.development` to upload community images.
 
 ## Production preparation
 
@@ -70,6 +70,63 @@ docker compose --env-file .env.production -f docker-compose.prod.yml up -d --no-
 ```
 
 Import selects readable legacy files whose parent product/event still exists, preserves gallery numbers, and detects MIME type from bytes. An audit exits nonzero for missing references or unreferenced files; account for each finding before a metadata-only read cutover. Retain files belonging to removed parents for operator review. Do not run `--prune` as part of the storage move. Verify health, all indexed binary-image routes, galleries, list responses, and host/container checksums before retiring the old active directory. Keep the old tree and previous Compose/environment configuration in the private recovery snapshot until the rollout is accepted. A directory/index migration alone does not enable the read/upload switches.
+
+### Community images and settings
+
+Product, event and community images share one pipeline ([Images](../GENERAL_ARCHITECTURE.md#images)). These settings control it. Each is also in the environment examples and both Compose files.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `IMAGE_RATE_LIMIT_MAX` | `2000` | Per-IP budget for image `GET`, `HEAD` and `OPTIONS` over the API window. Image reads no longer count against `RATE_LIMIT_MAX_REQUESTS`. The `cors` middleware answers `OPTIONS` preflights first, so most never reach it. |
+| `CATALOG_RATE_LIMIT_MAX_REQUESTS` | `600` | Per-IP budget for the public Glocal catalog and community reads. |
+| `COMMUNITY_IMAGE_UPLOADS_ENABLED` | falls back to `IMAGE_METADATA_UPLOADS_ENABLED` | Allows community image uploads (cover, gallery, timeline, video thumbnail, member photo). An explicit `false` turns them off even when the global flag is on. Development Compose does not pass the global flag, so set this one explicitly in development. |
+| `IMAGE_RETIREMENT_ENABLED` | `false` | Records replaced and deleted image files in `image_retirements` for delayed removal by `scripts/cleanupImages.js`. `PRODUCT_IMAGE_RETIREMENT_ENABLED` overrides it for products. Apply the upgrade first. |
+
+Community files live under the upload root as `communities/<communityId>/<role>/<role>_<uuid>.<ext>`. Uploads wait in `staging/` under the same root. The store commits a file with a hard link, so the upload root, including `staging/`, must be one filesystem that supports hard links; a bind mount that spans filesystems, or a share that refuses links, makes every upload fail. Image rows, not the files, say which images exist. The backup script and `UPLOAD_DIR` already cover the whole root.
+
+### Community profiles upgrades
+
+Apply these in order, on a restored copy first, then on production after a verified database backup. Both are idempotent and print row counts before and after.
+
+1. [`2026-12-17-events-production-drift.sql`](../../netzero-server/sql/upgrades/2026-12-17-events-production-drift.sql) makes `events` and `products` match the canonical tables (status values, date columns, defaults, character set). It changes no row's data.
+2. [`2026-12-17-community-profiles.sql`](../../netzero-server/sql/upgrades/2026-12-17-community-profiles.sql) creates the community image, profile, timeline, video and link tables, rebuilds `community_members` with an `id` key and without `photo_url`, and moves `product_image_retirements` into `image_retirements`. If any old retirement row was not copied it stops with a deliberate error naming a missing table (`upgrade_stopped_old_retirement_rows_not_copied`) and leaves the old table in place. Reconcile the rows and run it again. Do not apply the older `2026-11-17-product-image-retirements.sql` to a database that has `image_retirements`.
+
+Apply both before the API release: its startup readiness check requires the new tables. Keep community uploads off in production until the import below is checked.
+
+### Importing Glocal's community content
+
+The one-time import loads Glocal's nine communities (profile text, cover and gallery, people and photos, timeline, videos and links) and, optionally, a cover for mapped products. It uses the normal services and the shared file store, so every file is validated, re-encoded and indexed like an upload. It reads Glocal revision `55f7d39`; later revisions remove these files.
+
+1. **Take the source.** From a Glocal clone, export only what the import reads, and stream it to a new, empty folder on the host:
+
+   ```sh
+   git -C <glocal-clone> archive 55f7d39 src/lib/catalog/data public/images/communities public/images/products \
+     | ssh <host> 'mkdir /srv/glocal-import-55f7d39 && tar -x -C /srv/glocal-import-55f7d39'
+   ```
+
+   Keep the folder outside the upload root.
+2. **Verify it.** Check every extracted image's SHA-256 and byte size against that revision's `tests/deployment/fixtures/glocal-source-manifest.json` (`path`, `sha256`, `bytes`). The manifest lists images only. Compare each `src/lib/catalog/data/*.json` with `git show 55f7d39:<path> | shasum -a 256`. The manifest's `baseline_missing_catalog_image_references` lists references to files that never existed; the import reports those as missing.
+3. **Back up.** Take and verify the database and image recovery copies ([On-premises backups](#on-premises-backups)). Note the upload root's current contents (file count and a checksum list) so the result can be compared.
+4. **Dry run.** In a one-off container, with community uploads on for that process only:
+
+   ```sh
+   docker compose --env-file .env.production -f docker-compose.prod.yml run --rm -T --no-deps \
+     -v /srv/glocal-import-55f7d39:/glocal-import:ro \
+     -e COMMUNITY_IMAGE_UPLOADS_ENABLED=true \
+     netzero-server node scripts/importGlocalCommunities.js --glocal /glocal-import --actor <adminId> --dry-run
+   ```
+
+   `<adminId>` is the active admin account recorded as the actor. The report lists counts and any missing or invalid source files. A dry run writes nothing.
+5. **Import.** Run the same command without `--dry-run`. The live API keeps community uploads off until the result is checked, because the switch is set only on this container. The script fails at once with a message if the switch is off.
+6. **Check, then enable.** Check the communities, galleries, member photos and image URLs through the public catalog and the editor, and compare file counts with step 3. Then set `COMMUNITY_IMAGE_UPLOADS_ENABLED=true` for the API and redeploy it.
+
+How the import behaves:
+
+- Without `--replace` it only inserts rows and creates new files. It never updates or deletes an existing row or file. A community that already has a profile is skipped. `--replace` also fills text and missing fields a previous run or an editor left, but it still never deletes or replaces an image.
+- Running it twice changes nothing the second time.
+- `--product-map prod-001=12,prod-002=13,…` maps Glocal product ids to NetZero product ids and adds only a cover to each mapped product that has no image rows. Mapped products need the product switch as well: add `-e PRODUCT_IMAGE_METADATA_UPLOADS_ENABLED=true` to the one-off command. No product row is updated.
+- A missing or invalid source file is reported and not imported; the rest of that community still imports. A failed product import makes the exit code 1.
+- A run that stops partway can leave a partly filled community. Recover by hand in the community editor: finish or correct the page there. Do not delete rows from the database.
 
 ## Remote deployment
 
@@ -123,9 +180,9 @@ Apply the reviewed [event organizer schema](../../netzero-server/sql/upgrades/20
 
 Set `NETZERO_PUBLIC_API_BASE_URL` to the externally routed main API mount. A fully versioned base is also supported. Production requires HTTPS and can use the configured `NETZERO_AUTH_EXTERNAL_BASE_URL` for compatibility. Configure the actual external proxy host and mount in staging. Confirm that the last trusted proxy overwrites forwarded headers and that both production API ports are accessed through the intended proxy.
 
-Apply the [community profiles upgrade](../../netzero-server/sql/upgrades/2026-12-17-community-profiles.sql), which creates the `image_retirements` table and moves the rows of `product_image_retirements` into it, before enabling `IMAGE_RETIREMENT_ENABLED`. `PRODUCT_IMAGE_RETIREMENT_ENABLED` overrides it for products when set. The Products read and upload flags inherit the existing global image flags and can be configured independently. Use `PRODUCT_UPLOAD_MAX_BYTES` to set the aggregate multipart budget. Tune `PRODUCT_MAX_OFFSET` after the existing client pagination traffic fits the tested window.
+Apply the [community profiles upgrade](#community-profiles-upgrades) before starting the candidate. Its last section creates `image_retirements` and moves the rows of `product_image_retirements` into it. `IMAGE_RETIREMENT_ENABLED` turns retirement on for products and communities; `PRODUCT_IMAGE_RETIREMENT_ENABLED` overrides it for products when set. The Products read and upload flags inherit the existing global image flags and can be configured independently. Use `PRODUCT_UPLOAD_MAX_BYTES` to set the aggregate multipart budget. Tune `PRODUCT_MAX_OFFSET` after the existing client pagination traffic fits the tested window.
 
-Run `node scripts/cleanupImages.js` from the main API app to report due work. Use `--apply` when the release enables retirement cleanup. The worker checks current references before unlinking tracked generated files. Use the image backfill command's `--audit` to inventory orphans from an unconfirmed commit. Reconcile those files against current metadata with uploads paused before any manual removal.
+Run `node scripts/cleanupImages.js` from the main API app to report due work. Use `--apply` when the release enables retirement cleanup; `--limit=N` bounds a batch. The worker checks current references in `product_images` or `community_images` before unlinking tracked generated files. Use the image backfill command's `--audit` to inventory orphans from an unconfirmed commit. Reconcile those files against current metadata with uploads paused before any manual removal. The script replaces `cleanupProductImages.js`; update any cron entry or runbook that names the old file.
 
 Apply the [Chat survey receipt upgrade](../../netzero-server/sql/upgrades/2026-11-17-chat-survey-operation-receipts.sql) before enabling `CHAT_SURVEY_IDEMPOTENCY_ENABLED`. Authenticated callers may then repeat an identical submission using the same `Idempotency-Key`. Run `node scripts/reviewStaleSurveys.js` in the Chat app to report stale evaluations. With `--apply` it marks a bounded batch for review. This recovery transition preserves the submitted answers and the receipt.
 

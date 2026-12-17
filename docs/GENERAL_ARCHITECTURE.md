@@ -1,7 +1,7 @@
 # NetZero General Architecture
 
 **Status:** Target architecture and migration guide. It is not a claim that every current endpoint already follows these rules.
-**Last reviewed:** October 1, 2026 (production image root updated; not a full implementation audit)
+**Last reviewed:** December 17, 2026 (image pipeline section rewritten; not a full implementation audit)
 **Scope:** `netzero-server` and the equivalent backend boundaries in `netzero-chat-server`. The React client has its own component architecture; its API contract is part of this guide.
 
 ## 1. Purpose and system map
@@ -72,7 +72,7 @@ This guide owns shared NetZero architecture boundaries, contracts, naming, and m
 | Controllers | Read validated HTTP input and actor, call one service operation, select status/headers, serialize response | SQL, stock/ownership rules, transactions, provider calls | Services, response/error helpers |
 | Services | Business rules, data-dependent authorization, orchestration across models/adapters, transaction boundary | `req`, `res`, HTTP response writing, raw SQL | Models, transaction helper, external adapters, domain helpers |
 | Models | Parameterized SQL, persistence, row-to-domain mapping, database-level conditional updates | HTTP, provider calls, cross-resource policy | Database connection/transaction context |
-| Adapters | SurveyMonkey/AI calls, binary file storage, provider-specific translation | HTTP response formatting, core domain decisions | Provider SDK/API or storage backend |
+| Adapters | SurveyMonkey/AI calls, binary file storage, provider-specific translation | HTTP response formatting, core domain decisions | Provider SDK/API or storage backend; other adapters (the shared image store) |
 | Utilities | Pure formatting, parsing, and conversion reused across features | Business workflows, database/network/file I/O, Express request/response handling | Built-in language APIs and other pure utilities |
 
 A service may call another service only when it represents a distinct reusable operation and does not create a dependency cycle. Prefer one orchestration service for a workflow that spans several models.
@@ -350,13 +350,36 @@ A transaction helper that takes a fixed list of SQL operations is useful for sim
 
 ## 9. Uploads and external integrations
 
-### Product and event images
+### Images
 
-The current API accepts images through Multer. Production uses the host upload root `/srv/netzero`, bound at the same path inside the API container; development retains `./files` under `netzero-server`. Routes apply authentication and upload parsing. The target service checks resource ownership, decides storage/metadata changes, and delegates file operations to a storage adapter and SQL to models. Handle a database failure after file upload by cleaning the staged file or recording a recoverable state. Preserve existing image URLs while migrating. If the API later runs on multiple hosts, move files to shared storage rather than relying on each host's local directory. The deployment guide describes how the current host persists these files.
+Product, event and community images share one pipeline. Production uses the host upload root `/srv/netzero`, bound at the same path inside the API container; development retains `./files` under `netzero-server`. If the API later runs on multiple hosts, move files to shared storage rather than relying on each host's local directory. The deployment guide describes how the current host persists these files.
+
+**Upload.** Every upload route uses the same chain:
+
+```
+privateNoStore → authenticateToken → imageUploadQuota → validateRequest
+  → <Controller>.admit…Upload → createImageUpload → controller
+```
+
+`imageUploadQuota` is one per-account budget across all resources. Admission is a controller function that calls the service's authorization for the upload (switch, parent exists, actor's rights) before the parser stores anything. No middleware imports a service; the convention check's `APPROVED_BOUNDARY_EDGES` is empty and must stay so. `createImageUpload` parses the multipart body into the staging folder. The service authorizes again inside the write transaction, locking the parent row. It prepares each file outside the transaction, commits the files, then writes the metadata rows. If the transaction fails it discards the committed files, unless the commit outcome is unknown.
+
+**Shared store.** `src/adapters/imageFileStore.js` owns the upload root, prepare, commit, discard and removal of retired files. Prepare validates the file with Sharp and re-encodes it, which drops EXIF and GPS data. Commit creates a hard link under a generated name and never replaces an existing file. The staged file must therefore be on the upload root's filesystem: callers stage under `getStagingRoot()` from `src/config/uploadRoot.js`. The resource adapters (`productImageStorage`, `eventImageStorage`, `communityImageStorage`) keep only their path rules and, for products and events, their legacy file lookups. Community files go to `communities/<communityId>/<role>/`.
+
+**Metadata and reads.** After the read cutover, `product_images`, `event_images` and `community_images` are the source of image presence and stored file paths. Models query those rows; services attach them with one batched query for a nonempty list and use indexed lookups for detail, gallery and binary requests. Do not scan the filesystem to decide JSON image fields or satisfy metadata-only reads. Controllers serialize a fixed-role URL only when its metadata row exists, otherwise `null`; an image request without a row returns 404. Legacy file lookup is allowed only while a product's or event's explicit read switch is off. Every image GET goes through `sendImage` and `imageOptions` in `src/middleware/imageResponse.js`, with the same headers and errors.
+
+**Versioned URLs.** `imageUrl` in `src/controllers/imageSerializer.js` builds `<public API base><path>?v=<version>` from the row's version, and omits `v` for an unindexed legacy file. A replaced image gets a new version, so a cache never serves the old one. Image read validators accept the optional `v` through the shared `utils/imageVersionQuery.js` schema and ignore it for the lookup. Existing URL paths and gallery identifiers are unchanged.
+
+**Request budget.** `GET`, `HEAD` and `OPTIONS` on image paths have their own per-IP budget (`IMAGE_RATE_LIMIT_MAX`, default 2000 per API window) and do not count against the general budget. In the running server the `cors` middleware answers an `OPTIONS` preflight before admission, so most preflights never reach that budget.
+
+**Retirement.** Replacing a fixed image or deleting an image or its owner records the old path in `image_retirements` (`resource` is `product` or `community`) in the same transaction. `IMAGE_RETIREMENT_ENABLED` turns recording on; `PRODUCT_IMAGE_RETIREMENT_ENABLED` overrides it for products. While it is off nothing is recorded. `scripts/cleanupImages.js` removes a file after `delete_after` when no image row points to it.
+
+**Community visibility.** A community image is served publicly only while the community is active. A `person` image (member photo) is served publicly only while its member is shown on Glocal and, if linked, the account is active. Other images of an active community are served whether or not the page is published, so editors can preview drafts. Editors preview member photos through a signed-in route.
+
+**Lock order.** Community profile writes lock rows in one order: community, heads, the actor's member row, the profile row, then image rows. Reorders use `utils/denseOrder.js`, which builds one `UPDATE` from an allow-listed table name and validated ids.
+
+**Layer allowances.** Adapters may import other adapters (the shared store) and `config/uploadRoot.js`. `utils/denseOrder.js` (builds the reorder SQL text from allow-listed input and never runs it) and `utils/imageVersionQuery.js` (the shared Joi schema for `v`) are pure helpers, imported like any other utility. The [rule record](server/architecture-logs/rule-updates/2026-12-17-shared-image-pipeline.md) holds the reasons.
 
 When migrating files or another external resource to indexed metadata, deploy schema and writers first, then backfill legacy resources, update clients for the new contract, and only then enable metadata-only reads. Guard new public identifier allocation until legacy identifiers are indexed. Before cutover, compare metadata rows with the underlying resources, audit missing and unreferenced resources, and provide a safe recovery path for interrupted writes. Preserve existing public identifiers throughout the migration.
-
-After the image metadata read cutover, `product_images` and `event_images` are the source of image presence and stored file paths. Models query those rows; services attach them with one batched image query for a nonempty list and use indexed lookups for detail, gallery, and binary image requests. Controllers keep the existing absolute `/api/v1` image URLs and gallery identifiers: serialize a fixed-role URL only when its metadata row exists, otherwise return `null`; return 404 when an image request has no row. File storage adapters resolve a stored path for sending the image. Do not scan the filesystem to decide JSON image fields or satisfy metadata-only reads. Legacy file lookup is allowed only while the explicit read-cutover switch is off.
 
 ### SurveyMonkey and webhooks
 

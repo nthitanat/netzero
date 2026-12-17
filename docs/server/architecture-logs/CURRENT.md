@@ -1,6 +1,8 @@
 # NetZero server architecture handoff
 
-**Updated:** 2026-12-16 Asia/Bangkok
+**Updated:** 2026-12-17 Asia/Bangkok
+
+- Shared image pipeline rules for products, events and community images: controller admission, one file store, versioned URLs, image budget, generic retirement and four layer allowances. [Rule record](rule-updates/2026-12-17-shared-image-pipeline.md).
 
 - Communities server (rollout steps 1–2) is built and tested in development on branch `communities`: community tables, community rights across products, events and reservations, the communities, listing and public Glocal catalog APIs, and Glocal's dummy catalog as development data. A step 4 rehearsal passed in development. [Development result](code-changes/2026-12-16-communities-server-dev.md), [client result](../../client/architecture-logs/code-changes/2026-12-16-communities-client-dev.md). Merged to `main` and pushed on 2026-12-16. The production database has the pending upgrades, the 14 communities, Glocal listings on 9 existing products, ManeeManao (45) and Glocal's two event items as events 4 and 5. Production code is not deployed, and the events table drifts from the canonical one. [Merge and production result](code-changes/2026-12-16-communities-merge-and-production-data.md).
 
