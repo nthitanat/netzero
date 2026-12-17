@@ -10,10 +10,19 @@
 //   when --product-map is used). There is no bypass in code.
 //
 // Without --replace it only inserts rows and creates files: an existing row or file is never
-// updated or deleted. With --replace it also fills in what an earlier import or an editor left:
-// the profile text, the fields of a person who matches by display name, and the photo of a
-// matched person who has none. It still never deletes, and it never replaces an image: a cover,
-// a gallery, a timeline image or a photo that exists is kept.
+// deleted, and never updated except by publishing (the Glocal status of a complete, unpublished
+// page's profile row). A community that already has a profile keeps its profile text, and the run
+// still adds what is missing: a cover if there is none, the gallery if it is empty, people not
+// matched by display name, timeline items, videos and links not there yet, and publishing when the
+// page is complete. So a second run without --replace completes a community that a failed run left
+// half imported. With --replace it also fills in what an earlier import or an editor left: the
+// profile text, the fields of a person who matches by display name, and the photo of a matched
+// person who has none. It still never deletes, and it never replaces an image: a cover, a gallery,
+// a timeline image or a photo that exists is kept.
+//
+// Before anything is written, and in a dry run too, it checks that this process can create a file
+// in the upload root's staging folder and hard-link it into communities/ (what the image store does
+// for every file), and stops with the reason if it cannot.
 //
 // --product-map imports only the cover (the first Glocal image) of each mapped product that has
 // no product_images row. That path inserts one image row and a file. A gallery upload is not
@@ -24,7 +33,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const sharp = require('sharp');
 const config = require('../src/config/env');
-const { getStagingRoot } = require('../src/config/uploadRoot');
+const { getStagingRoot, getUploadRoot } = require('../src/config/uploadRoot');
 const Community = require('../src/models/Community');
 const CommunityProfile = require('../src/models/CommunityProfile');
 const CommunityMember = require('../src/models/CommunityMember');
@@ -365,8 +374,8 @@ function newReport({ dryRun, replace }) {
     replace,
     communities: {
       imported: [],
+      existing: [],
       replaced: [],
-      skipped: [],
       unknown: [],
       failed: [],
       published: [],
@@ -402,6 +411,47 @@ async function loadActor(actorId) {
     throw new Error(`Actor ${actorId} must be an active admin account`);
   }
   return { userId: account.userId, role: account.role };
+}
+
+const PROBE_HINTS = Object.freeze({
+  EACCES: 'run the import as the API user, or give that user write access to these folders',
+  EPERM: 'run the import as the API user, or give that user write access to these folders',
+  EXDEV: 'the staging folder and communities/ must be on the same file system (hard links)',
+  ENOSPC: 'the upload file system is full',
+  EROFS: 'the upload root is mounted read-only'
+});
+
+// The image store stages each file under getStagingRoot() and commits it with a hard link into
+// the upload root. This does the same with an empty file, then removes both names, so a run that
+// cannot write, link or has no space stops before it writes anything.
+async function probeUploadRoot() {
+  const staging = getStagingRoot();
+  const target = path.join(getUploadRoot(), 'communities');
+  const name = `import_probe_${process.pid}_${crypto.randomUUID()}`;
+  const staged = path.join(staging, name);
+  const linked = path.join(target, name);
+  let step = `create ${staging}`;
+  try {
+    await fs.mkdir(staging, { recursive: true });
+    step = `create ${target}`;
+    await fs.mkdir(target, { recursive: true });
+    step = `write a file in ${staging}`;
+    await fs.writeFile(staged, 'probe', { flag: 'wx' });
+    step = `hard-link it into ${target}`;
+    await fs.link(staged, linked);
+    step = 'remove the probe files';
+    await fs.unlink(linked);
+    await fs.unlink(staged);
+  } catch (error) {
+    await fs.unlink(linked).catch(() => {});
+    await fs.unlink(staged).catch(() => {});
+    const code = error.code ?? 'ERROR';
+    const hint = PROBE_HINTS[code] ? `: ${PROBE_HINTS[code]}` : '';
+    throw new Error(
+      `The upload root check failed (${code}) when trying to ${step}${hint}. Nothing was written. ` +
+        `(${error.message})`
+    );
+  }
 }
 
 async function readJson(file) {
@@ -765,14 +815,14 @@ function createImporter({ actor, source, options, report }) {
   }
 
   // C15: a tagline, a story and a cover. A page that is already published is left as it is.
-  async function publish({ community, plan, existing, hasCover }) {
+  async function publish({ community, plan, existing, hasCover, keepText }) {
     const { communityId } = community;
     // A dry run has written nothing, so it reads the page as the import would leave it.
+    const planned = keepText
+      ? {}
+      : Object.fromEntries(Object.entries(plan.profile).filter(([, v]) => v !== null));
     const profile = dryRun
-      ? {
-          ...existing,
-          ...Object.fromEntries(Object.entries(plan.profile).filter(([, v]) => v !== null))
-        }
+      ? { ...existing, ...planned }
       : await CommunityProfile.findByCommunityId(communityId);
     if (profile?.glocalStatus === 'published') return;
     const lacking = [
@@ -808,21 +858,21 @@ function createImporter({ actor, source, options, report }) {
       return;
     }
     const existing = await CommunityProfile.findByCommunityId(community.communityId);
-    if (hasProfile(existing) && !replace) {
-      report.communities.skipped.push({ slug: plan.slug, reason: 'already has a profile' });
-      return;
-    }
+    const hadProfile = hasProfile(existing);
+    // Without --replace an existing profile keeps its text; every other step only inserts what is
+    // missing, so it still runs and completes a community an earlier run left half imported.
+    const keepText = hadProfile && !replace;
     const target = { community, plan, existing };
-    await importProfile(target);
+    if (!keepText) await importProfile(target);
     const hasCover = await importImages(target);
     await importPeople(target);
     await importTimeline(target);
     await importVideos(target);
     await importLinks(target);
-    await publish({ community, plan, existing, hasCover });
-    (hasProfile(existing) ? report.communities.replaced : report.communities.imported).push(
-      plan.slug
-    );
+    await publish({ community, plan, existing, hasCover, keepText });
+    if (keepText) report.communities.existing.push(plan.slug);
+    else if (hadProfile) report.communities.replaced.push(plan.slug);
+    else report.communities.imported.push(plan.slug);
   }
 
   async function importProduct({ glocalId, productId }) {
@@ -879,9 +929,11 @@ async function runImport(options) {
     replace: options.replace === true,
     productMap
   };
-  // Nothing is read or written before the upload switches and the actor are right.
+  // Nothing is read or written before the upload switches and the actor are right, and nothing is
+  // written before the upload root has passed its check (a dry run checks it too).
   assertUploadSwitches({ withProducts: productMap.length > 0 });
   const actor = await loadActor(options.actor);
+  await probeUploadRoot();
   const source = await loadSource(options.glocal, { withProducts: productMap.length > 0 });
   const report = newReport(settings);
   await createImporter({ actor, source, options: settings, report }).run();
@@ -895,8 +947,9 @@ function formatReport(report) {
     `${report.dryRun ? 'DRY RUN: nothing was written. ' : ''}Glocal community import${report.replace ? ' (--replace)' : ''}`,
     `Communities imported: ${communities.imported.length}` +
       (communities.imported.length ? ` (${communities.imported.join(', ')})` : ''),
-    `Communities replaced: ${communities.replaced.length}`,
-    `Communities skipped (already imported): ${communities.skipped.length}`,
+    `Communities that already had a profile (text kept, only missing parts added): ${communities.existing.length}` +
+      (communities.existing.length ? ` (${communities.existing.join(', ')})` : ''),
+    `Communities replaced (--replace): ${communities.replaced.length}`,
     `Slugs unknown to NetZero: ${communities.unknown.length}` +
       (communities.unknown.length ? ` (${communities.unknown.join(', ')})` : ''),
     `Published: ${communities.published.length}; left as drafts: ${communities.draft.length}`,

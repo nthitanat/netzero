@@ -388,15 +388,117 @@ test(
         profileBefore
       );
       assert.deepEqual(report.communities.imported, []);
-      assert.deepEqual(report.communities.skipped.map((entry) => entry.slug).sort(), [
-        'alpha-community',
-        'beta-community'
-      ]);
+      assert.deepEqual(report.communities.existing.sort(), ['alpha-community', 'beta-community']);
+      assert.equal(report.updated.community_profiles, 0);
       assert.equal(report.files, 0);
       assert.equal(
         Object.values(report.rows).reduce((sum, value) => sum + value, 0),
         0
       );
+    });
+
+    await t.test('a run without --replace completes a half-imported community', async () => {
+      await reset();
+      // The first run stops inside alpha's people: the leader is added, the next person fails.
+      const CommunityService = fromMain('src/services/CommunityService');
+      const original = CommunityService.addMember;
+      let calls = 0;
+      CommunityService.addMember = async (...args) => {
+        calls += 1;
+        if (calls === 2) throw new Error('injected failure after the leader');
+        return original(...args);
+      };
+      let first;
+      try {
+        first = await run();
+      } finally {
+        CommunityService.addMember = original;
+      }
+      assert.deepEqual(
+        first.communities.failed.map((entry) => entry.slug),
+        ['alpha-community']
+      );
+      assert.equal(exitCodeFor(first), 1);
+      assert.equal(await count('community_members', 'community_id = 1'), 1);
+      assert.equal(await count('community_timeline_items', 'community_id = 1'), 0);
+      assert.equal(await count('community_links', 'community_id = 1'), 0);
+      const [half] = await rows('SELECT glocal_status FROM community_profiles WHERE community_id = 1');
+      assert.equal(half.glocal_status, 'draft');
+      // An editor changes the tagline in between; a run without --replace keeps it.
+      await pool.query(
+        "UPDATE community_profiles SET tagline_en = 'Edited in the editor' WHERE community_id = 1"
+      );
+      const [profileBefore] = await rows('SELECT * FROM community_profiles WHERE community_id = 1');
+      const membersBefore = await rows('SELECT * FROM community_members ORDER BY id');
+      const imagesBefore = await rows('SELECT * FROM community_images ORDER BY id');
+      const filesBefore = await listFiles(uploadRoot);
+
+      const second = await run();
+      assert.deepEqual(second.communities.failed, []);
+      assert.equal(exitCodeFor(second), 0);
+      assert.deepEqual(second.communities.existing.sort(), ['alpha-community', 'beta-community']);
+      assert.equal(second.updated.community_profiles, 0);
+      assert.equal(second.updated.community_members, 0);
+      // Completed as a clean run would have left it, and published.
+      assert.equal(await count('community_members', 'community_id = 1'), 3);
+      assert.equal(await count('community_timeline_items', 'community_id = 1'), 2);
+      assert.equal(await count('community_videos', 'community_id = 1'), 1);
+      assert.equal(await count('community_links', 'community_id = 1'), 6);
+      assert.equal(await count('community_images', 'community_id = 1'), 7);
+      assert.equal((await listFiles(uploadRoot)).length, 7);
+      // The profile row is not updated: only publishing touched it.
+      const [profileAfter] = await rows('SELECT * FROM community_profiles WHERE community_id = 1');
+      const publishing = [
+        'glocal_status',
+        'published_at',
+        'published_by',
+        'glocal_order',
+        'is_featured',
+        'updated_at'
+      ];
+      const withoutPublishing = (row) =>
+        Object.fromEntries(Object.entries(row).filter(([name]) => !publishing.includes(name)));
+      assert.deepEqual(withoutPublishing(profileAfter), withoutPublishing(profileBefore));
+      assert.equal(profileAfter.tagline_en, 'Edited in the editor');
+      assert.equal(profileAfter.glocal_status, 'published');
+      // Every earlier row and file is still there, unchanged; nothing was retired.
+      const membersAfter = await rows('SELECT * FROM community_members ORDER BY id');
+      assert.deepEqual(membersAfter.slice(0, membersBefore.length), membersBefore);
+      const imagesAfter = await rows('SELECT * FROM community_images ORDER BY id');
+      assert.deepEqual(imagesAfter.slice(0, imagesBefore.length), imagesBefore);
+      const filesAfter = await listFiles(uploadRoot);
+      for (const file of filesBefore) assert.ok(filesAfter.includes(file), file);
+      assert.equal(await count('image_retirements'), 0);
+    });
+
+    await t.test('a failed file system probe stops the run before any write', async () => {
+      await reset();
+      const before = await snapshot();
+      const fsPromises = require('node:fs/promises');
+      const originalLink = fsPromises.link;
+      // Staging and the upload folders on different file systems: the store's hard link fails.
+      fsPromises.link = async () => {
+        throw Object.assign(new Error('EXDEV: cross-device link not permitted'), { code: 'EXDEV' });
+      };
+      try {
+        await assert.rejects(run(), /upload root[\s\S]*EXDEV[\s\S]*same file system/i);
+        await assert.rejects(run({ dryRun: true }), /EXDEV/);
+      } finally {
+        fsPromises.link = originalLink;
+      }
+      assert.deepEqual(await snapshot(), before);
+      assert.deepEqual(await listFiles(uploadRoot), []);
+
+      // A real failure: a file where the communities folder belongs.
+      await rm(path.join(uploadRoot, 'communities'), { recursive: true, force: true });
+      await writeFile(path.join(uploadRoot, 'communities'), 'not a folder');
+      try {
+        await assert.rejects(run(), /upload root/i);
+        const counts = await snapshot();
+        assert.deepEqual(counts.counts, before.counts);
+      } finally {
+        await rm(path.join(uploadRoot, 'communities'), { force: true });
+      }
     });
 
     await t.test('--replace updates matched members but never deletes', async () => {
