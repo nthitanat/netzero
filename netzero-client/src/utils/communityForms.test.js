@@ -1,14 +1,20 @@
-import { buildCommunityInput, buildMemberUpdate, isCommunitySlug, toCommunityForm, toMemberForm } from './communityForms';
+import { buildCommunityInput, buildMemberUpdate, buildProfileMemberInput, isCommunitySlug, toCommunityForm, toMemberForm } from './communityForms';
 
 const member = {
+  memberId: 16101,
   userId: 9101,
+  hasAccount: true,
   firstName: 'Pok',
   lastName: 'Eco',
   displayName: { th: 'ECO Print by Pok', en: 'ECO Print by Pok' },
   title: { th: 'วิทยากร', en: null },
+  occupation: { th: null, en: null },
   expertise: [{ th: 'พิมพ์ลาย', en: 'Eco-Print' }],
-  photoUrl: null,
+  cuAlumni: null,
+  cuDetails: null,
+  photo: null,
   role: 'member',
+  isLeader: false,
   showOnGlocal: false,
   displayOrder: 0,
   joinedAt: '2026-12-16T00:00:00.000Z',
@@ -32,17 +38,79 @@ test('sends only changed fields', () => {
   expect(buildMemberUpdate(form, member)).toEqual({ role: 'head', title: { th: 'วิทยากร', en: 'Facilitator' } });
 });
 
-test('turns an empty photo path into null', () => {
-  const withPhoto = { ...member, photoUrl: 'images/communities/dot/pok.jpg' };
-  expect(buildMemberUpdate({ ...toMemberForm(withPhoto), photoUrl: '  ' }, withPhoto)).toEqual({ photoUrl: null });
+test('has no photo path: photos are uploaded, and the server rejects photoUrl', () => {
+  expect(toMemberForm({ ...member, photoUrl: 'images/a.jpg' })).not.toHaveProperty('photoUrl');
+  expect(buildMemberUpdate({ ...toMemberForm(member), photoUrl: 'images/a.jpg' }, member)).toEqual({});
 });
 
-test('rejects a photo path outside images/', () => {
-  for (const photoUrl of ['https://x/y.jpg', 'images/../a.jpg', 'images/a.gif']) {
-    expect(() => buildMemberUpdate({ ...toMemberForm(member), photoUrl }, member)).toThrow('รูปภาพ');
+test('sends the leader flag and occupation when they change', () => {
+  const form = { ...toMemberForm(member), isLeader: true, occupationTh: ' เกษตรกร ', occupationEn: 'Farmer' };
+  expect(buildMemberUpdate(form, member)).toEqual({ isLeader: true, occupation: { th: 'เกษตรกร', en: 'Farmer' } });
+});
+
+test('sends cuAlumni when it changes, treating an unset value as false', () => {
+  expect(buildMemberUpdate(toMemberForm(member), member)).toEqual({});
+  expect(buildMemberUpdate({ ...toMemberForm(member), cuAlumni: true }, member)).toEqual({ cuAlumni: true });
+  const alumnus = { ...member, cuAlumni: true };
+  expect(buildMemberUpdate({ ...toMemberForm(alumnus), cuAlumni: false }, alumnus)).toEqual({ cuAlumni: false });
+});
+
+const alumnus = {
+  ...member,
+  cuAlumni: true,
+  cuDetails: {
+    researchProjects: [{ th: 'โครงการ ก', en: 'Project A' }],
+    collaborations: [],
+    advisor: { th: 'อ.สมศรี', en: 'Dr. Somsri' },
+    faculty: { th: 'วิศวกรรมศาสตร์', en: 'Engineering' },
+    major: null,
+    graduationYear: 2020
   }
-  expect(buildMemberUpdate({ ...toMemberForm(member), photoUrl: 'images/communities/dot/pok.jpg' }, member))
-    .toEqual({ photoUrl: 'images/communities/dot/pok.jpg' });
+};
+
+test('sends the whole cuDetails when one part changes, keeping the other parts', () => {
+  const form = toMemberForm(alumnus);
+  form.collaborations = [{ th: ' มูลนิธิ ', en: 'Foundation' }];
+  expect(buildMemberUpdate(form, alumnus)).toEqual({
+    cuDetails: {
+      researchProjects: [{ th: 'โครงการ ก', en: 'Project A' }],
+      collaborations: [{ th: 'มูลนิธิ', en: 'Foundation' }],
+      advisor: { th: 'อ.สมศรี', en: 'Dr. Somsri' },
+      faculty: { th: 'วิศวกรรมศาสตร์', en: 'Engineering' },
+      major: null,
+      graduationYear: 2020
+    }
+  });
+});
+
+test('leaves cuDetails out when untouched, including when the member has none', () => {
+  expect(buildMemberUpdate(toMemberForm(alumnus), alumnus)).toEqual({});
+  expect(buildMemberUpdate(toMemberForm(member), member)).toEqual({});
+});
+
+test('edits advisor, faculty, major and graduation year', () => {
+  const form = { ...toMemberForm(member), cuAlumni: true, majorTh: 'เคมี', majorEn: 'Chemistry', graduationYear: ' 2019 ' };
+  expect(buildMemberUpdate(form, member)).toEqual({
+    cuAlumni: true,
+    cuDetails: { researchProjects: [], collaborations: [], advisor: null, faculty: null, major: { th: 'เคมี', en: 'Chemistry' }, graduationYear: 2019 }
+  });
+});
+
+test('rejects a CU row or name missing a language and a bad graduation year', () => {
+  const rows = { ...toMemberForm(member), researchProjects: [{ th: 'โครงการ', en: '' }] };
+  expect(() => buildMemberUpdate(rows, member)).toThrow('โครงการวิจัย');
+  const collaborations = { ...toMemberForm(member), collaborations: [{ th: '', en: 'Foundation' }] };
+  expect(() => buildMemberUpdate(collaborations, member)).toThrow('ความร่วมมือ');
+  const advisor = { ...toMemberForm(member), advisorTh: 'อาจารย์' };
+  expect(() => buildMemberUpdate(advisor, member)).toThrow('อาจารย์ที่ปรึกษา');
+  for (const graduationYear of ['abc', '20', '2020.5', '-2020']) {
+    expect(() => buildMemberUpdate({ ...toMemberForm(member), graduationYear }, member)).toThrow('ปีที่สำเร็จการศึกษา');
+  }
+});
+
+test('builds a profile-only member from at least one name', () => {
+  expect(buildProfileMemberInput({ nameTh: ' ลุงสม ', nameEn: '' })).toEqual({ displayName: { th: 'ลุงสม', en: '' } });
+  expect(() => buildProfileMemberInput({ nameTh: ' ', nameEn: '' })).toThrow('ชื่อ');
 });
 
 test('rejects more than 10 expertise rows', () => {

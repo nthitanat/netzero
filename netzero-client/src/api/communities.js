@@ -10,9 +10,10 @@ const baseUrl = '/api/v1/communities';
  * and rejects with an ApiError carrying the server's message and HTTP status.
  *
  * Community: { id, slug, name: { th, en }, type, region, province, status, members?, activeHeadCount? }
- * ManagedMember: { memberId, userId (null for a profile-only member), firstName, lastName, email? (admins only), displayName: { th, en },
- *   title: { th, en }, expertise: [{ th, en }], photoUrl, role, showOnGlocal, displayOrder,
- *   joinedAt, glocalConsent }
+ * ManagedMember: { memberId, userId (null for a profile-only member), hasAccount, firstName, lastName (null without an account),
+ *   email? (admins only), displayName: { th, en }, title: { th, en }, occupation: { th, en }, expertise: [{ th, en }],
+ *   cuAlumni, cuDetails: { researchProjects, collaborations, advisor, faculty, major, graduationYear } | null,
+ *   photo: { url, version } | null, role, isLeader, showOnGlocal, displayOrder, joinedAt, linkedAt, glocalConsent }
  */
 async function send(call) {
   try {
