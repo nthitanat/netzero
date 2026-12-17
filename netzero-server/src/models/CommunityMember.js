@@ -13,17 +13,19 @@ const PROFILE_COLUMNS = `
   cm.glocal_consent_by, cm.glocal_consent_at, cm.display_name_th, cm.display_name_en, cm.title_th,
   cm.title_en, cm.occupation_th, cm.occupation_en, cm.expertise, cm.cu_alumni, cm.cu_details,
   cm.photo_image_id, cm.display_order, cm.added_by, cm.linked_by, cm.linked_at, cm.joined_at,
-  u.firstName, u.lastName, u.isActive
+  ci.version AS photo_version, u.firstName, u.lastName, u.isActive
 `;
-// A profile-only row has no account, so it joins no user.
-const MEMBER_FROM = 'FROM community_members cm LEFT JOIN users u ON u.id = cm.user_id';
+// A profile-only row has no account, so it joins no user. The photo's version versions its URL.
+const MEMBER_FROM =
+  'FROM community_members cm LEFT JOIN users u ON u.id = cm.user_id ' +
+  'LEFT JOIN community_images ci ON ci.community_id = cm.community_id AND ci.id = cm.photo_image_id';
 // Visible on the public page: the row is shown and its account, when there is one, is active.
 const PUBLICLY_VISIBLE = 'cm.show_on_glocal = 1 AND (cm.user_id IS NULL OR u.isActive = 1)';
 const toFlag = (value) => (value === null || value === undefined ? null : value ? 1 : 0);
 const toJson = (value) => (value === null || value === undefined ? null : JSON.stringify(value));
 // Column and value conversion of every field a caller may set on a row.
 const FIELDS = Object.freeze({
-  role: { column: 'role', convert: (value) => value },
+  role: { column: 'role' },
   isLeader: { column: 'is_leader', convert: (value) => (value ? 1 : 0) },
   showOnGlocal: { column: 'show_on_glocal', convert: (value) => (value ? 1 : 0) },
   glocalConsentBy: { column: 'glocal_consent_by' },
@@ -43,7 +45,7 @@ const FIELDS = Object.freeze({
 
 function settableFields(values) {
   return Object.entries(values)
-    .filter(([name]) => FIELDS[name])
+    .filter(([name, value]) => FIELDS[name] && value !== undefined)
     .map(([name, value]) => ({
       column: FIELDS[name].column,
       value: FIELDS[name].convert ? FIELDS[name].convert(value) : (value ?? null)
@@ -80,6 +82,7 @@ function mapMember(row) {
     cuAlumni: row.cu_alumni === null ? null : Boolean(row.cu_alumni),
     cuDetails: row.cu_details ?? null,
     photoImageId: row.photo_image_id,
+    photoVersion: row.photo_version ?? null,
     displayOrder: row.display_order,
     addedBy: row.added_by,
     linkedBy: row.linked_by,
@@ -175,9 +178,8 @@ async function findPublicPhoto({ communityId, imageId }, { tx } = {}) {
   const database = tx || pool;
   const [rows] = await database.execute(
     `SELECT ${PROFILE_COLUMNS} ${MEMBER_FROM}
-     JOIN community_images ci ON ci.community_id = cm.community_id
-       AND ci.id = cm.photo_image_id AND ci.role = 'person'
-     WHERE cm.community_id = ? AND cm.photo_image_id = ? AND ${PUBLICLY_VISIBLE}
+     WHERE cm.community_id = ? AND cm.photo_image_id = ? AND ci.role = 'person'
+       AND ${PUBLICLY_VISIBLE}
      ORDER BY cm.id LIMIT 1`,
     [communityId, imageId]
   );
@@ -204,14 +206,6 @@ async function findMemberById({ communityId, memberId }, { tx, lock } = {}) {
     [communityId, memberId]
   );
   return rows[0] ? mapMember(rows[0]) : null;
-}
-
-async function insert({ communityId, userId, role, addedBy }, { tx } = {}) {
-  const database = tx || pool;
-  await database.execute(
-    'INSERT INTO community_members (community_id, user_id, role, added_by) VALUES (?, ?, ?, ?)',
-    [communityId, userId, role, addedBy]
-  );
 }
 
 // An account member; returns the member id.
@@ -248,21 +242,8 @@ async function updateRows(where, whereValues, updates, { tx } = {}) {
   return result.affectedRows > 0;
 }
 
-function updateByKey({ communityId, userId, updates }, { tx } = {}) {
-  return updateRows('community_id = ? AND user_id = ?', [communityId, userId], updates, { tx });
-}
-
 function updateById({ communityId, memberId, updates }, { tx } = {}) {
   return updateRows('community_id = ? AND id = ?', [communityId, memberId], updates, { tx });
-}
-
-async function deleteByKey({ communityId, userId }, { tx } = {}) {
-  const database = tx || pool;
-  const [result] = await database.execute(
-    'DELETE FROM community_members WHERE community_id = ? AND user_id = ?',
-    [communityId, userId]
-  );
-  return result.affectedRows > 0;
 }
 
 async function deleteById({ communityId, memberId }, { tx } = {}) {
@@ -320,12 +301,9 @@ module.exports = {
   findPublicPhoto,
   findMember,
   findMemberById,
-  insert,
   insertAccount,
   insertProfile,
-  updateByKey,
   updateById,
-  deleteByKey,
   deleteById,
   linkAccount,
   unlinkAccount,

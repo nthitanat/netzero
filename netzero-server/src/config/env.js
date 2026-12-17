@@ -156,6 +156,13 @@ config.productImages = {
     (getEnvVar('PRODUCT_IMAGE_METADATA_UPLOADS_ENABLED') !== 'false' &&
       config.imageMetadataUploadsEnabled)
 };
+config.communityImages = {
+  retirementEnabled: config.imageRetirementEnabled,
+  // Falls back to IMAGE_METADATA_UPLOADS_ENABLED, like the product switch.
+  uploadsEnabled:
+    getEnvVar('COMMUNITY_IMAGE_UPLOADS_ENABLED') === 'true' ||
+    (getEnvVar('COMMUNITY_IMAGE_UPLOADS_ENABLED') !== 'false' && config.imageMetadataUploadsEnabled)
+};
 
 // P9: switched on after the community data exists; until then events may have no community.
 config.events = {

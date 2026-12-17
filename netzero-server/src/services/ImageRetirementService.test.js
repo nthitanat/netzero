@@ -11,6 +11,7 @@ jest.mock('../models/ImageRetirement', () => ({
 }));
 jest.mock('../adapters/imageFileStore', () => ({ discardRetiredImage: jest.fn() }));
 jest.mock('../adapters/productImageStorage', () => ({}));
+jest.mock('../adapters/communityImageStorage', () => ({}));
 
 const { withDatabaseRead } = require('../config/database');
 const ImageRetirement = require('../models/ImageRetirement');

@@ -150,7 +150,18 @@ test(
         }),
         true
       );
+      // An undefined field is left alone, never sent to the database as a value.
+      assert.equal(
+        await CommunityMember.updateById({
+          communityId: 1,
+          memberId: personId,
+          updates: { role: undefined, displayOrder: 4 }
+        }),
+        true
+      );
       let found = await CommunityMember.findMemberById({ communityId: 1, memberId: personId });
+      assert.equal(found.role, 'member');
+      assert.equal(found.displayOrder, 4);
       assert.equal(found.titleEn, 'Elder');
       assert.equal(found.isLeader, true);
       assert.equal(found.cuAlumni, null);
@@ -259,6 +270,8 @@ test(
           imageId: personImage
         });
         assert.equal(found.memberId, shownId);
+        // The image's version, joined with the row, versions the photo URL.
+        assert.deepEqual([found.photoImageId, found.photoVersion], [personImage, 1]);
         assert.equal(
           await CommunityMember.findPublicPhoto({ communityId: 1, imageId: otherImage }),
           null

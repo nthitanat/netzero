@@ -5,6 +5,7 @@ const { discardRetiredImage } = require('../adapters/imageFileStore');
 // Loaded for their side effect: each resource adapter registers, once, the generated names this
 // service may remove. A resource listed in STORAGE_RESOURCES must have its adapter loaded here.
 require('../adapters/productImageStorage');
+require('../adapters/communityImageStorage');
 
 const IMAGE_RETIREMENT_GRACE_MS = 24 * 60 * 60 * 1000;
 // The retirement table's resource name, mapped to the first path segment and registration name the
