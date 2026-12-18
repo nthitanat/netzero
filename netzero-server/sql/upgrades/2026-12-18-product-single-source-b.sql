@@ -8,6 +8,12 @@
 -- Rollout (design section 8, step 6): run only after Part A, the NetZero and Glocal releases and
 -- the release check have passed. Take and verify a backup first. After this file, going back means
 -- restoring the backup. Not safe to apply twice: the preflight refuses a second run.
+-- Run with the mysql client's default stop-on-error, never with --force: the checks below only
+-- stop the run if the client stops at the first error.
+-- Recovery: if every_category_a_code refuses because the old code wrote a Thai category between
+-- Part A and the NetZero release, re-map those products with Part A's unlisted-product CASE
+-- (ผักผลไม้ -> fruit-vegetable, เครื่องใช้ -> utensil, อาหารแปรรูป -> food-beverage,
+-- ของใช้ในครัวเรือน -> household, อื่นๆ -> other), then run this file again.
 --
 -- Each check raises "Subquery returns more than 1 row" and stops the file before the DROP.
 SET NAMES utf8mb4;

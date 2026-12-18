@@ -18,6 +18,11 @@
 -- Rollout (design section 8): take and verify a full database backup first, and a catalog capture;
 -- rehearse on a restored copy. Apply this file, then release NetZero, then Glocal; run Part B only
 -- after the release check passes. Not safe to apply twice: the preflight refuses a second run.
+-- Run Part A and the NetZero release back to back, with product and listing edits paused in
+-- between: the old code still writes a listing's Thai fields and Glocal category to the old listing
+-- columns, which Part A has already copied and Part B drops.
+-- Run with the mysql client's default stop-on-error (for example `mysql netzero < file`), never
+-- with --force: the checks below only stop the run if the client stops at the first error.
 --
 -- MySQL commits DDL implicitly, so every check that can refuse the run comes before the first
 -- ALTER, and the copy is verified inside its transaction before COMMIT. Each check raises
