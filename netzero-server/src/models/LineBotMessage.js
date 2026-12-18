@@ -37,4 +37,16 @@ async function findExisting(messageIds, { tx }) {
   return new Set(rows.map((row) => String(row.message_id)));
 }
 
-module.exports = { insertMany, findExisting };
+// Retention cleanup (design 6.9): deletes at most `limit` bot message ids sent before `cutoff`, oldest first.
+// Returns the number of rows removed.
+async function deleteSentBefore(cutoff, { limit, tx }) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
+    throw new Error('Cleanup limit must be a small positive integer');
+  const [result] = await connection(tx).execute(
+    `DELETE FROM line_bot_messages WHERE sent_at<? ORDER BY sent_at LIMIT ${limit}`,
+    [cutoff]
+  );
+  return result.affectedRows;
+}
+
+module.exports = { insertMany, findExisting, deleteSentBefore };

@@ -436,7 +436,15 @@ function createLineEventService({
     }
   }
 
-  return Object.freeze({ accept, isAddressed, runInBackground, idle: runner.idle, notifier });
+  // `onDatabase` lets the runtime's cleanup share this pipeline's database slots.
+  return Object.freeze({
+    accept,
+    isAddressed,
+    runInBackground,
+    idle: runner.idle,
+    notifier,
+    onDatabase
+  });
 }
 
 module.exports = { createLineEventService, isAddressed };

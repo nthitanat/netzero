@@ -9,6 +9,7 @@ const { createProviderBreaker } = require('../services/ProviderBreaker');
 const { createLineAccountService } = require('../services/LineAccountService');
 const { createLineOrderTicketService } = require('../services/LineOrderTicketService');
 const { createLineEventService } = require('../services/LineEventService');
+const { createLineCleanupService } = require('../services/LineCleanupService');
 const { createAssistantReadService } = require('../services/AssistantReadService');
 const { createAssistantService } = require('../services/AssistantService');
 const { createOpenAiAssistantClient } = require('../adapters/openAiAssistantClient');
@@ -178,8 +179,8 @@ function assistantAllowedHosts({ corsOrigins = [], publicApiBase, liffAppUrl } =
 }
 
 // Builds the feature's services, synchronously, to be added to the runtime: accounts (Tasks 7-9),
-// tickets (Task 11), events (Task 15) and the assistant with its read service (Task 16); Task 18
-// adds a real cleanup. `secrets` holds channelSecret, channelAccessToken, loginChannelId,
+// tickets (Task 11), events (Task 15), the assistant with its read service (Task 16) and the
+// retention cleanup (Task 18). `secrets` holds channelSecret, channelAccessToken, loginChannelId,
 // openAiKey and logHashKey; the OpenAI key goes only to the adapter's constructor. Account writes
 // use the main pool (they are sign-in writes, like AuthService); tickets are created on the
 // assistant pool and spent inside the reservation's main-pool transaction. Tickets verify ID
@@ -227,7 +228,20 @@ function buildServices(runtime, secrets, { fetchImpl } = {}) {
     config: runtime.settings,
     hashId: runtime.hashId
   });
-  return { accounts, tickets, read, assistant, events };
+  // Retention cleanup (Task 18) runs on the assistant pool, one batch at a time under the same
+  // database slots as the event pipeline. It never throws.
+  const cleanupService = createLineCleanupService({
+    withTransaction: runtime.withTransaction,
+    run: (operation) => events.onDatabase(operation),
+    log: (level, message, data) => {
+      try {
+        console[level === 'warn' ? 'warn' : 'log'](message, data);
+      } catch {
+        // Logging must not fail the cleanup.
+      }
+    }
+  });
+  return { accounts, tickets, read, assistant, events, cleanup: cleanupService.cleanup };
 }
 
 // A thenable would add nothing to the frozen runtime, so refuse it and disable the feature.

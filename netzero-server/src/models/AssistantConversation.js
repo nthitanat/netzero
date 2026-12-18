@@ -36,4 +36,16 @@ async function listRecent(conversationKey, { since, limit }, { tx }) {
     .reverse();
 }
 
-module.exports = { insertTurns, listRecent };
+// Retention cleanup (design 6.9): deletes at most `limit` turns created before `cutoff`, oldest first.
+// Returns the number of rows removed.
+async function deleteCreatedBefore(cutoff, { limit, tx }) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
+    throw new Error('Cleanup limit must be a small positive integer');
+  const [result] = await connection(tx).execute(
+    `DELETE FROM assistant_conversations WHERE created_at<? ORDER BY created_at LIMIT ${limit}`,
+    [cutoff]
+  );
+  return result.affectedRows;
+}
+
+module.exports = { insertTurns, listRecent, deleteCreatedBefore };

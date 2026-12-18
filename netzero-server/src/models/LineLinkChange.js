@@ -65,4 +65,16 @@ async function markUndone({ id, undoneAt }, { tx }) {
   );
   return result.affectedRows === 1;
 }
-module.exports = { insert, findById, findNewestByLineUserId, markUndone };
+// Retention cleanup (design 6.9): deletes at most `limit` connect records created before `cutoff`, oldest first.
+// Returns the number of rows removed.
+async function deleteCreatedBefore(cutoff, { limit, tx }) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
+    throw new Error('Cleanup limit must be a small positive integer');
+  const [result] = await connection(tx).execute(
+    `DELETE FROM line_link_changes WHERE created_at<? ORDER BY created_at LIMIT ${limit}`,
+    [cutoff]
+  );
+  return result.affectedRows;
+}
+
+module.exports = { insert, findById, findNewestByLineUserId, markUndone, deleteCreatedBefore };

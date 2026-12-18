@@ -21,4 +21,16 @@ async function insertIfNew(eventId, { tx, receivedAt }) {
   }
 }
 
-module.exports = { insertIfNew };
+// Retention cleanup (design 6.9): deletes at most `limit` ids received before `cutoff`, oldest first.
+// Returns the number of rows removed.
+async function deleteReceivedBefore(cutoff, { limit, tx }) {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000)
+    throw new Error('Cleanup limit must be a small positive integer');
+  const [result] = await connection(tx).execute(
+    `DELETE FROM line_webhook_events WHERE received_at<? ORDER BY received_at LIMIT ${limit}`,
+    [cutoff]
+  );
+  return result.affectedRows;
+}
+
+module.exports = { insertIfNew, deleteReceivedBefore };

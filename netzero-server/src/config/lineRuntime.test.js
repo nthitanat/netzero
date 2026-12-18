@@ -594,6 +594,7 @@ test('the runtime wires the event service to the assistant pool and the assistan
     'idle',
     'isAddressed',
     'notifier',
+    'onDatabase',
     'runInBackground'
   ]);
   expect(Object.keys(runtime.assistant)).toEqual(['runTurn']);
@@ -658,6 +659,40 @@ test('the runtime wires the event service to the assistant pool and the assistan
     text: 'Hello from the assistant'
   });
   for (const value of Object.values(process.env)) expectNoSecretIn(String(value));
+});
+
+test('cleanup deletes expired LINE rows on the assistant pool and never throws', async () => {
+  const { runtime, pool } = await boot();
+  const execute = pool.connection.execute;
+  execute.mockClear();
+  execute.mockImplementation(async () => [{ affectedRows: 0 }]);
+  const before = Math.floor(Date.now() / 1000);
+  await expect(runtime.cleanup()).resolves.toBe(0);
+  const after = Math.floor(Date.now() / 1000);
+  const deletes = execute.mock.calls.filter(([sql]) => String(sql).startsWith('DELETE FROM'));
+  expect(deletes.map(([sql]) => sql.split(' ')[2])).toEqual([
+    'line_webhook_events',
+    'line_bot_messages',
+    'assistant_conversations',
+    'line_order_tickets',
+    'line_link_changes'
+  ]);
+  expect(deletes.every(([sql]) => sql.endsWith('LIMIT 100'))).toBe(true);
+  const ages = [1, 1, 7, 1, 30].map((days) => days * 86400);
+  deletes.forEach(([, [cutoff]], index) => {
+    expect(cutoff).toBeGreaterThanOrEqual(before - ages[index]);
+    expect(cutoff).toBeLessThanOrEqual(after - ages[index]);
+  });
+  // A broken database gives 0 and one log line holding a code only.
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  execute.mockImplementation(async () => {
+    throw Object.assign(new Error('connect ECONNREFUSED 10.0.0.9 secret'), {
+      code: 'ECONNREFUSED'
+    });
+  });
+  await expect(runtime.cleanup()).resolves.toBe(0);
+  expect(warn.mock.calls).toEqual([['LINE cleanup failed', { code: 'ECONNREFUSED' }]]);
+  warn.mockRestore();
 });
 
 test('assistant replies may keep links only to https NetZero, Glocal and LIFF hosts', () => {
