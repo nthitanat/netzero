@@ -161,7 +161,13 @@ async function startServer() {
   });
   const federation = getFederationRuntime();
   if (federation) await federation.verify();
-  if (federation || profiles.localRefreshEnabled) {
+  // A broken LINE setup turns off only the LINE feature: this resolves to null and never throws.
+  const line = await require('./src/config/lineRuntime').initLineRuntime({
+    env: config,
+    database: require('./src/config/database').pool,
+    logger: console
+  });
+  if (federation || profiles.localRefreshEnabled || line) {
     const cleanup = setInterval(async () => {
       try {
         const local = profiles.localRefreshEnabled
@@ -173,6 +179,12 @@ async function startServer() {
         if (removed) console.log('Expired sign-in records cleaned:', removed);
       } catch {
         console.warn('Sign-in cleanup deferred');
+      }
+      try {
+        const removed = line ? await line.cleanup() : 0;
+        if (removed) console.log('Expired LINE records cleaned:', removed);
+      } catch {
+        console.warn('LINE cleanup deferred');
       }
     }, 60000);
     cleanup.unref();

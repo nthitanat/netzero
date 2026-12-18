@@ -24,6 +24,13 @@ function getEnvVar(key, defaultValue = undefined) {
   return process.env[key] ?? defaultValue;
 }
 
+// A switch is exactly 'true' or 'false'; unset or empty (as Compose passes it) is false and any
+// other value is null, which the feature treats as a configuration error.
+function strictSwitch(value) {
+  if (value === undefined || value === '' || value === 'false') return false;
+  return value === 'true' ? true : null;
+}
+
 // Export configuration object
 const config = {
   // Environment info
@@ -79,6 +86,24 @@ const config = {
     localRefreshEnabled: getEnvVar('LOCAL_REFRESH_ENABLED', 'false') === 'true',
     localHandoffEnabled: getEnvVar('GLOCAL_LOCAL_AUTH_ENABLED', 'false') === 'true',
     asemSsoEnabled: getEnvVar('ASEM_SSO_ENABLED', 'false') === 'true'
+  },
+
+  // LINE product assistant. Only file paths here: config/lineRuntime.js reads and checks the
+  // secret files, and a bad setting turns off only this feature.
+  line: {
+    enabled: strictSwitch(getEnvVar('LINE_ASSISTANT_ENABLED')),
+    liffId: getEnvVar('LINE_LIFF_ID') || '',
+    liffAppUrl: getEnvVar('NETZERO_LIFF_APP_URL') || '',
+    channelSecretFile: getEnvVar('LINE_CHANNEL_SECRET_FILE') || '',
+    channelAccessTokenFile: getEnvVar('LINE_CHANNEL_ACCESS_TOKEN_FILE') || '',
+    loginChannelIdFile: getEnvVar('LINE_LOGIN_CHANNEL_ID_FILE') || '',
+    openAiKeyFile: getEnvVar('OPENAI_API_KEY_FILE') || '',
+    logHashKeyFile: getEnvVar('LINE_LOG_HASH_KEY_FILE') || '',
+    assistantModel: getEnvVar('ASSISTANT_MODEL') || '',
+    assistantDailyLimit: Number(getEnvVar('ASSISTANT_DAILY_LIMIT') || '2000'),
+    assistantMaxActive: Number(getEnvVar('ASSISTANT_MAX_ACTIVE') || '8'),
+    // To be confirmed against LINE's reply-token lifetime (design 7.8).
+    replyDeadlineMs: Number(getEnvVar('LINE_REPLY_DEADLINE_MS') || '25000')
   },
 
   rateLimit: {

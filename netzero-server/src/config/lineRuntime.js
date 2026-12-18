@@ -1,4 +1,221 @@
-// Stub until Task 6 replaces it with the LINE feature runtime: no LINE session may refresh yet.
-const checkLineRefresh = async () => false;
+const mysql = require('mysql2/promise');
+const config = require('./env');
+const { createTransactionRunner } = require('./withTransaction');
+const { createProviderAdmission } = require('./providerAdmission');
+const { SECRET_FORMATS, readSecretFile, liffAppUrl } = require('./lineSecrets');
+const { createLineLoginClient } = require('../adapters/lineLoginClient');
+const { createLineMessagingClient } = require('../adapters/lineMessagingClient');
+const { createProviderBreaker } = require('../services/ProviderBreaker');
+const { hashLineId } = require('../security/logIdentifiers');
+const { applicationError, authenticationError: fail } = require('../errors/applicationError');
 
-module.exports = { checkLineRefresh };
+// The assistant's own pool, so it can never exhaust the main pool (design 6.11).
+const POOL_LIMITS = Object.freeze({ connectionLimit: 2, queueLimit: 16 });
+const PROVIDERS = ['line-login', 'line-messaging', 'openai'];
+const LIFF_ID = /^[0-9]{6,20}-[A-Za-z0-9]{4,32}$/;
+const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+// Codes that may appear in the one "disabled" log line; anything else is LINE_RUNTIME_FAILED.
+const LOGGED_CODES = new Set(['AUTH_NOT_READY', 'AUTH_CONFIG_INVALID', 'AUTH_SCHEMA_NOT_READY']);
+// The tables and columns the feature uses, checked in the authReadiness style.
+const REQUIRED_COLUMNS = Object.freeze({
+  line_account_links: [
+    'line_user_id',
+    'user_id',
+    'is_line_only',
+    'credential_generation',
+    'linked_at'
+  ],
+  line_link_changes: [
+    'id',
+    'line_user_id',
+    'from_user_id',
+    'to_user_id',
+    'moved_reservation_ids',
+    'created_at',
+    'expires_at',
+    'undone_at'
+  ],
+  line_order_tickets: ['id', 'line_user_id', 'product_id', 'quantity', 'expires_at', 'used_at'],
+  line_webhook_events: ['event_id', 'received_at'],
+  line_bot_messages: ['message_id', 'conversation_key', 'sent_at'],
+  assistant_conversations: ['id', 'conversation_key', 'role', 'content', 'created_at'],
+  asem_provider_health: ['provider', 'failures', 'open_until', 'probe_until', 'probe', 'epoch']
+});
+
+function coded(code, message, cause) {
+  const error = new Error(message, cause ? { cause } : undefined);
+  error.code = code;
+  return error;
+}
+
+function readSettings(line) {
+  const positive = (value) => Number.isSafeInteger(value) && value > 0;
+  if (
+    typeof line.liffId !== 'string' ||
+    !LIFF_ID.test(line.liffId) ||
+    typeof line.assistantModel !== 'string' ||
+    !MODEL.test(line.assistantModel) ||
+    !positive(line.assistantDailyLimit) ||
+    !positive(line.assistantMaxActive) ||
+    !positive(line.replyDeadlineMs)
+  ) {
+    throw fail('AUTH_NOT_READY');
+  }
+  return Object.freeze({
+    liffId: line.liffId,
+    liffAppUrl: liffAppUrl(line.liffAppUrl),
+    assistantModel: line.assistantModel,
+    assistantDailyLimit: line.assistantDailyLimit,
+    assistantMaxActive: line.assistantMaxActive,
+    replyDeadlineMs: line.replyDeadlineMs
+  });
+}
+
+// Secrets stay in this closure and in buildServices; they never reach process.env or the runtime.
+function readSecrets(line) {
+  const secrets = {
+    channelSecret: readSecretFile(line.channelSecretFile, SECRET_FORMATS.channelSecret),
+    channelAccessToken: readSecretFile(
+      line.channelAccessTokenFile,
+      SECRET_FORMATS.channelAccessToken
+    ),
+    loginChannelId: readSecretFile(line.loginChannelIdFile, SECRET_FORMATS.loginChannelId),
+    openAiKey: readSecretFile(line.openAiKeyFile, SECRET_FORMATS.openAiKey),
+    logHashKey: readSecretFile(line.logHashKeyFile, SECRET_FORMATS.logHashKey)
+  };
+  if (new Set(Object.values(secrets)).size !== Object.keys(secrets).length) {
+    throw fail('AUTH_NOT_READY');
+  }
+  return secrets;
+}
+
+async function verifyLineReadiness(database) {
+  const names = Object.keys(REQUIRED_COLUMNS);
+  const parameters = names.map(() => '?').join(',');
+  try {
+    const [columns] = await database.execute(
+      `SELECT TABLE_NAME AS tableName, COLUMN_NAME AS columnName FROM information_schema.COLUMNS
+      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (${parameters})`,
+      names
+    );
+    const present = new Set(columns.map((column) => column.tableName + '.' + column.columnName));
+    for (const [table, fields] of Object.entries(REQUIRED_COLUMNS)) {
+      if (fields.some((field) => !present.has(table + '.' + field))) throw new Error('missing');
+    }
+    const [tables] = await database.execute(
+      `SELECT TABLE_NAME AS tableName, ENGINE AS engine FROM information_schema.TABLES
+      WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN (${parameters})`,
+      names
+    );
+    if (names.some((name) => !tables.some((t) => t.tableName === name && t.engine === 'InnoDB'))) {
+      throw new Error('engine');
+    }
+  } catch (error) {
+    throw coded('AUTH_SCHEMA_NOT_READY', 'LINE assistant storage is not ready', error);
+  }
+}
+
+// Later tasks build the feature's services here and return them to be added to the runtime:
+// accounts (Tasks 7-9), tickets (Task 11), events (Tasks 15 and 17), assistant (Task 16), and a
+// real cleanup (Task 18). `secrets` holds channelSecret, channelAccessToken, loginChannelId,
+// openAiKey and logHashKey.
+function buildServices(/* runtime, secrets */) {
+  return {};
+}
+
+function writeLog(logger, level, line) {
+  try {
+    (logger?.[level] || logger?.log)?.call(logger, line);
+  } catch {
+    // Logging must not turn a feature failure into a startup failure.
+  }
+}
+
+async function createRuntime({ env, database, createPool, fetchImpl, build }, state) {
+  const line = env.line;
+  if (line.enabled === false) return null;
+  if (line.enabled !== true) throw fail('AUTH_NOT_READY');
+  if (env.auth?.localRefreshEnabled !== true) {
+    throw coded('AUTH_CONFIG_INVALID', 'LINE assistant needs local refresh');
+  }
+  const settings = readSettings(line);
+  const secrets = readSecrets(line);
+  await verifyLineReadiness(database);
+  state.pool = createPool({ ...env.database, ...POOL_LIMITS });
+  const pool = state.pool;
+  const withTransaction = createTransactionRunner(pool);
+  const adapterOptions = fetchImpl ? { fetchImpl } : {};
+  const runtime = {
+    settings,
+    pool,
+    withTransaction,
+    login: createLineLoginClient({ channelId: secrets.loginChannelId, ...adapterOptions }),
+    messaging: createLineMessagingClient({
+      accessToken: secrets.channelAccessToken,
+      ...adapterOptions
+    }),
+    breakers: Object.freeze(
+      Object.fromEntries(
+        PROVIDERS.map((provider) => [
+          provider,
+          createProviderBreaker({ withTransaction, provider })
+        ])
+      )
+    ),
+    admission: createProviderAdmission(settings.assistantMaxActive),
+    hashId: (lineUserId) => hashLineId(secrets.logHashKey, lineUserId),
+    cleanup: async () => 0
+  };
+  return Object.freeze(Object.assign(runtime, build(runtime, secrets)));
+}
+
+let current = null;
+let starting;
+
+// Builds the LINE feature once. Any failure turns off only this feature: one log line and null.
+// It never throws and makes no provider call.
+function initLineRuntime({
+  env = config,
+  database,
+  logger = console,
+  createPool = mysql.createPool,
+  fetchImpl,
+  buildServices: build = buildServices
+} = {}) {
+  if (starting) return starting;
+  starting = (async () => {
+    const state = {};
+    try {
+      current = await createRuntime({ env, database, createPool, fetchImpl, build }, state);
+      if (current) writeLog(logger, 'log', 'LINE assistant enabled');
+      return current;
+    } catch (error) {
+      current = null;
+      if (state.pool) {
+        try {
+          await state.pool.end();
+        } catch {
+          // The pool never served a request.
+        }
+      }
+      const code = LOGGED_CODES.has(error?.code) ? error.code : 'LINE_RUNTIME_FAILED';
+      writeLog(logger, 'warn', 'LINE assistant disabled: ' + code);
+      return null;
+    }
+  })();
+  return starting;
+}
+
+function requireLineRuntime() {
+  if (!current) throw applicationError('AUTH_NOT_READY', 'The LINE assistant is not available');
+  return current;
+}
+
+// Session renewal for netzero-line-liff: false unless the account service says exactly true.
+async function checkLineRefresh({ clientId, userId, tx } = {}) {
+  const accounts = current?.accounts;
+  if (typeof accounts?.checkRefresh !== 'function') return false;
+  return (await accounts.checkRefresh({ clientId, userId, tx })) === true;
+}
+
+module.exports = { initLineRuntime, requireLineRuntime, checkLineRefresh, verifyLineReadiness };

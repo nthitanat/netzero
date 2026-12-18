@@ -1,0 +1,454 @@
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+const SECRETS = {
+  channelSecretFile: '0123456789abcdef0123456789abcdef',
+  channelAccessTokenFile: 'TokenValue0123456789+/=._-TokenValue',
+  loginChannelIdFile: '1650000000',
+  openAiKeyFile: 'sk-OpenAiKeyValue0123456789_-abc',
+  logHashKeyFile: 'LogHashKeyValue_0123456789-abcdefghijklmnopqrs'
+};
+// The six LINE tables and the shared breaker table, with the columns the feature uses.
+const TABLES = {
+  line_account_links: [
+    'line_user_id',
+    'user_id',
+    'is_line_only',
+    'credential_generation',
+    'linked_at'
+  ],
+  line_link_changes: [
+    'id',
+    'line_user_id',
+    'from_user_id',
+    'to_user_id',
+    'moved_reservation_ids',
+    'created_at',
+    'expires_at',
+    'undone_at'
+  ],
+  line_order_tickets: ['id', 'line_user_id', 'product_id', 'quantity', 'expires_at', 'used_at'],
+  line_webhook_events: ['event_id', 'received_at'],
+  line_bot_messages: ['message_id', 'conversation_key', 'sent_at'],
+  assistant_conversations: ['id', 'conversation_key', 'role', 'content', 'created_at'],
+  asem_provider_health: ['provider', 'failures', 'open_until', 'probe_until', 'probe', 'epoch']
+};
+
+let dir;
+let files;
+beforeEach(() => {
+  jest.resetModules();
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'line-runtime-'));
+  files = {};
+  for (const [name, value] of Object.entries(SECRETS)) {
+    files[name] = path.join(dir, name);
+    fs.writeFileSync(files[name], value + '\n', { mode: 0o600 });
+  }
+});
+afterEach(() => {
+  fs.rmSync(dir, { recursive: true, force: true });
+  jest.restoreAllMocks();
+});
+
+const load = () => require('./lineRuntime');
+function makeEnv(line = {}, auth = { localRefreshEnabled: true }) {
+  return {
+    auth,
+    database: {
+      host: 'db.invalid',
+      user: 'app',
+      database: 'netzero',
+      connectionLimit: 10,
+      queueLimit: 60
+    },
+    line: {
+      enabled: true,
+      liffId: '2000000000-AbCdEfGh',
+      liffAppUrl: 'https://engagement.example.test/netzero/liff/',
+      ...files,
+      assistantModel: 'gpt-4.1-mini',
+      assistantDailyLimit: 2000,
+      assistantMaxActive: 8,
+      replyDeadlineMs: 25000,
+      ...line
+    }
+  };
+}
+function schemaDatabase(tables = TABLES) {
+  return {
+    execute: jest.fn(async (sql) => {
+      if (sql.includes('information_schema.COLUMNS')) {
+        return [
+          Object.entries(tables).flatMap(([tableName, columns]) =>
+            columns.map((columnName) => ({ tableName, columnName }))
+          )
+        ];
+      }
+      if (sql.includes('information_schema.TABLES')) {
+        return [Object.keys(tables).map((tableName) => ({ tableName, engine: 'InnoDB' }))];
+      }
+      throw new Error('unexpected query');
+    })
+  };
+}
+function fakePool() {
+  const connection = {
+    beginTransaction: jest.fn(async () => {}),
+    commit: jest.fn(async () => {}),
+    rollback: jest.fn(async () => {}),
+    release: jest.fn(),
+    destroy: jest.fn(),
+    execute: jest.fn(async () => [
+      [{ provider: 'x', failures: '[]', open_until: 0, probe_until: 0, probe: null, epoch: 0 }]
+    ])
+  };
+  return {
+    connection,
+    getConnection: jest.fn(async () => connection),
+    end: jest.fn(async () => {})
+  };
+}
+function makeLogger() {
+  const lines = [];
+  const record = (...args) => lines.push(args.map(String).join(' '));
+  return {
+    lines,
+    log: jest.fn(record),
+    info: jest.fn(record),
+    warn: jest.fn(record),
+    error: jest.fn(record)
+  };
+}
+async function boot({
+  env = makeEnv(),
+  database = schemaDatabase(),
+  pool = fakePool(),
+  fetchImpl = jest.fn()
+} = {}) {
+  const logger = makeLogger();
+  const createPool = jest.fn(() => pool);
+  const module = load();
+  const runtime = await module.initLineRuntime({ env, database, logger, createPool, fetchImpl });
+  return { runtime, logger, createPool, database, pool, fetchImpl, module };
+}
+function expectDisabled({ runtime, logger }, code) {
+  expect(runtime).toBeNull();
+  expect(logger.lines).toEqual(['LINE assistant disabled: ' + code]);
+}
+function expectNoSecretIn(text) {
+  for (const value of Object.values(SECRETS)) expect(text).not.toContain(value);
+  expect(text).not.toContain(dir);
+}
+
+test('disabled switch returns null without reading files', async () => {
+  const module = load();
+  const spies = ['openSync', 'readFileSync', 'statSync', 'readSync'].map((name) =>
+    jest.spyOn(fs, name)
+  );
+  const logger = makeLogger();
+  const database = schemaDatabase();
+  const createPool = jest.fn();
+  const runtime = await module.initLineRuntime({
+    env: makeEnv({ enabled: false }),
+    database,
+    logger,
+    createPool
+  });
+  expect(runtime).toBeNull();
+  expect(logger.lines).toEqual([]);
+  for (const spy of spies) {
+    expect(spy.mock.calls.filter(([file]) => String(file).startsWith(dir))).toEqual([]);
+  }
+  expect(database.execute).not.toHaveBeenCalled();
+  expect(createPool).not.toHaveBeenCalled();
+});
+
+test('an invalid switch value disables the feature with one line', async () => {
+  const result = await boot({ env: makeEnv({ enabled: null }) });
+  expectDisabled(result, 'AUTH_NOT_READY');
+  expect(result.database.execute).not.toHaveBeenCalled();
+});
+
+test('the feature needs local refresh', async () => {
+  const result = await boot({ env: makeEnv({}, { localRefreshEnabled: false }) });
+  expectDisabled(result, 'AUTH_CONFIG_INVALID');
+  expect(result.createPool).not.toHaveBeenCalled();
+});
+
+test('bad secret disables only the feature and logs one line without the value', async () => {
+  fs.writeFileSync(files.channelSecretFile, 'NOT-A-HEX-SECRET ' + SECRETS.openAiKeyFile);
+  const result = await boot();
+  expectDisabled(result, 'AUTH_NOT_READY');
+  expectNoSecretIn(result.logger.lines.join('\n'));
+  expect(result.logger.lines.join('\n')).not.toContain('NOT-A-HEX-SECRET');
+  expect(result.database.execute).not.toHaveBeenCalled();
+  expect(result.createPool).not.toHaveBeenCalled();
+});
+
+test('every secret file is checked', async () => {
+  for (const name of Object.keys(SECRETS)) {
+    jest.resetModules();
+    const result = await boot({ env: makeEnv({ [name]: path.join(dir, 'missing') }) });
+    expectDisabled(result, 'AUTH_NOT_READY');
+    expectNoSecretIn(result.logger.lines.join('\n'));
+  }
+});
+
+test('the same value in two secret files disables the feature', async () => {
+  fs.writeFileSync(files.channelAccessTokenFile, SECRETS.logHashKeyFile);
+  expectDisabled(await boot(), 'AUTH_NOT_READY');
+});
+
+test('bad settings disable the feature', async () => {
+  for (const line of [
+    { liffAppUrl: 'http://engagement.example.test/netzero/liff/' },
+    { liffAppUrl: 'https://engagement.example.test/netzero/' },
+    { liffAppUrl: '' },
+    { liffId: '' },
+    { liffId: 'not a liff id' },
+    { assistantModel: '' },
+    { assistantDailyLimit: 0 },
+    { assistantMaxActive: Number.NaN },
+    { replyDeadlineMs: -1 }
+  ]) {
+    jest.resetModules();
+    const result = await boot({ env: makeEnv(line) });
+    expectDisabled(result, 'AUTH_NOT_READY');
+    expect(result.database.execute).not.toHaveBeenCalled();
+  }
+});
+
+test('missing LINE tables disables the feature', async () => {
+  for (const missing of Object.keys(TABLES)) {
+    jest.resetModules();
+    const tables = { ...TABLES };
+    delete tables[missing];
+    const result = await boot({ database: schemaDatabase(tables) });
+    expectDisabled(result, 'AUTH_SCHEMA_NOT_READY');
+    expect(result.createPool).not.toHaveBeenCalled();
+  }
+  jest.resetModules();
+  const oneColumn = { ...TABLES, line_order_tickets: TABLES.line_order_tickets.slice(1) };
+  expectDisabled(await boot({ database: schemaDatabase(oneColumn) }), 'AUTH_SCHEMA_NOT_READY');
+});
+
+test('an unreachable database disables the feature instead of throwing', async () => {
+  const database = {
+    execute: jest.fn(async () => {
+      throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+    })
+  };
+  expectDisabled(await boot({ database }), 'AUTH_SCHEMA_NOT_READY');
+});
+
+test('initLineRuntime never throws, even when every dependency throws', async () => {
+  const thrower = () => {
+    throw new Error('boom ' + SECRETS.channelSecretFile);
+  };
+  const logger = { log: thrower, info: thrower, warn: thrower, error: thrower };
+  const { initLineRuntime } = load();
+  await expect(
+    initLineRuntime({ env: makeEnv(), database: { execute: thrower }, logger, createPool: thrower })
+  ).resolves.toBeNull();
+  jest.resetModules();
+  await expect(
+    load().initLineRuntime({
+      env: makeEnv(),
+      database: schemaDatabase(),
+      logger,
+      createPool: thrower
+    })
+  ).resolves.toBeNull();
+  jest.resetModules();
+  await expect(
+    load().initLineRuntime({ env: undefined, database: undefined, logger: undefined })
+  ).resolves.toBeNull();
+});
+
+test('a failure after the pool exists closes the pool', async () => {
+  const pool = fakePool();
+  const logger = makeLogger();
+  const runtime = await load().initLineRuntime({
+    env: makeEnv(),
+    database: schemaDatabase(),
+    logger,
+    createPool: () => pool,
+    buildServices: () => {
+      throw new Error('build failed');
+    }
+  });
+  expect(runtime).toBeNull();
+  expect(pool.end).toHaveBeenCalledTimes(1);
+  expect(logger.lines).toEqual(['LINE assistant disabled: LINE_RUNTIME_FAILED']);
+});
+
+test('secrets never reach process.env', async () => {
+  const before = Object.keys(process.env).sort();
+  const values = { ...process.env };
+  const { runtime } = await boot();
+  expect(runtime).not.toBeNull();
+  expect(Object.keys(process.env).sort()).toEqual(before);
+  expect(process.env).toEqual(values);
+  for (const value of Object.values(process.env)) expectNoSecretIn(String(value));
+});
+
+test('a working setup builds the runtime without calling any provider', async () => {
+  const result = await boot();
+  const { runtime, createPool, fetchImpl, logger } = result;
+  expect(runtime).not.toBeNull();
+  expect(fetchImpl).not.toHaveBeenCalled();
+  expect(createPool).toHaveBeenCalledTimes(1);
+  expect(createPool.mock.calls[0][0]).toMatchObject({
+    host: 'db.invalid',
+    connectionLimit: 2,
+    queueLimit: 16
+  });
+  expect(runtime.pool).toBe(result.pool);
+  expect(typeof runtime.withTransaction).toBe('function');
+  expect(typeof runtime.login.verifyIdToken).toBe('function');
+  expect(typeof runtime.messaging.reply).toBe('function');
+  expect(Object.keys(runtime.breakers).sort()).toEqual(['line-login', 'line-messaging', 'openai']);
+  expect(typeof runtime.admission).toBe('function');
+  expect(runtime.settings).toEqual({
+    liffId: '2000000000-AbCdEfGh',
+    liffAppUrl: 'https://engagement.example.test/netzero/liff/',
+    assistantModel: 'gpt-4.1-mini',
+    assistantDailyLimit: 2000,
+    assistantMaxActive: 8,
+    replyDeadlineMs: 25000
+  });
+  await expect(runtime.cleanup()).resolves.toBe(0);
+  expect(Object.isFrozen(runtime)).toBe(true);
+  expect(logger.lines).toEqual(['LINE assistant enabled']);
+  // No secret is reachable from the runtime's enumerable state.
+  const seen = new Set();
+  const walk = (value) => {
+    if (
+      value === null ||
+      (typeof value !== 'object' && typeof value !== 'function') ||
+      seen.has(value)
+    ) {
+      if (typeof value === 'string') expectNoSecretIn(value);
+      return;
+    }
+    seen.add(value);
+    for (const key of Object.keys(value)) walk(value[key]);
+  };
+  walk(runtime.settings);
+  walk(Object.fromEntries(Object.entries(runtime).filter(([key]) => key !== 'pool')));
+});
+
+test('hashId hashes a LINE id with the log-hash key', async () => {
+  const { runtime } = await boot();
+  const { hashLineId } = require('../security/logIdentifiers');
+  const lineUserId = 'U' + 'a'.repeat(32);
+  expect(runtime.hashId(lineUserId)).toBe(hashLineId(SECRETS.logHashKeyFile, lineUserId));
+  expect(runtime.hashId(lineUserId)).not.toContain(lineUserId);
+});
+
+test('breakers run on the dedicated pool, one row per provider', async () => {
+  const result = await boot();
+  await result.runtime.breakers.openai.permit();
+  const providers = result.pool.connection.execute.mock.calls.map(([, args]) => args?.[0]);
+  expect(providers).toContain('openai');
+  expect(result.database.execute).toHaveBeenCalledTimes(2);
+});
+
+test('the runtime is built once', async () => {
+  const result = await boot();
+  const again = await result.module.initLineRuntime({
+    env: makeEnv(),
+    database: schemaDatabase(),
+    logger: makeLogger(),
+    createPool: result.createPool
+  });
+  expect(again).toBe(result.runtime);
+  expect(result.createPool).toHaveBeenCalledTimes(1);
+});
+
+test('requireLineRuntime throws AUTH_NOT_READY when disabled', async () => {
+  const off = await boot({ env: makeEnv({ enabled: false }) });
+  expect(() => off.module.requireLineRuntime()).toThrow(
+    expect.objectContaining({ code: 'AUTH_NOT_READY', statusCode: 503 })
+  );
+  jest.resetModules();
+  expect(() => load().requireLineRuntime()).toThrow(
+    expect.objectContaining({ code: 'AUTH_NOT_READY' })
+  );
+  jest.resetModules();
+  const on = await boot();
+  expect(on.module.requireLineRuntime()).toBe(on.runtime);
+});
+
+test('checkLineRefresh is false when the feature is off or has no account service yet', async () => {
+  const input = { clientId: 'netzero-line-liff', userId: 7, tx: {} };
+  const off = await boot({ env: makeEnv({ enabled: false }) });
+  await expect(off.module.checkLineRefresh(input)).resolves.toBe(false);
+  jest.resetModules();
+  const on = await boot();
+  await expect(on.module.checkLineRefresh(input)).resolves.toBe(false);
+});
+
+test('checkLineRefresh asks the account service and accepts only true', async () => {
+  const checkRefresh = jest.fn(async () => true);
+  const logger = makeLogger();
+  const { initLineRuntime, checkLineRefresh } = load();
+  await initLineRuntime({
+    env: makeEnv(),
+    database: schemaDatabase(),
+    logger,
+    createPool: () => fakePool(),
+    buildServices: () => ({ accounts: { checkRefresh } })
+  });
+  const input = { clientId: 'netzero-line-liff', userId: 7, tx: {} };
+  await expect(checkLineRefresh(input)).resolves.toBe(true);
+  expect(checkRefresh).toHaveBeenCalledWith(input);
+  checkRefresh.mockResolvedValueOnce('yes');
+  await expect(checkLineRefresh(input)).resolves.toBe(false);
+});
+
+test('booting from env.js with a missing secret file resolves null with exactly one log line', async () => {
+  const keys = [
+    'LINE_ASSISTANT_ENABLED',
+    'LOCAL_REFRESH_ENABLED',
+    'LINE_LIFF_ID',
+    'NETZERO_LIFF_APP_URL',
+    'LINE_CHANNEL_SECRET_FILE',
+    'LINE_CHANNEL_ACCESS_TOKEN_FILE',
+    'LINE_LOGIN_CHANNEL_ID_FILE',
+    'OPENAI_API_KEY_FILE',
+    'LINE_LOG_HASH_KEY_FILE',
+    'ASSISTANT_MODEL'
+  ];
+  const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  Object.assign(process.env, {
+    LINE_ASSISTANT_ENABLED: 'true',
+    LOCAL_REFRESH_ENABLED: 'true',
+    LINE_LIFF_ID: '2000000000-AbCdEfGh',
+    NETZERO_LIFF_APP_URL: 'https://engagement.example.test/netzero/liff/',
+    LINE_CHANNEL_SECRET_FILE: path.join(dir, 'missing-channel-secret'),
+    LINE_CHANNEL_ACCESS_TOKEN_FILE: files.channelAccessTokenFile,
+    LINE_LOGIN_CHANNEL_ID_FILE: files.loginChannelIdFile,
+    OPENAI_API_KEY_FILE: files.openAiKeyFile,
+    LINE_LOG_HASH_KEY_FILE: files.logHashKeyFile,
+    ASSISTANT_MODEL: 'gpt-4.1-mini'
+  });
+  try {
+    for (const method of ['log', 'warn', 'error'])
+      jest.spyOn(console, method).mockImplementation(() => {});
+    const { initLineRuntime } = load();
+    jest.restoreAllMocks();
+    const logger = makeLogger();
+    const database = schemaDatabase();
+    const createPool = jest.fn(() => fakePool());
+    await expect(initLineRuntime({ database, logger, createPool })).resolves.toBeNull();
+    expect(logger.lines).toEqual(['LINE assistant disabled: AUTH_NOT_READY']);
+    expect(createPool).not.toHaveBeenCalled();
+  } finally {
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  }
+});
