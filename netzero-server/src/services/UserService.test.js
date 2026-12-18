@@ -1,4 +1,4 @@
-const { createPasswordUpdater } = require('./UserService');
+const { createPasswordUpdater, createContactUpdater } = require('./UserService');
 
 function fixture({ lineOnly = false, compare = true } = {}) {
   const observed = { userId: 7, isActive: true, credentialGeneration: 0, passwordHash: 'hash' };
@@ -47,4 +47,48 @@ test('an ordinary account still changes its password', async () => {
   await update(request);
   expect(users.updatePasswordHash).toHaveBeenCalledTimes(1);
   expect(userSessions.revokeForUser).toHaveBeenCalledTimes(1);
+});
+
+describe('updateContact', () => {
+  function contactFixture({ updated = true, found = true } = {}) {
+    const row = { userId: 7, firstName: 'A', phoneNumber: '0812345678', address: 'Bangkok' };
+    const users = {
+      updateById: jest.fn().mockResolvedValue(updated),
+      findById: jest.fn().mockResolvedValue(found ? row : null)
+    };
+    return { users, updateContact: createContactUpdater({ users }), row };
+  }
+
+  test('updates only phoneNumber and address for the actor and returns the user', async () => {
+    const { users, updateContact, row } = contactFixture();
+    const result = await updateContact({
+      actor: { userId: 7, role: 'user', client_id: 'netzero-line-liff' },
+      phoneNumber: '0812345678',
+      address: 'Bangkok',
+      userId: 99,
+      firstName: 'Mallory',
+      role: 'admin'
+    });
+    expect(users.updateById).toHaveBeenCalledTimes(1);
+    expect(users.updateById).toHaveBeenCalledWith(7, {
+      phoneNumber: '0812345678',
+      address: 'Bangkok'
+    });
+    expect(users.findById).toHaveBeenCalledWith(7);
+    expect(result).toBe(row);
+  });
+
+  test('accepts the id from either token field', async () => {
+    const { users, updateContact } = contactFixture();
+    await updateContact({ actor: { id: 5 }, phoneNumber: null, address: '' });
+    expect(users.updateById).toHaveBeenCalledWith(5, { phoneNumber: null, address: '' });
+  });
+
+  test('an account that is gone is NOT_FOUND and nothing is read back', async () => {
+    const { users, updateContact } = contactFixture({ updated: false });
+    await expect(
+      updateContact({ actor: { userId: 7 }, phoneNumber: '1', address: 'x' })
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(users.findById).not.toHaveBeenCalled();
+  });
 });

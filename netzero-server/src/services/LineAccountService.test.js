@@ -11,7 +11,8 @@ function setup({
   users = [],
   identity = {},
   sessionCreatedAt = NOW - 60,
-  reservations = []
+  reservations = [],
+  signInQuota
 } = {}) {
   const events = [];
   const tx = { execute: jest.fn() };
@@ -169,7 +170,8 @@ function setup({
     logger,
     clock: () => NOW,
     passwordHasher,
-    bcryptRounds: 4
+    bcryptRounds: 4,
+    ...(signInQuota && { signInQuota })
   });
   return {
     service,
@@ -271,6 +273,76 @@ describe('token verification', () => {
       'tx.begin'
     ]);
     expect(fixture.login.verifyIdToken).toHaveBeenCalledWith('token');
+  });
+});
+
+describe('per LINE id sign-in quota', () => {
+  test('the 11th sign-in in the window is AUTH_OVERLOADED and issues nothing', async () => {
+    const fixture = setup({ users: [buyer()], links: [linkTo(7)] });
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      await fixture.service.signIn({ idToken: 'token' });
+    }
+    fixture.sessions.issue.mockClear();
+    await expect(fixture.service.signIn({ idToken: 'token' })).rejects.toMatchObject({
+      code: 'AUTH_OVERLOADED'
+    });
+    expect(fixture.sessions.issue).not.toHaveBeenCalled();
+  });
+
+  test('automatic account creation counts against the same quota and creates nothing', async () => {
+    const quota = { take: jest.fn(() => false) };
+    const fixture = setup({ signInQuota: quota });
+    await expect(
+      fixture.service.createAutomaticAccount({ idToken: 'token' })
+    ).rejects.toMatchObject({
+      code: 'AUTH_OVERLOADED'
+    });
+    expect(fixture.users.insert).not.toHaveBeenCalled();
+    expect(fixture.links.insert).not.toHaveBeenCalled();
+    expect(quota.take).toHaveBeenCalledWith(LINE_ID);
+  });
+
+  test('the quota is checked after verification and keyed by the verified LINE id', async () => {
+    const quota = { take: jest.fn(() => true) };
+    const fixture = setup({ users: [buyer()], links: [linkTo(7)], signInQuota: quota });
+    quota.take.mockImplementation(() => {
+      fixture.events.push('quota.take');
+      return true;
+    });
+    await fixture.service.signIn({ idToken: 'token' });
+    expect(quota.take).toHaveBeenCalledWith(LINE_ID);
+    expect(fixture.events.indexOf('login.verify')).toBeLessThan(
+      fixture.events.indexOf('quota.take')
+    );
+  });
+
+  test('a token that fails verification never spends the quota', async () => {
+    const quota = { take: jest.fn(() => true) };
+    const fixture = setup({ signInQuota: quota });
+    fixture.login.verifyIdToken.mockRejectedValue(
+      Object.assign(new Error('bad'), { code: 'INVALID_GRANT' })
+    );
+    await expect(fixture.service.signIn({ idToken: 'forged' })).rejects.toMatchObject({
+      code: 'INVALID_GRANT'
+    });
+    expect(quota.take).not.toHaveBeenCalled();
+  });
+
+  test('another LINE id is not limited by the first one', async () => {
+    const fixture = setup({ users: [buyer()], links: [linkTo(7)] });
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      await fixture.service.signIn({ idToken: 'token' });
+    }
+    const other = 'U' + 'fedcba9876543210'.repeat(2);
+    fixture.login.verifyIdToken.mockResolvedValue({
+      lineUserId: other,
+      displayName: 'Other',
+      issuedAt: NOW - 10,
+      expiresAt: NOW + 600
+    });
+    await expect(fixture.service.signIn({ idToken: 'token' })).rejects.toMatchObject({
+      code: 'ACCOUNT_LINK_REQUIRED'
+    });
   });
 });
 

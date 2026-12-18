@@ -12,7 +12,11 @@ const { getSessionService } = require('./SessionService');
 const { createLineLinkService, maskAccount } = require('./LineLinkService');
 const { applicationError } = require('../errors/applicationError');
 const { CLIENT_IDS } = require('../security/clientPolicy');
+const { createKeyedQuota } = require('../config/keyedQuota');
 
+// Sign-ins and automatic accounts allowed per verified LINE id in the window (design 6.6).
+const SIGN_IN_LIMIT = 10;
+const SIGN_IN_WINDOW_MS = 10 * 60 * 1000;
 const DEFAULT_NAME = 'LINE user';
 const MAX_NAME = 100;
 const EMAIL_DOMAIN = 'line-users.invalid';
@@ -73,7 +77,8 @@ function createLineAccountService({
   logger = console,
   clock = () => Math.floor(Date.now() / 1000),
   passwordHasher = bcrypt,
-  bcryptRounds = config.auth.bcryptSaltRounds
+  bcryptRounds = config.auth.bcryptSaltRounds,
+  signInQuota = createKeyedQuota({ limit: SIGN_IN_LIMIT, windowMs: SIGN_IN_WINDOW_MS })
 } = {}) {
   const sessionService = () => sessions || getSessionService();
 
@@ -151,8 +156,16 @@ function createLineAccountService({
     });
   }
 
+  // Counted after verification, so only a proven LINE id spends (or is limited by) its quota.
+  function takeSignIn(lineUserId) {
+    if (!signInQuota.take(lineUserId)) {
+      throw applicationError('AUTH_OVERLOADED', 'Too many sign-in attempts. Try again later');
+    }
+  }
+
   async function signIn({ idToken }) {
     const { lineUserId } = await verify(idToken);
+    takeSignIn(lineUserId);
     return signInVerified(lineUserId);
   }
 
@@ -168,6 +181,7 @@ function createLineAccountService({
   async function createAutomaticAccount({ idToken }) {
     const identity = await verify(idToken);
     const { lineUserId } = identity;
+    takeSignIn(lineUserId);
     if (await hasCurrentLink(lineUserId)) throw conflict();
     // The password is random and thrown away, so the account can never sign in with one.
     const passwordHash = await passwordHasher.hash(

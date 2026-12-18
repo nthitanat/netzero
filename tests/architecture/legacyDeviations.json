@@ -3,7 +3,6 @@
   {"file": "netzero-server/src/config/authProfiles.js", "rule": "format", "detail": "652c7b68c3c97427b669d67e8d5b4f633e6878785543851d2cec6d1deebc112a", "wave": 4},
   {"file": "netzero-server/src/config/authReadiness.js", "rule": "format", "detail": "fb9767bef23c9a75f67e1083e1d4bec3621dd097eb6293391a9edc40a786977b", "wave": 4},
   {"file": "netzero-server/src/config/federation.js", "rule": "format", "detail": "9b2f65763bce449f5918392904558376509838f1280ed49eff3686041b47897e", "wave": 4},
-  {"file": "netzero-server/src/controllers/AuthController.js", "rule": "format", "detail": "509e5805a7a7a8f5add47985ba3f06a6ff347f661d34e9973bb37cb002fcb550", "wave": 4},
   {"file": "netzero-server/src/controllers/GlocalController.js", "rule": "resource-stem", "detail": "src/services/GlocalCheckinService.js", "wave": 5},
   {"file": "netzero-server/src/controllers/ProductReservationController.js", "rule": "resource-stem", "detail": "src/services/ReservationService.js", "wave": 3},
   {"file": "netzero-server/src/controllers/SurveyController.js", "rule": "format", "detail": "e138b5c010257172fc3047427f374bb96bfd8697a3a007b3842bb7dddc9b2b9e", "wave": 5},

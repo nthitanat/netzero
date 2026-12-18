@@ -114,7 +114,10 @@ const config = {
     glocalSessionMax: Number(getEnvVar('GLOCAL_SESSION_RATE_LIMIT_MAX', '600')),
     imageMax: Number(getEnvVar('IMAGE_RATE_LIMIT_MAX', '2000')),
     authWindowMs: Number(getEnvVar('AUTH_RATE_LIMIT_WINDOW_MS', '900000')),
-    authMax: Number(getEnvVar('AUTH_RATE_LIMIT_MAX_REQUESTS', '5'))
+    authMax: Number(getEnvVar('AUTH_RATE_LIMIT_MAX_REQUESTS', '5')),
+    lineWindowMs: Number(getEnvVar('LINE_RATE_LIMIT_WINDOW_MS', '900000')),
+    lineAuthMax: Number(getEnvVar('LINE_AUTH_RATE_LIMIT_MAX_REQUESTS', '60')),
+    lineTicketMax: Number(getEnvVar('LINE_TICKET_RATE_LIMIT_MAX_REQUESTS', '120'))
   },
 
   survey: {

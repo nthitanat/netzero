@@ -76,6 +76,7 @@ const glocalSessionLimiter = rateLimit({
 });
 
 module.exports = {
+  createLimiter,
   apiLimiter,
   catalogLimiter,
   imageLimiter,
