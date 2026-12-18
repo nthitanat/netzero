@@ -163,8 +163,8 @@ async function createReservation({ actor, data }, context) {
     }
     const usesListedPrice =
       product.type === 'market' || getClientPolicy(actor.client_id)?.usesListedPrice === true;
-    // Buyer-only sessions always pay the listed price, whatever price the page sent.
-    if (!buyerOnly && usesListedPrice && Number(product.price) !== Number(data.reservedUnitPrice)) {
+    // Buyer-only sessions reserve market products only, so they always get this check too.
+    if (usesListedPrice && Number(product.price) !== Number(data.reservedUnitPrice)) {
       throw applicationError(
         'CONFLICT',
         'The product price changed. Reload the product before reserving.'

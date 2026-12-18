@@ -390,10 +390,23 @@ describe('LINE (buyer-only) reservations', () => {
     expect(withTransaction).toHaveBeenCalledTimes(1);
   });
 
-  test('sent price is ignored for LINE', async () => {
+  test('LINE reservation with a stale price gets the price-changed conflict and reserves nothing', async () => {
+    await expect(
+      Service.createReservation({
+        actor: lineCustomer,
+        data: { ...lineInput, reservedUnitPrice: 1 }
+      })
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: 'The product price changed. Reload the product before reserving.'
+    });
+    expect(Reservation.insert).not.toHaveBeenCalled();
+  });
+
+  test('a LINE reservation at the listed price stores the listed value', async () => {
     await Service.createReservation({
       actor: lineCustomer,
-      data: { ...lineInput, reservedUnitPrice: 1 }
+      data: { ...lineInput, reservedUnitPrice: 15 }
     });
     expect(Reservation.insert).toHaveBeenCalledWith(
       expect.objectContaining({ reservedUnitPrice: '15.00', customerId: 9 }),

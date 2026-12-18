@@ -326,18 +326,32 @@ test(
       }
     });
 
-    await t.test('sent price is ignored for LINE', async () => {
-      const buyer = await seedBuyer();
-      const priced = await seedProduct(sellerId, { price: 75 });
-      const { ticketId } = await tickets.createTicket({
-        lineUserId: buyer.lineUserId,
-        productId: priced,
-        quantity: 1
-      });
-      await reserve(buyer.actor, priced, ticketId, { reservedUnitPrice: 1 });
-      const [stored] = await reservationsOf(buyer.userId);
-      assert.equal(Number(stored.price), 75);
-    });
+    await t.test(
+      'LINE reservation with a stale price gets the price-changed conflict and reserves nothing',
+      async () => {
+        const buyer = await seedBuyer();
+        const priced = await seedProduct(sellerId, { price: 75 });
+        const { ticketId } = await tickets.createTicket({
+          lineUserId: buyer.lineUserId,
+          productId: priced,
+          quantity: 1
+        });
+        await assert.rejects(
+          reserve(buyer.actor, priced, ticketId, { reservedUnitPrice: 1 }),
+          (error) =>
+            error.code === 'CONFLICT' &&
+            error.message === 'The product price changed. Reload the product before reserving.'
+        );
+        assert.deepEqual(await reservationsOf(buyer.userId), []);
+        // All or nothing: the conflict did not spend the ticket.
+        assert.equal((await ticketRow(ticketId)).used_at, null);
+        // At the listed price the same ticket reserves, and the listed value is stored.
+        await reserve(buyer.actor, priced, ticketId, { reservedUnitPrice: 75 });
+        const [stored] = await reservationsOf(buyer.userId);
+        assert.equal(Number(stored.price), 75);
+        assert.equal(Number((await ticketRow(ticketId)).used_at), now);
+      }
+    );
 
     await t.test('sixth pending reservation is refused', async () => {
       const buyer = await seedBuyer();
