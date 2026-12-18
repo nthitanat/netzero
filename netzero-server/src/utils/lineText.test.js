@@ -1,11 +1,30 @@
-const { capText, stripLinks, conversationKey } = require('./lineText');
+const { capText, capUnits, stripLinks, conversationKey } = require('./lineText');
 
 describe('capText', () => {
   test('text is capped by code points with an ellipsis', () => {
-    expect(capText('abcdef', 3)).toBe('abc…');
+    expect(capText('abcdef', 3)).toBe('ab…');
     expect(capText('abc', 3)).toBe('abc');
-    expect(capText('😀😀😀😀', 2)).toBe('😀😀…');
-    expect([...capText('x'.repeat(5000))]).toHaveLength(1001);
+    expect(capText('😀😀😀😀', 3)).toBe('😀😀…');
+    expect(capText('abc', 0)).toBe('');
+  });
+
+  test('the result never exceeds the cap, ellipsis included', () => {
+    for (const n of [1, 2, 40, 1000]) {
+      expect([...capText('x'.repeat(5000), n)].length).toBeLessThanOrEqual(n);
+    }
+    expect([...capText('x'.repeat(5000))]).toHaveLength(1000);
+  });
+
+  test('capUnits counts UTF-16 units and never splits a pair', () => {
+    for (const n of [1, 2, 3, 10, 400]) {
+      for (const text of ['😀'.repeat(300), 'a😀'.repeat(300), 'x'.repeat(900)]) {
+        const out = capUnits(text, n);
+        expect(out.length).toBeLessThanOrEqual(n);
+        expect(out).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
+      }
+    }
+    expect(capUnits('abc', 3)).toBe('abc');
+    expect(capUnits(undefined, 3)).toBe('');
   });
 
   test('non-strings become empty text', () => {
@@ -43,6 +62,59 @@ describe('stripLinks', () => {
     expect(stripLinks('visit www.netzero.example/x', ['www.netzero.example'])).toContain(
       'www.netzero.example/x'
     );
+  });
+
+  test('other schemes, protocol-relative and malformed links are removed', () => {
+    for (const bad of [
+      'line://ti/p/@evil',
+      'mailto:x@evil.com',
+      'tel:+66812345678',
+      'ftp://evil.com/x',
+      'javascript:alert(1)',
+      'data:text/html;base64,AAAA',
+      'custom-app+v1://open?x=1',
+      '//evil.com/pay',
+      'https:/evil.com',
+      'https:evil.com',
+      'https:\\\\evil.com',
+      'see/www.evil.com'
+    ]) {
+      const out = stripLinks(`before ${bad} after`, allowed);
+      expect(out).toContain('before');
+      expect(out).toContain('after');
+      expect(out).toContain('[link removed]');
+      expect(out).not.toMatch(/evil|alert|66812345678|ti\/p|AAAA|open\?x/);
+    }
+    // an allowed host written with a malformed scheme is still removed
+    expect(stripLinks('https:/netzero.example/a', allowed)).not.toContain('netzero.example');
+  });
+
+  test('bare domains LINE would auto-link are removed unless allowed', () => {
+    expect(stripLinks('evil.com/pay', allowed)).not.toContain('evil.com');
+    expect(stripLinks('Pay at EVIL.com now', allowed)).toBe('Pay at [link removed] now');
+    expect(stripLinks('Pay at a.b.evil.co.th:8080/x?y=1.', allowed)).toBe('Pay at [link removed].');
+    expect(stripLinks('ติดต่อ evil.com ได้เลย', allowed)).toBe('ติดต่อ [link removed] ได้เลย');
+    expect(stripLinks('ติดต่อevil.com', allowed)).toBe('ติดต่อ[link removed]');
+    expect(stripLinks('mail x@evil.com', allowed)).not.toContain('evil.com');
+    expect(stripLinks('netzero.example/p/1 and NetZero.Example', allowed)).toBe(
+      'netzero.example/p/1 and NetZero.Example'
+    );
+    expect(stripLinks('x.netzero.example', allowed)).toBe('[link removed]');
+  });
+
+  test('ordinary text is not mangled', () => {
+    for (const ok of [
+      'Price ฿1.50 per kg',
+      '3.5kg of rice, i.e. fresh, e.g. today.',
+      'Open 9.30-17.00 on Mon.',
+      'Version 2.0.1 costs 1,200.50',
+      'ราคา 120.50 บาท ขอบคุณค่ะ',
+      'Done. Next item: rice',
+      'Ratio 3:1 and note:x',
+      'a/b and c//d'
+    ]) {
+      expect(stripLinks(ok, allowed)).toBe(ok);
+    }
   });
 
   test('unparsable links and missing allow-lists remove every link', () => {

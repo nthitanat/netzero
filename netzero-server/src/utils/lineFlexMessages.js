@@ -1,4 +1,4 @@
-const { capText } = require('./lineText');
+const { capText, capUnits } = require('./lineText');
 
 // Pure builders for LINE messages. No I/O: callers pass products, reservations and a ticket
 // function. Reserve and manage buttons carry only an opaque ticket or change id, never a LINE id.
@@ -96,7 +96,7 @@ function buildProductCarousel(products, { liffBase, ticketFor, max = SEARCH_CAP 
   const built = shown.map((product) => productBubble(product, { liffBase, ticketFor }));
   return {
     type: 'flex',
-    altText: capText(`Products: ${built.map((item) => item.name).join(', ')}`, ALT_TEXT_MAX),
+    altText: capUnits(`Products: ${built.map((item) => item.name).join(', ')}`, ALT_TEXT_MAX),
     contents: { type: 'carousel', contents: built.map((item) => item.bubble) }
   };
 }
@@ -104,7 +104,7 @@ function buildProductCarousel(products, { liffBase, ticketFor, max = SEARCH_CAP 
 function singleBubbleMessage(altText, body, button) {
   return {
     type: 'flex',
-    altText: capText(altText, ALT_TEXT_MAX),
+    altText: capUnits(altText, ALT_TEXT_MAX),
     contents: {
       type: 'bubble',
       body: { type: 'box', layout: 'vertical', contents: body },

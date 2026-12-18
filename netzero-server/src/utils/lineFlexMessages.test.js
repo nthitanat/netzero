@@ -81,18 +81,35 @@ describe('buildProductCarousel', () => {
     for (const bubble of msg.contents.contents) expect(bubble).not.toHaveProperty('hero');
   });
 
-  test('names are capped at 40 and altText at 400', () => {
-    const long = 'n'.repeat(500);
-    const msg = buildProductCarousel(
-      many(5).map((p) => ({ ...p, name: long })),
-      {
-        liffBase: LIFF,
-        ticketFor
-      }
-    );
-    expect([...msg.altText].length).toBeLessThanOrEqual(400);
+  test('names never exceed 40 characters, ellipsis included', () => {
+    const msg = buildProductCarousel([product(1, { name: 'n'.repeat(500) })], {
+      liffBase: LIFF,
+      ticketFor
+    });
     const nameText = msg.contents.contents[0].body.contents[0].text;
-    expect([...nameText].length).toBeLessThanOrEqual(41);
+    expect([...nameText]).toHaveLength(40);
+    expect(nameText.endsWith('…')).toBe(true);
+  });
+
+  test('altText never exceeds 400 UTF-16 units, even for a full catalog of long names', () => {
+    for (const name of ['n'.repeat(500), '😀'.repeat(200), 'ก'.repeat(100) + '😀'.repeat(30)]) {
+      const msg = buildProductCarousel(
+        many(10).map((p) => ({ ...p, name })),
+        {
+          liffBase: LIFF,
+          ticketFor,
+          max: 10
+        }
+      );
+      expect(msg.contents.contents).toHaveLength(10);
+      expect(msg.altText.length).toBeLessThanOrEqual(400);
+      expect(msg.altText.length).toBeGreaterThan(390);
+      expect(msg.altText.endsWith('…')).toBe(true);
+      // never ends in half of a surrogate pair
+      expect(msg.altText).not.toMatch(/[\ud800-\udbff]…$/);
+    }
+    const short = buildProductCarousel([product(1)], { liffBase: LIFF, ticketFor });
+    expect(short.altText).toBe('Products: Product 1');
   });
 
   test('a product without a ticket gets no Reserve button; no products gives null', () => {

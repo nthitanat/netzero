@@ -1,15 +1,52 @@
 // Pure text helpers for LINE messages. No I/O.
 
-const LINK_PATTERN = /(?:https?:\/\/|(?<![\w@./-])www\.)[^\s<>"'`)\]]+/gi;
-const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
+const ELLIPSIS = '…';
 const REMOVED_LINK = '[link removed]';
+const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
+const LINK_BODY = '[^\\s<>"\'`)\\]]';
+// Schemes that LINE or the phone turn into tappable actions even without "//".
+const OPAQUE_SCHEMES =
+  'mailto|tel|sms|smsto|line|javascript|data|vbscript|file|about|blob|intent|market|geo|callto|' +
+  'skype|facetime|whatsapp|tg|viber|weixin|fb|ftp|sftp|ws|wss';
 
-// Cuts to `maxChars` code points (not UTF-16 units, so emoji and Thai marks are not split) and
-// appends an ellipsis when something was cut.
+// One pass, leftmost match, so an allowed URL is consumed whole before anything inside it is seen.
+const LINK_PATTERN = new RegExp(
+  [
+    // http(s) in any shape, including malformed "https:/host" and "https:host".
+    `(?<web>(?<![\\w+.-])https?:[\\\\/]*${LINK_BODY}+)`,
+    // any other scheme://, or a known scheme: without slashes.
+    `(?<other>(?<![\\w+.-])[a-z][a-z0-9+.-]*:\\/\\/${LINK_BODY}*)`,
+    `(?<opaque>(?<![\\w+.-])(?:${OPAQUE_SCHEMES}):${LINK_BODY}+)`,
+    // protocol-relative "//host/path".
+    `(?<relative>(?<![:\\w/.])\\/\\/${LINK_BODY}+)`,
+    // bare host: labels, a dot, a 2+ letter TLD, then optional port and path.
+    '(?<host>(?<![\\w.-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,}' +
+      `(?::\\d{1,5})?(?:[/?#]${LINK_BODY}*)?(?![\\w-]))`
+  ].join('|'),
+  'gi'
+);
+
+// Never returns more than `maxChars` code points, the ellipsis included.
 function capText(text, maxChars = 1000) {
   if (typeof text !== 'string') return '';
   const points = Array.from(text);
-  return points.length <= maxChars ? text : `${points.slice(0, maxChars).join('')}…`;
+  if (points.length <= maxChars) return text;
+  if (maxChars < 1) return '';
+  return `${points.slice(0, maxChars - 1).join('')}${ELLIPSIS}`;
+}
+
+// LINE may count an astral character (emoji) as two characters, so this limit is in UTF-16 code
+// units. The result, ellipsis included, never exceeds `maxUnits`.
+function capUnits(text, maxUnits) {
+  if (typeof text !== 'string') return '';
+  if (text.length <= maxUnits) return text;
+  if (maxUnits < 1) return '';
+  let out = '';
+  for (const point of Array.from(text)) {
+    if (out.length + point.length > maxUnits - ELLIPSIS.length) break;
+    out += point;
+  }
+  return `${out}${ELLIPSIS}`;
 }
 
 function allowedHostSet(allowedHosts) {
@@ -20,8 +57,16 @@ function allowedHostSet(allowedHosts) {
   );
 }
 
-function isAllowedLink(token, allowed) {
-  const absolute = /^www\./i.test(token) ? `https://${token}` : token;
+function isAllowedLink(token, kind, allowed) {
+  let absolute = token;
+  if (kind === 'web') {
+    // Only a well-formed "scheme://host" can be allowed; "https:/host" and "https:\\host" cannot.
+    if (!/^https?:\/\/[^\s/\\]/i.test(token)) return false;
+  } else if (kind === 'host') {
+    absolute = `https://${token}`;
+  } else {
+    return false;
+  }
   try {
     const url = new URL(absolute);
     // A user-info part is a classic disguise ("https://allowed.example@evil.test").
@@ -32,16 +77,20 @@ function isAllowedLink(token, allowed) {
   }
 }
 
-// Keeps http(s) links whose host is exactly in `allowedHosts` (case-insensitive) and replaces
-// every other http(s) or bare "www." link with a marker. The allow-list is exact: subdomains and
-// look-alike hosts are not allowed unless listed.
+// Keeps links whose host is exactly in `allowedHosts` (case-insensitive) and replaces every other
+// link-like token with a marker: http(s) URLs, any other scheme (line:, mailto:, tel:, ftp://, ...),
+// protocol-relative "//host", malformed "https:/host", and bare "host.tld" or "www." text that LINE
+// would auto-link. The allow-list is exact: subdomains and look-alike hosts need their own entry.
 function stripLinks(text, allowedHosts) {
   if (typeof text !== 'string') return '';
   const allowed = allowedHostSet(allowedHosts);
-  return text.replace(LINK_PATTERN, (match) => {
+  return text.replace(LINK_PATTERN, (...args) => {
+    const match = args[0];
+    const groups = args[args.length - 1];
+    const kind = Object.keys(groups).find((name) => groups[name] !== undefined);
     const trailing = (match.match(TRAILING_PUNCTUATION) || [''])[0];
     const token = trailing ? match.slice(0, -trailing.length) : match;
-    return isAllowedLink(token, allowed) ? match : `${REMOVED_LINK}${trailing}`;
+    return isAllowedLink(token, kind, allowed) ? match : `${REMOVED_LINK}${trailing}`;
   });
 }
 
@@ -60,4 +109,4 @@ function conversationKey({ sourceType, groupId, userId } = {}) {
   throw new Error('Unknown LINE source type');
 }
 
-module.exports = { capText, stripLinks, conversationKey };
+module.exports = { capText, capUnits, stripLinks, conversationKey };
