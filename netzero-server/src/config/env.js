@@ -117,7 +117,10 @@ const config = {
     authMax: Number(getEnvVar('AUTH_RATE_LIMIT_MAX_REQUESTS', '5')),
     lineWindowMs: Number(getEnvVar('LINE_RATE_LIMIT_WINDOW_MS', '900000')),
     lineAuthMax: Number(getEnvVar('LINE_AUTH_RATE_LIMIT_MAX_REQUESTS', '60')),
-    lineTicketMax: Number(getEnvVar('LINE_TICKET_RATE_LIMIT_MAX_REQUESTS', '120'))
+    lineTicketMax: Number(getEnvVar('LINE_TICKET_RATE_LIMIT_MAX_REQUESTS', '120')),
+    // One budget for all LINE webhook deliveries, spent only after the signature check.
+    lineWebhookWindowMs: Number(getEnvVar('LINE_WEBHOOK_RATE_LIMIT_WINDOW_MS', '60000')),
+    lineWebhookMax: Number(getEnvVar('LINE_WEBHOOK_RATE_LIMIT_MAX_REQUESTS', '1200'))
   },
 
   survey: {

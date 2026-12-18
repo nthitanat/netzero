@@ -9,6 +9,7 @@ const { createProviderBreaker } = require('../services/ProviderBreaker');
 const { createLineAccountService } = require('../services/LineAccountService');
 const { createLineOrderTicketService } = require('../services/LineOrderTicketService');
 const { hashLineId } = require('../security/logIdentifiers');
+const { createLineSignatureVerifier } = require('../security/lineSignature');
 const { applicationError, authenticationError: fail } = require('../errors/applicationError');
 
 // The assistant's own pool, so it can never exhaust the main pool (design 6.11).
@@ -222,6 +223,8 @@ async function createRuntime({ env, database, createPool, fetchImpl, build }, st
     ),
     admission: createProviderAdmission(settings.assistantMaxActive),
     hashId: (lineUserId) => hashLineId(secrets.logHashKey, lineUserId),
+    // The webhook's signature check (Task 14); the channel secret stays in its closure.
+    verifySignature: createLineSignatureVerifier(secrets.channelSecret),
     cleanup: async () => 0
   };
   return Object.freeze(Object.assign(runtime, readServices(build(runtime, secrets))));
@@ -274,6 +277,12 @@ function requireLineRuntime() {
   return current;
 }
 
+// The webhook signature checker, or null while the feature is off (the webhook then answers 200
+// and ignores the delivery).
+function getLineWebhookVerifier() {
+  return typeof current?.verifySignature === 'function' ? current.verifySignature : null;
+}
+
 // Session renewal for netzero-line-liff: false unless the account service says exactly true.
 async function checkLineRefresh({ clientId, userId, tx } = {}) {
   const accounts = current?.accounts;
@@ -281,4 +290,10 @@ async function checkLineRefresh({ clientId, userId, tx } = {}) {
   return (await accounts.checkRefresh({ clientId, userId, tx })) === true;
 }
 
-module.exports = { initLineRuntime, requireLineRuntime, checkLineRefresh, verifyLineReadiness };
+module.exports = {
+  initLineRuntime,
+  requireLineRuntime,
+  getLineWebhookVerifier,
+  checkLineRefresh,
+  verifyLineReadiness
+};

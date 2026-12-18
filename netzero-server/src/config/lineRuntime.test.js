@@ -570,3 +570,19 @@ test('booting from env.js with a missing secret file resolves null with exactly 
     }
   }
 });
+
+test('the webhook verifier checks signatures with the channel secret and is null when off', async () => {
+  const { createHmac } = require('node:crypto');
+  const off = await boot({ env: makeEnv({ enabled: false }) });
+  expect(off.runtime).toBeNull();
+  expect(off.module.getLineWebhookVerifier()).toBeNull();
+
+  jest.resetModules();
+  const { module } = await boot();
+  const verify = module.getLineWebhookVerifier();
+  const body = Buffer.from('{"destination":"U","events":[]}');
+  const sign = (secret) => createHmac('sha256', secret).update(body).digest('base64');
+  expect(verify(body, sign(SECRETS.channelSecretFile))).toBe(true);
+  expect(verify(body, sign(SECRETS.logHashKeyFile))).toBe(false);
+  expect(Object.keys(verify)).toEqual([]);
+});

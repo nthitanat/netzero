@@ -12,6 +12,8 @@ netzero-server
   BOOTSTRAP | use notFound
   BOOTSTRAP | use errorHandler
   OPTIONS * | server.js | cors(corsOptions)
+  POST /api/v1/line/webhook | src/routes/lineWebhookRoutes.js | lineWebhookTransport -> lineWebhookLimiter -> validateRequest({ body: webhookBody }) -> asyncHandler(LineWebhookController.receive)
+  POST /api/v1/line/webhook | src/routes/lineWebhookRoutes.js | lineWebhookLimiter -> asyncHandler(LineWebhookController.ignore)
   GET /health | src/routes/systemRoutes.js | asyncHandler(SystemController.getHealth)
   GET / | src/routes/systemRoutes.js | asyncHandler(SystemController.getApiInfo)
   GET /db-test | src/routes/systemRoutes.js | privateNoStore -> asyncHandler(SystemController.checkDatabase)

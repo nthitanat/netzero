@@ -21,6 +21,7 @@ const eventRoutes = require('./src/routes/eventRoutes');
 const connectionRoutes = require('./src/routes/connectionRoutes');
 const lineAuthRoutes = require('./src/routes/lineAuthRoutes');
 const lineRoutes = require('./src/routes/lineRoutes');
+const lineWebhookRoutes = require('./src/routes/lineWebhookRoutes');
 const authRoutes = require('./src/routes/authRoutes');
 const userRoutes = require('./src/routes/userRoutes');
 const userEventRoutes = require('./src/routes/userEventRoutes');
@@ -87,6 +88,10 @@ app.use(
   })
 );
 
+// The LINE webhook reads its own raw body (64 KB) to check the signature, so it mounts before
+// the JSON parser.
+app.use(`${apiPrefix}/${apiVersion}/line/webhook`, lineWebhookRoutes);
+
 // Body parsing middleware
 app.use(express.json({ limit: config.bodyLimit }));
 app.use(express.urlencoded({ extended: true, limit: config.bodyLimit }));
@@ -104,7 +109,7 @@ app.use('/', systemRoutes);
 // API Routes
 app.use(`${apiPrefix}/${apiVersion}/events`, eventRoutes);
 app.use(`${apiPrefix}/${apiVersion}/connection`, connectionRoutes);
-// LINE sign-in mounts before the general auth router; the webhook mounts separately (Task 14).
+// LINE sign-in mounts before the general auth router; the webhook mounts before body parsing.
 app.use(`${apiPrefix}/${apiVersion}/auth/line`, lineAuthRoutes);
 app.use(`${apiPrefix}/${apiVersion}/auth`, authRoutes);
 app.use(`${apiPrefix}/${apiVersion}/users`, userRoutes);
