@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { productsService } from "../../api";
+import { sortCategories } from "../../utils/productCategories";
 
 const useMarketplace = (type = "market") => {
   const [state, setState] = useState({
@@ -191,7 +192,7 @@ const useMarketplace = (type = "market") => {
           offset += page.length;
         } while (page.length === pageSize);
         
-        const uniqueCategories = [...new Set(allProducts.map(product => product.category))];
+        const uniqueCategories = sortCategories(allProducts.map(product => product.category));
         const uniqueRegions = [...new Set(allProducts.map(product => product.address || 'Unknown'))];
         
         // Get advertisements

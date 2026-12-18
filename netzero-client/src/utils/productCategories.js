@@ -17,3 +17,15 @@ export const categoryLabel = (code) => {
   const found = PRODUCT_CATEGORIES.find((category) => category.value === code);
   return found ? found.label : code;
 };
+
+/**
+ * Unique category values in the table's order (PRODUCT_CATEGORIES);
+ * unknown values come last, in first-seen order.
+ */
+export const sortCategories = (codes) => {
+  const rank = (code) => {
+    const index = PRODUCT_CATEGORIES.findIndex((category) => category.value === code);
+    return index === -1 ? PRODUCT_CATEGORIES.length : index;
+  };
+  return [...new Set(codes)].sort((a, b) => rank(a) - rank(b));
+};

@@ -3,6 +3,7 @@ import styles from "./AddProductToEventDialog.module.scss";
 import useAddProductToEventDialog from "./useAddProductToEventDialog";
 import AddProductToEventDialogHandler from "./AddProductToEventDialogHandler";
 import { GoogleIcon } from "../../common";
+import { productsService } from "../../../api";
 
 export default function AddProductToEventDialog({
   isOpen = false,
@@ -282,9 +283,9 @@ export default function AddProductToEventDialog({
                       />
                       <span className={styles.PriceUnit}>บาท</span>
                     </div>
-                    {product?.price && (
+                    {(product?.price_on_request || product?.price > 0) && (
                       <small className={styles.HelperText}>
-                        ราคาปกติ: {product.price} บาท
+                        ราคาปกติ: {productsService.formatProductPrice(product)}
                       </small>
                     )}
                   </div>

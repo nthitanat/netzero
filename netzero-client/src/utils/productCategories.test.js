@@ -1,4 +1,4 @@
-import { PRODUCT_CATEGORIES, categoryLabel } from './productCategories';
+import { PRODUCT_CATEGORIES, categoryLabel, sortCategories } from './productCategories';
 
 test('lists the 7 category codes in order with Thai labels', () => {
   expect(PRODUCT_CATEGORIES).toEqual([
@@ -19,4 +19,9 @@ test('maps a code to its Thai label', () => {
 test('returns an unknown value unchanged', () => {
   expect(categoryLabel('ผักผลไม้')).toBe('ผักผลไม้');
   expect(categoryLabel(undefined)).toBeUndefined();
+});
+
+test('sorts unique categories in table order with unknown values last', () => {
+  expect(sortCategories(['other', 'ผักผลไม้', 'herb', 'other', 'fruit-vegetable', 'อื่นๆ', 'textile']))
+    .toEqual(['fruit-vegetable', 'herb', 'textile', 'other', 'ผักผลไม้', 'อื่นๆ']);
 });
