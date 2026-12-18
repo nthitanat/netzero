@@ -241,3 +241,70 @@ test('LINE sign-in that never finishes after the ticket check shows the same mes
   expect(await screen.findByText(UNFINISHED)).toBeInTheDocument();
   expect(deps.api.product).not.toHaveBeenCalled();
 });
+
+const deferred = () => {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+};
+
+test('editing the form while a reserve is in flight cannot send a second reserve', async () => {
+  const first = deferred();
+  const reserve = jest.fn()
+    .mockImplementationOnce(() => first.promise)
+    .mockRejectedValue(failure(410, 'ORDER_TICKET_EXPIRED', 'x'));
+  const deps = makeDeps({ api: { reserve } });
+  const { container } = renderReserve(deps);
+  const button = await screen.findByRole('button', { name: 'Reserve' });
+  fireEvent.click(button);
+  await waitFor(() => expect(reserve).toHaveBeenCalledTimes(1));
+  fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '3' } });
+  fireEvent.change(screen.getByLabelText('Phone number'), { target: { value: '0811111111' } });
+  expect(button).toBeDisabled();
+  expect(screen.getByLabelText('Quantity')).toBeDisabled();
+  fireEvent.click(button);
+  fireEvent.submit(container.querySelector('form'));
+  await settle();
+  expect(reserve).toHaveBeenCalledTimes(1);
+  expect(deps.api.saveContact).not.toHaveBeenCalled();
+  first.resolve({ reservation_id: 99, quantity: 2, status: 'pending' });
+  expect(await screen.findByText('Reserved 2 × Jasmine rice, #99')).toBeInTheDocument();
+  await settle();
+  expect(screen.queryByText(EXPIRED)).toBeNull();
+  expect(reserve).toHaveBeenCalledTimes(1);
+});
+
+test('a second submit while saving contact details sends one save and one reserve', async () => {
+  const save = deferred();
+  const deps = makeDeps({ api: { saveContact: jest.fn(() => save.promise) } });
+  const { container } = renderReserve(deps);
+  fireEvent.change(await screen.findByLabelText('Phone number'), { target: { value: '0899999999' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Reserve' }));
+  fireEvent.submit(container.querySelector('form'));
+  fireEvent.submit(container.querySelector('form'));
+  await settle();
+  expect(deps.api.saveContact).toHaveBeenCalledTimes(1);
+  save.resolve({});
+  expect(await screen.findByText('Reserved 2 × Jasmine rice, #99')).toBeInTheDocument();
+  expect(deps.api.reserve).toHaveBeenCalledTimes(1);
+});
+
+test('Reload product does not re-enable Reserve while it is loading', async () => {
+  const reload = deferred();
+  const productRead = jest.fn().mockResolvedValueOnce(product).mockImplementationOnce(() => reload.promise);
+  const reserve = jest.fn().mockRejectedValueOnce(failure(409, 'CONFLICT', PRICE_CHANGED))
+    .mockResolvedValue({ reservation_id: 100, quantity: 2, status: 'pending' });
+  const deps = makeDeps({ api: { product: productRead, reserve } });
+  const { container } = renderReserve(deps);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reserve' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Reload product' }));
+  fireEvent.change(screen.getByLabelText('Quantity'), { target: { value: '1' } });
+  const button = screen.getByRole('button', { name: 'Reserve' });
+  expect(button).toBeDisabled();
+  fireEvent.submit(container.querySelector('form'));
+  await settle();
+  expect(reserve).toHaveBeenCalledTimes(1);
+  reload.resolve({ ...product, price: 85 });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Reserve' })).toBeEnabled());
+  expect(reserve).toHaveBeenCalledTimes(1);
+});

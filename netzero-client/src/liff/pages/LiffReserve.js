@@ -71,6 +71,12 @@ function ReserveForm({ ticketId, ticket }) {
   const [load, setLoad] = useState({ phase: 'loading' });
   const [form, setForm] = useState(null);
   const [result, setResult] = useState({});
+  // A ref, not only state, so a second submit or reload is impossible while one is pending,
+  // whatever re-renders happen meanwhile.
+  const inFlight = useRef(false);
+  // Once a reservation has succeeded, nothing may replace the success view.
+  const reserved = useRef(false);
+  const show = next => { if (!reserved.current) setResult(next); };
 
   useEffect(() => {
     let live = true;
@@ -88,13 +94,6 @@ function ReserveForm({ ticketId, ticket }) {
 
   if (load.phase === 'loading') return <Notice testId="liff-loading">Loading the product…</Notice>;
   if (load.phase === 'error') return <Notice testId="liff-error">{load.message}</Notice>;
-  if (result.final) return <Notice testId="liff-refused">{result.final}</Notice>;
-
-  const { product, me, events } = load;
-  const event = events.find(item => String(item.event_id) === form.eventId) || null;
-  const max = form.option === 'event' && event ? Math.max(0, Number(event.stock_quantity) || 0) : productStock(product);
-  const change = values => { setForm(current => ({ ...current, ...values })); setResult(current => (current.locked ? current : {})); };
-
   if (result.done) {
     return (
       <main className="liff-page" data-testid="liff-reserved">
@@ -103,16 +102,30 @@ function ReserveForm({ ticketId, ticket }) {
       </main>
     );
   }
+  if (result.final) return <Notice testId="liff-refused">{result.final}</Notice>;
+
+  const { product, me, events } = load;
+  const event = events.find(item => String(item.event_id) === form.eventId) || null;
+  const max = form.option === 'event' && event ? Math.max(0, Number(event.stock_quantity) || 0) : productStock(product);
+  // Editing clears only a plain message: never a pending, locked or finished state.
+  const change = values => {
+    setForm(current => ({ ...current, ...values }));
+    setResult(current => (current.busy || current.locked || current.done || inFlight.current ? current : {}));
+  };
 
   const reloadProduct = async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setResult({ busy: true });
     try {
       const fresh = await api.product(ticket.productId);
       setLoad(current => ({ ...current, product: fresh }));
       setForm(current => ({ ...current, quantity: clamp(current.quantity, productStock(fresh)) }));
-      setResult({});
+      show({});
     } catch (error) {
-      setResult({ message: signInMessage(error), reloadable: true });
+      show({ message: signInMessage(error), reloadable: true });
+    } finally {
+      inFlight.current = false;
     }
   };
 
@@ -127,9 +140,18 @@ function ReserveForm({ ticketId, ticket }) {
   };
 
   const reserve = async () => {
-    if (result.busy || result.locked) return;
+    if (inFlight.current || reserved.current || result.busy || result.locked) return;
     const problem = invalid();
     if (problem) { setResult({ message: problem }); return; }
+    inFlight.current = true;
+    try {
+      await submit();
+    } finally {
+      inFlight.current = false;
+    }
+  };
+
+  const submit = async () => {
     setResult({ busy: true });
     const quantity = toInt(form.quantity);
     const phoneNumber = form.phone.trim();
@@ -139,9 +161,9 @@ function ReserveForm({ ticketId, ticket }) {
         await api.saveContact({ phoneNumber, address });
         setLoad(current => ({ ...current, me: { ...current.me, phoneNumber, address } }));
       } catch (error) {
-        if (isRateLimited(error)) setResult({ message: TOO_MANY_ATTEMPTS, locked: true });
-        else if (statusOf(error) === 401) setResult({ message: PRESS_AGAIN });
-        else setResult({ message: serverMessage(error) && !isUnknownResult(error) ? serverMessage(error) : CONTACT_FAILED });
+        if (isRateLimited(error)) show({ message: TOO_MANY_ATTEMPTS, locked: true });
+        else if (statusOf(error) === 401) show({ message: PRESS_AGAIN });
+        else show({ message: serverMessage(error) && !isUnknownResult(error) ? serverMessage(error) : CONTACT_FAILED });
         return;
       }
     }
@@ -159,9 +181,10 @@ function ReserveForm({ ticketId, ticket }) {
         order_ticket_id: ticketId
       });
     } catch (error) {
-      setResult(reserveFailure(error));
+      show(reserveFailure(error));
       return;
     }
+    reserved.current = true;
     const text = `Reserved ${reservation?.quantity ?? quantity} × ${product.title}, #${reservation?.reservation_id}`;
     setResult({ done: text });
     if (sdk.isInClient()) {
@@ -181,6 +204,7 @@ function ReserveForm({ ticketId, ticket }) {
       {product.type === 'market' && stock === 0 && <p role="alert">This product is out of stock.</p>}
       {reservable && (
         <form onSubmit={event => { event.preventDefault(); reserve(); }}>
+          <fieldset disabled={Boolean(result.busy)} className="liff-form-fields">
           <label htmlFor="liff-quantity">Quantity</label>
           <input id="liff-quantity" type="number" min="1" max={max} value={form.quantity}
             onChange={event => change({ quantity: event.target.value })} />
@@ -232,6 +256,7 @@ function ReserveForm({ ticketId, ticket }) {
           <input id="liff-phone" type="tel" maxLength={20} value={form.phone}
             onChange={event => change({ phone: event.target.value })} />
 
+          </fieldset>
           {result.message && <p role="alert">{result.message}</p>}
           {result.checkList && <p><Link to="/liff/reservations">My reservations</Link></p>}
           {result.reloadable && <button type="button" onClick={reloadProduct} disabled={result.busy}>Reload product</button>}
