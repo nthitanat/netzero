@@ -6,12 +6,13 @@ import { toListingForm, toListingPayload } from "./glocalListingForm";
  * Loads and saves one product's Glocal listing (P5).
  *
  * @param {number} productId a saved product
+ * @param {{ isAdmin?: boolean }} [options] only an admin's save sends `isPinned`
  * @returns {{ form, setField: (field, value) => void, status: 'loading' | 'ready' | 'failed', error: string | null,
  *   saving: boolean, saved: boolean, save: () => Promise<boolean> }}
  * A load for a product that is no longer shown is ignored. save() refuses to start while a save is
  * pending, shows the validation or server message on failure, and resolves true on success.
  */
-const useGlocalListingEditor = (productId) => {
+const useGlocalListingEditor = (productId, { isAdmin = false } = {}) => {
   const [form, setForm] = useState(() => toListingForm(null));
   const [status, setStatus] = useState("loading");
   const [error, setError] = useState(null);
@@ -48,13 +49,7 @@ const useGlocalListingEditor = (productId) => {
   const save = useCallback(async () => {
     if (savingRef.current) return false;
     const id = productId;
-    let payload;
-    try {
-      payload = toListingPayload(form);
-    } catch (validation) {
-      setError(validation.message);
-      return false;
-    }
+    const payload = toListingPayload(form, { isAdmin });
     savingRef.current = true;
     setSaving(true);
     setError(null);
@@ -72,7 +67,7 @@ const useGlocalListingEditor = (productId) => {
       savingRef.current = false;
       setSaving(false);
     }
-  }, [form, productId]);
+  }, [form, isAdmin, productId]);
 
   return { form, setField, status, error, saving, saved, save };
 };

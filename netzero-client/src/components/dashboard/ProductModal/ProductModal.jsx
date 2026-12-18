@@ -513,7 +513,7 @@ export default function ProductModal({
                     </div>
                 </form>
 
-                {showGlocalListing && <GlocalListingEditor productId={product.id} />}
+                {showGlocalListing && <GlocalListingEditor productId={product.id} productTitle={product.title} />}
             </div>
         </div>
     );

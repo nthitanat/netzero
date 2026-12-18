@@ -3,40 +3,52 @@ import { toListingForm, toListingPayload } from './glocalListingForm';
 const savedListing = {
   productId: 9004,
   isPublished: true,
-  isPinned: false,
+  isPinned: true,
   titleEn: 'Pumpkin shoots',
   descriptionEn: null,
-  category: 'vegetable',
-  unit: '100g bundle',
-  priceOnRequest: false,
-  priceNote: { th: null, en: null },
-  materials: { th: 'ยอดฟักทอง', en: null },
-  certifications: ['Organic Thailand', 'PGS']
+  priceNoteEn: 'Per bundle',
+  unitEn: '100g bundle',
+  materialsEn: null
 };
+
+const LISTING_KEYS = ['descriptionEn', 'isPublished', 'materialsEn', 'priceNoteEn', 'titleEn', 'unitEn'];
 
 test('fills defaults when there is no listing', () => {
   expect(toListingForm(null)).toEqual({
-    isPublished: false, isPinned: false, titleEn: '', descriptionEn: '', category: '', unit: '',
-    priceOnRequest: false, priceNoteTh: '', priceNoteEn: '', materialsTh: '', materialsEn: '', certificationsText: ''
+    isPublished: false, isPinned: false, titleEn: '', descriptionEn: '', priceNoteEn: '', unitEn: '', materialsEn: ''
   });
 });
 
-test('round-trips a saved listing', () => {
-  const { productId, ...body } = savedListing;
-  expect(toListingPayload(toListingForm(savedListing))).toEqual(body);
+test('reads only the listing fields', () => {
+  expect(toListingForm({ ...savedListing, category: 'vegetable', certifications: ['GAP'] })).toEqual({
+    isPublished: true, isPinned: true, titleEn: 'Pumpkin shoots', descriptionEn: '', priceNoteEn: 'Per bundle',
+    unitEn: '100g bundle', materialsEn: ''
+  });
 });
 
-test('splits certifications by line and drops blanks', () => {
-  const form = { ...toListingForm(savedListing), certificationsText: ' GAP \n\n  Organic Thailand\n   ' };
-  expect(toListingPayload(form).certifications).toEqual(['GAP', 'Organic Thailand']);
+test('payload has only listing fields', () => {
+  const payload = toListingPayload({ ...toListingForm(savedListing), category: 'vegetable', certificationsText: 'GAP' }, { isAdmin: false });
+  expect(Object.keys(payload).sort()).toEqual(LISTING_KEYS);
 });
 
-test('requires a category', () => {
-  expect(() => toListingPayload({ ...toListingForm(savedListing), category: '' })).toThrow('หมวดหมู่');
+test('payload omits isPinned for a non-admin', () => {
+  const payload = toListingPayload(toListingForm(savedListing), { isAdmin: false });
+  expect(payload).not.toHaveProperty('isPinned');
+  expect(toListingPayload(toListingForm(savedListing))).not.toHaveProperty('isPinned');
 });
 
-test('rejects more than 20 certifications or one longer than 100 characters', () => {
-  const many = Array.from({ length: 21 }, (_, index) => 'Cert ' + index).join('\n');
-  expect(() => toListingPayload({ ...toListingForm(savedListing), certificationsText: many })).toThrow('20');
-  expect(() => toListingPayload({ ...toListingForm(savedListing), certificationsText: 'x'.repeat(101) })).toThrow('100');
+test('payload includes isPinned for an admin', () => {
+  expect(toListingPayload(toListingForm(savedListing), { isAdmin: true }).isPinned).toBe(true);
+  expect(toListingPayload(toListingForm({ ...savedListing, isPinned: false }), { isAdmin: true }).isPinned).toBe(false);
+});
+
+test('empty text becomes null', () => {
+  const form = { ...toListingForm(savedListing), titleEn: '  ', descriptionEn: '', priceNoteEn: ' ', unitEn: '', materialsEn: '\n' };
+  expect(toListingPayload(form, { isAdmin: true })).toEqual({
+    isPublished: true, isPinned: true, titleEn: null, descriptionEn: null, priceNoteEn: null, unitEn: null, materialsEn: null
+  });
+});
+
+test('trims text', () => {
+  expect(toListingPayload({ ...toListingForm(savedListing), titleEn: ' Pumpkin ' }, { isAdmin: false }).titleEn).toBe('Pumpkin');
 });

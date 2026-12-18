@@ -7,8 +7,7 @@ jest.mock('../../../api/products', () => ({
 }));
 
 const listing = (productId, titleEn) => ({
-  productId, isPublished: false, isPinned: false, titleEn, descriptionEn: null, category: 'vegetable', unit: null,
-  priceOnRequest: false, priceNote: { th: null, en: null }, materials: { th: null, en: null }, certifications: []
+  productId, isPublished: false, isPinned: true, titleEn, descriptionEn: null, priceNoteEn: null, unitEn: null, materialsEn: null
 });
 const deferred = () => {
   let resolve;
@@ -56,4 +55,27 @@ test('shows the server message when saving is refused', async () => {
 
   expect(result.current.error).toBe('Only community heads or admins can edit this listing');
   expect(result.current.saved).toBe(false);
+});
+
+test('a non-admin save does not send isPinned', async () => {
+  productsService.getGlocalListing.mockResolvedValue(listing(9004, 'Pumpkin shoots'));
+  productsService.saveGlocalListing.mockResolvedValue(listing(9004, 'Pumpkin shoots'));
+  const { result } = renderHook(() => useGlocalListingEditor(9004, { isAdmin: false }));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+
+  await act(async () => { await result.current.save(); });
+
+  const body = productsService.saveGlocalListing.mock.calls[0][1];
+  expect(body).not.toHaveProperty('isPinned');
+});
+
+test('an admin save sends isPinned', async () => {
+  productsService.getGlocalListing.mockResolvedValue(listing(9004, 'Pumpkin shoots'));
+  productsService.saveGlocalListing.mockResolvedValue(listing(9004, 'Pumpkin shoots'));
+  const { result } = renderHook(() => useGlocalListingEditor(9004, { isAdmin: true }));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+
+  await act(async () => { await result.current.save(); });
+
+  expect(productsService.saveGlocalListing.mock.calls[0][1].isPinned).toBe(true);
 });
