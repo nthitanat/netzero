@@ -85,6 +85,19 @@ test('when ASEM cannot complete inside LINE it offers the external browser', asy
   expect(deps.connect.link).not.toHaveBeenCalled();
 });
 
+test('the external-browser link follows the LIFF base path (R-22)', async () => {
+  const saved = process.env.PUBLIC_URL;
+  try {
+    process.env.PUBLIC_URL = '/netzero';
+    const deps = makeDeps({ asem: { complete: jest.fn(async () => { throw new Error('Start ASEM sign-in again'); }) } });
+    renderComplete(deps, `code=${CODE}&state=${'s'.repeat(43)}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open in browser' }));
+    expect(deps.sdk.openInBrowser).toHaveBeenCalledWith(window.location.origin + '/netzero/liff/#/liff/link');
+  } finally {
+    process.env.PUBLIC_URL = saved;
+  }
+});
+
 test('outside LINE a failed completion asks to start again', async () => {
   const deps = makeDeps({ sdk: { isInClient: jest.fn(() => false) },
     asem: { complete: jest.fn(async () => { throw new Error('x'); }) } });

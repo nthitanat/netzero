@@ -4,6 +4,7 @@ import { Notice } from '../SignInGate';
 import { useLiffDeps } from '../liffDeps';
 import { ASEM_OPEN_IN_BROWSER, ASEM_START_AGAIN } from '../liffMessages';
 import { ConnectSteps, useWhatMoves } from './LiffLink';
+import { liffPageUrl } from '../liffBase';
 
 // #/auth/asem-complete inside LIFF (design 6.7, 7.4): ASEM returns here with the `liff-link`
 // target. The page exchanges the code for a website pair kept in memory only, then shows the
@@ -31,7 +32,7 @@ export default function LiffAsemComplete() {
       return (
         <main className="liff-page" data-testid="liff-asem-failed">
           <p role="alert">{ASEM_OPEN_IN_BROWSER}</p>
-          <button type="button" onClick={() => sdk.openInBrowser(window.location.origin + '/liff/#/liff/link')}>Open in browser</button>
+          <button type="button" onClick={() => sdk.openInBrowser(liffPageUrl('#/liff/link'))}>Open in browser</button>
         </main>
       );
     }

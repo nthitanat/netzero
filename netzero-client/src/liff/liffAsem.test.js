@@ -70,3 +70,18 @@ test('ASEM is unavailable when the website has it switched off', async () => {
   expect(asem.enabled).toBe(false);
   await expect(asem.start({ next: null })).rejects.toThrow();
 });
+
+test('the redirect URI follows the LIFF base path (R-22): /netzero/liff/ in development', async () => {
+  const saved = process.env.PUBLIC_URL;
+  try {
+    process.env.PUBLIC_URL = '/netzero';
+    window.history.pushState({}, '', '/netzero/liff/#/liff/link');
+    const asem = createLiffAsem({ enabled: true, assign: jest.fn(), http: { post: jest.fn() } });
+    await asem.start({ next: null });
+    expect(JSON.parse(window.sessionStorage.getItem(LIFF_ASEM_KEY)).redirectUri)
+      .toBe(window.location.origin + '/netzero/liff/');
+  } finally {
+    process.env.PUBLIC_URL = saved;
+    window.history.pushState({}, '', '/');
+  }
+});

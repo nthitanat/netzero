@@ -81,3 +81,20 @@ test('the link route shows the sign-in form', async () => {
   render(<LiffApp />);
   expect(await screen.findByLabelText('Password')).toBeInTheDocument();
 });
+
+test('starts under /netzero/liff/ when PUBLIC_URL is /netzero, and refuses /netzero/ (R-22)', async () => {
+  const saved = process.env.PUBLIC_URL;
+  try {
+    process.env.PUBLIC_URL = '/netzero';
+    signInWithLine.mockResolvedValue({ status: 'signed-in' });
+    window.history.pushState({}, '', '/netzero/liff/');
+    const { unmount } = render(<LiffApp />);
+    expect(await screen.findByTestId('liff-signed-in')).toBeInTheDocument();
+    unmount();
+    window.history.pushState({}, '', '/netzero/');
+    render(<LiffApp />);
+    expect(screen.getByText('Open this page from LINE')).toBeInTheDocument();
+  } finally {
+    process.env.PUBLIC_URL = saved;
+  }
+});

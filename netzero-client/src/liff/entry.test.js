@@ -45,3 +45,28 @@ test('liff path renders LiffApp without AuthProvider', async () => {
   expect(screen.queryByText('website app')).toBeNull();
   expect(AuthProvider).not.toHaveBeenCalled();
 });
+
+describe('under PUBLIC_URL /netzero (development, R-22)', () => {
+  let saved;
+  beforeEach(() => { saved = process.env.PUBLIC_URL; process.env.PUBLIC_URL = '/netzero'; });
+  afterEach(() => { process.env.PUBLIC_URL = saved; });
+
+  test('/netzero/liff/ renders LiffApp', async () => {
+    jest.doMock('./liffSdk', () => ({ init: jest.fn(() => Promise.resolve()) }));
+    jest.doMock('./liffSession', () => ({
+      signInWithLine: jest.fn(() => Promise.resolve({ status: 'signed-in' })),
+      TOO_MANY_ATTEMPTS: 'Too many attempts. Please try again in a few minutes.'
+    }));
+    await mountEntry('/netzero/liff/');
+    expect(await screen.findByTestId('liff-signed-in')).toBeInTheDocument();
+    expect(screen.queryByText('website app')).toBeNull();
+  });
+
+  test('/netzero/ renders App and never loads the LIFF bundle', async () => {
+    const loaded = jest.fn();
+    jest.doMock('./LiffApp', () => { loaded(); return { __esModule: true, default: () => null }; });
+    await mountEntry('/netzero/');
+    expect(await screen.findByText('website app')).toBeInTheDocument();
+    expect(loaded).not.toHaveBeenCalled();
+  });
+});

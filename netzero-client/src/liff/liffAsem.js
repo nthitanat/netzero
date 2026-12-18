@@ -1,9 +1,11 @@
 import { asemLoginEnabled, createBinding, exchangeCode, isRef, startUrl } from '../api/asemLogin';
 import { liffConnect } from './liffConnect';
 import { safeNext } from './liffPaths';
+import { liffPageUrl } from './liffBase';
 
 // ASEM sign-in started from #/liff/link (design 6.7, 7.4). It uses the `liff-link` return
-// target, so ASEM comes back to /liff/#/auth/asem-complete. The binding waits in
+// target, so ASEM comes back to the LIFF page (`${PUBLIC_URL}/liff/`, R-22, equal to the server's
+// NETZERO_LIFF_APP_URL) at #/auth/asem-complete. The binding waits in
 // sessionStorage under its own key and is removed when read. The resulting website pair is
 // returned to the page only (transient): it is never installed in a session coordinator and
 // never written to IndexedDB, and the website's own ASEM key and fence are untouched.
@@ -15,7 +17,7 @@ export function createLiffAsem({ enabled = asemLoginEnabled, http = liffConnect.
   assign = url => window.location.assign(url), storage = () => window.sessionStorage } = {}) {
   async function start({ next } = {}) {
     if (!enabled) throw new Error('ASEM sign-in is unavailable');
-    const redirectUri = window.location.origin + '/liff/';
+    const redirectUri = liffPageUrl();
     const { binding, verifier } = await createBinding('liff-link');
     const href = startUrl(binding);
     storage().setItem(LIFF_ASEM_KEY, JSON.stringify({ binding, verifier, redirectUri, next: safeNext(next),

@@ -8,6 +8,7 @@ import LiffLink from './pages/LiffLink';
 import LiffUndo from './pages/LiffUndo';
 import LiffAsemComplete from './pages/LiffAsemComplete';
 import { SOMETHING_WRONG } from './liffMessages';
+import { isLiffPath } from './liffBase';
 
 // The LIFF pages: their own router and in-memory session, outside the website's AuthProvider.
 // They start only under /liff/, where nginx serves the strict content security policy (7.4).
@@ -42,6 +43,6 @@ function LiffShell() {
 }
 
 export default function LiffApp() {
-  if (!window.location.pathname.startsWith('/liff/')) return <Notice testId="liff-refused">{OPEN_FROM_LINE}</Notice>;
+  if (!isLiffPath()) return <Notice testId="liff-refused">{OPEN_FROM_LINE}</Notice>;
   return <LiffShell />;
 }
