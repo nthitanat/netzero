@@ -1,0 +1,1 @@
+-- No preset line_bot_messages: rows are created by the LINE assistant.

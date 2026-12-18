@@ -1,0 +1,1 @@
+-- No preset line_account_links: rows are created by the LINE assistant.

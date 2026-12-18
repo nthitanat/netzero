@@ -1,0 +1,1 @@
+-- No preset line_webhook_events: rows are created by the LINE assistant.
