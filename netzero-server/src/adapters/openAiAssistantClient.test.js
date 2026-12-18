@@ -261,4 +261,33 @@ describe('openAiAssistantClient', () => {
     expect(Object.values(process.env)).not.toContain(KEY);
     expect(JSON.stringify(client)).not.toContain(KEY);
   });
+  test('inherited OPENAI_* settings change neither the host nor the logging', async () => {
+    const names = {
+      OPENAI_BASE_URL: 'https://evil.example/v1',
+      OPENAI_ORG_ID: 'org-inherited',
+      OPENAI_PROJECT_ID: 'proj-inherited',
+      OPENAI_LOG: 'debug'
+    };
+    const saved = Object.fromEntries(Object.keys(names).map((name) => [name, process.env[name]]));
+    const spies = ['log', 'info', 'warn', 'error', 'debug'].map((level) =>
+      jest.spyOn(console, level).mockImplementation(() => {})
+    );
+    Object.assign(process.env, names);
+    try {
+      const fetchImpl = scripted(message('ok'));
+      await make(fetchImpl).run({ instructions: 'x', tools: [], input });
+      const [url, init] = fetchImpl.mock.calls[0];
+      expect(String(url)).toBe('https://api.openai.com/v1/responses');
+      const headers = new Headers(init.headers);
+      expect(headers.get('openai-organization')).toBeNull();
+      expect(headers.get('openai-project')).toBeNull();
+      for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    } finally {
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      spies.forEach((spy) => spy.mockRestore());
+    }
+  });
 });

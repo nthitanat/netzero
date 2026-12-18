@@ -10,6 +10,10 @@ const MAX_TURNS = 3;
 const MAX_OUTPUT_TOKENS = 300;
 const MAX_RESPONSE_BYTES = 64 * 1024;
 const AGENT_NAME = 'NetZero assistant';
+// Fixed here so no inherited OPENAI_* variable (base URL, organization, project, admin key,
+// webhook secret, log level) can change where the key goes or what is logged.
+const BASE_URL = 'https://api.openai.com/v1';
+const SILENT = Object.freeze({ error() {}, warn() {}, info() {}, debug() {} });
 
 function unavailable(cause) {
   return applicationError('PROVIDER_UNAVAILABLE', 'The provider is unavailable', { cause });
@@ -59,6 +63,10 @@ async function readCapped(response) {
 // Wraps fetch: no redirects, and the body is read whole under the 64 KB cap before the SDK sees it.
 function boundedFetch(fetchImpl) {
   return async function fetchBounded(url, init = {}) {
+    // Defence in depth: the key is only ever sent to the fixed OpenAI API origin.
+    if (!String(url instanceof Request ? url.url : url).startsWith(BASE_URL + '/')) {
+      throw unavailable();
+    }
     const response = await fetchImpl(url, { ...init, redirect: 'error' });
     const body = await readCapped(response);
     return new Response(body, {
@@ -100,6 +108,13 @@ function createOpenAiAssistantClient({ apiKey, model, fetchImpl = fetch, timeout
     modelProvider: new OpenAIProvider({
       openAIClient: new OpenAI({
         apiKey,
+        baseURL: BASE_URL,
+        organization: null,
+        project: null,
+        adminAPIKey: null,
+        webhookSecret: null,
+        logLevel: 'off',
+        logger: SILENT,
         maxRetries: 0,
         timeout: timeoutMs,
         fetch: boundedFetch(fetchImpl)
