@@ -113,6 +113,16 @@ async function assertMatchesCanonical(pool, schema, tables) {
   assert.deepEqual(actual, await describeTables(pool, 'netzero_fixture', tables));
 }
 
+// The products columns that 2026-12-18-product-single-source-a.sql adds after the drift upgrade.
+const SINGLE_SOURCE_COLUMNS = ['price_on_request', 'price_note_th', 'unit_th', 'materials_th', 'certifications'];
+async function canonicalProductsBeforeSingleSource(pool) {
+  const canonical = await describeTables(pool, 'netzero_fixture', ['products']);
+  return {
+    ...canonical,
+    columns: canonical.columns.filter((column) => !SINGLE_SOURCE_COLUMNS.includes(column.COLUMN_NAME))
+  };
+}
+
 test(
   'community profile tables: canonical schema, upgrade and events drift',
   {
@@ -656,9 +666,11 @@ test(
         }
       }
 
-      // Products now match canonical exactly. Events differ only by the accepted drift (C16):
-      // DATETIME stamps, the wider phone column and the column order.
-      await assertMatchesCanonical(pool, 'production_copy', ['products']);
+      // Products now match canonical exactly, but for the columns the 2026-12-18 single-source
+      // upgrade adds later. Events differ only by the accepted drift (C16): DATETIME stamps, the
+      // wider phone column and the column order.
+      const productsBeforeSingleSource = await canonicalProductsBeforeSingleSource(pool);
+      assert.deepEqual(await describeTables(pool, 'production_copy', ['products']), productsBeforeSingleSource);
       const accepted = {
         created_at: 'datetime',
         updated_at: 'datetime',
@@ -672,7 +684,7 @@ test(
       await applyDrift(connection);
       assert.deepEqual(await valuesOf(connection), before);
       assert.deepEqual(await describeTables(pool, 'production_copy', ['events']), described);
-      await assertMatchesCanonical(pool, 'production_copy', ['products']);
+      assert.deepEqual(await describeTables(pool, 'production_copy', ['products']), productsBeforeSingleSource);
 
       // New rows get their stamps and may be `completed`.
       await connection.query(

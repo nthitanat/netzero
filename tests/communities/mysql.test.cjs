@@ -298,7 +298,7 @@ test(
 
     await t.test('moving a product unpublishes its listing', async () => {
       await pool.execute(
-        "INSERT INTO product_glocal_listings (product_id, is_published, glocal_category) VALUES (10, 1, 'vegetable')"
+        "INSERT INTO product_glocal_listings (product_id, is_published) VALUES (10, 1)"
       );
       const move = (actor) =>
         request('products/10', { method: 'PUT', actor, body: { community_id: 2 } });
@@ -636,7 +636,7 @@ test(
         const catalogIds = async () =>
           (await (await request('glocal/products?limit=100')).json()).data.map((item) => item.id);
         await pool.execute(
-          "INSERT INTO product_glocal_listings (product_id, is_published, glocal_category) VALUES (12, 1, 'textile')"
+          "INSERT INTO product_glocal_listings (product_id, is_published) VALUES (12, 1)"
         );
         assert.deepEqual((await catalogIds()).sort(), [11, 12, 40]);
         const detail = await request('glocal/products/40');
