@@ -187,9 +187,14 @@ function assistantAllowedHosts({ corsOrigins = [], publicApiBase, liffAppUrl } =
 // pool; the read service uses the existing module services on the main pool. The event service
 // already runs each AI turn under the openai breaker and the admission cap.
 function buildServices(runtime, secrets, { fetchImpl } = {}) {
+  // The connect notice (Task 17) is sent by the event service, which owns the database slots
+  // and the line-messaging breaker; the account service reaches it through this forwarder.
+  let events;
+  const notifier = { connected: (notice) => events.notifier.connected(notice) };
   const accounts = createLineAccountService({
     login: runtime.login,
-    breaker: runtime.breakers['line-login']
+    breaker: runtime.breakers['line-login'],
+    notifier
   });
   const tickets = createLineOrderTicketService({
     withTransaction: runtime.withTransaction,
@@ -209,7 +214,7 @@ function buildServices(runtime, secrets, { fetchImpl } = {}) {
       liffAppUrl: runtime.settings.liffAppUrl
     })
   });
-  const events = createLineEventService({
+  events = createLineEventService({
     pool: runtime.pool,
     withTransaction: runtime.withTransaction,
     messaging: runtime.messaging,

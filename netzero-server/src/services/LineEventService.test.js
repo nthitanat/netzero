@@ -125,6 +125,15 @@ function setup(overrides = {}) {
   };
   const read = {
     readOwnName: jest.fn(async () => 'Somchai'),
+    readOwnReservations: jest.fn(async () => [
+      { reservationId: 1, productName: 'Jasmine rice', quantity: 2, status: 'pending' }
+    ]),
+    getProduct: jest.fn(async (productId) => ({
+      productId,
+      name: 'Jasmine rice',
+      price: 50,
+      stockQuantity: 3
+    })),
     listCatalog: jest.fn(async () => [
       { productId: 7, name: 'Jasmine rice', price: 50, unit: 'kg', stockQuantity: 3 }
     ])
@@ -724,4 +733,303 @@ test('a busy database while loading history gives the busy reply', async () => {
   await service.idle();
   expect(replyTexts(messaging)).toEqual([['The assistant is busy right now. Please try again.']]);
   expect(assistant.runTurn).not.toHaveBeenCalled();
+});
+
+// ---- Task 17: replies handled by code, and the connect notice ----
+
+let postbackCounter = 0;
+function postbackEvent({ user = USER_A, group, data = 'action=help', at = START } = {}) {
+  postbackCounter += 1;
+  const source = group
+    ? { type: 'group', groupId: group, userId: user }
+    : { type: 'user', userId: user };
+  return {
+    type: 'postback',
+    mode: 'active',
+    webhookEventId: '01P' + String(postbackCounter).padStart(23, '0'),
+    timestamp: at,
+    replyToken: 'postback-token-' + postbackCounter,
+    source,
+    postback: { data },
+    deliveryContext: { isRedelivery: false }
+  };
+}
+
+function followEvent({ user = USER_A, at = START } = {}) {
+  postbackCounter += 1;
+  return {
+    type: 'follow',
+    mode: 'active',
+    webhookEventId: '01F' + String(postbackCounter).padStart(23, '0'),
+    timestamp: at,
+    replyToken: 'follow-token-' + postbackCounter,
+    source: { type: 'user', userId: user },
+    deliveryContext: { isRedelivery: false }
+  };
+}
+
+const sentMessages = (messaging, index = 0) => messaging.reply.mock.calls[index][0].messages;
+const flexUris = (message) =>
+  JSON.stringify(message)
+    .match(/"uri":"[^"]+"/g)
+    ?.map((entry) => JSON.parse('{' + entry + '}').uri) || [];
+
+test('rich-menu taps make no AI call', async () => {
+  const { service, assistant, messaging, read } = setup();
+  service.accept([
+    postbackEvent({ data: 'action=catalog' }),
+    postbackEvent({ data: 'action=my_reservations' }),
+    postbackEvent({ data: 'action=link' }),
+    postbackEvent({ data: 'action=help' }),
+    followEvent()
+  ]);
+  await service.idle();
+  expect(assistant.runTurn).not.toHaveBeenCalled();
+  expect(messaging.reply).toHaveBeenCalledTimes(5);
+  expect(read.listCatalog).toHaveBeenCalledTimes(1);
+  expect(read.readOwnReservations).toHaveBeenCalledWith(USER_A);
+  const byToken = new Map(
+    messaging.reply.mock.calls.map(([{ replyToken, messages }]) => [replyToken, messages])
+  );
+  const help = [...byToken.values()].find((messages) => /tag/i.test(messages[0].text || ''));
+  expect(help[0].text).toMatch(/Reply/);
+  const welcome = [...byToken.entries()].find(([token]) => token.startsWith('follow-token'))[1];
+  expect(welcome[0].text).toMatch(/AI service/);
+  expect(welcome[1].altText).toBe('Connect your NetZero account');
+  expect(welcome[1].contents.footer.contents[0].action.uri).toMatch(/#\/liff\/link$/);
+});
+
+test('unknown or malformed postbacks and unaddressed rooms get nothing', async () => {
+  const { service, messaging, store } = setup();
+  service.accept([
+    postbackEvent({ data: 'action=drop_tables' }),
+    postbackEvent({ data: '' }),
+    postbackEvent({ data: 'x'.repeat(5000) }),
+    { ...postbackEvent(), source: { type: 'room', roomId: 'R' + 'd'.repeat(32), userId: USER_A } }
+  ]);
+  await service.idle();
+  expect(messaging.reply).not.toHaveBeenCalled();
+  expect(store.models.events.insertIfNew).not.toHaveBeenCalled();
+});
+
+test('my_reservations postback in a group is ignored', async () => {
+  const { service, messaging, read, store } = setup();
+  service.accept([postbackEvent({ group: GROUP, data: 'action=my_reservations' })]);
+  await service.idle();
+  expect(messaging.reply).not.toHaveBeenCalled();
+  expect(read.readOwnReservations).not.toHaveBeenCalled();
+  expect(store.models.events.insertIfNew).not.toHaveBeenCalled();
+});
+
+test('unlinked sender gets the Link button', async () => {
+  const { service, messaging, read } = setup();
+  read.readOwnReservations.mockResolvedValueOnce(null);
+  service.accept([postbackEvent({ data: 'action=my_reservations' })]);
+  await service.idle();
+  const [message] = sentMessages(messaging);
+  expect(message.altText).toBe('Connect your NetZero account');
+  expect(flexUris(message)).toEqual(['https://liff.example.test/netzero/liff/#/liff/link']);
+
+  read.readOwnReservations.mockResolvedValueOnce([]);
+  service.accept([postbackEvent({ data: 'action=my_reservations' })]);
+  await service.idle();
+  expect(sentMessages(messaging, 1)[0]).toEqual({
+    type: 'text',
+    text: 'You have no reservations yet.'
+  });
+  service.accept([postbackEvent({ data: 'action=my_reservations' })]);
+  await service.idle();
+  expect(sentMessages(messaging, 2)[0].altText).toBe('Your reservations');
+  expect(JSON.stringify(sentMessages(messaging, 2))).toContain('Jasmine rice x 2');
+});
+
+test('catalog carousel buttons carry fresh tickets for the tapper', async () => {
+  const { service, messaging, read, tickets } = setup();
+  read.listCatalog.mockResolvedValue([
+    { productId: 7, name: 'Jasmine rice', price: 50, stockQuantity: 3 },
+    { productId: 8, name: 'Brown rice', price: 60, stockQuantity: 9 }
+  ]);
+  service.accept([postbackEvent({ user: USER_B, data: 'action=catalog' })]);
+  await service.idle();
+  expect(tickets.createTicket.mock.calls.map(([input]) => input)).toEqual([
+    { lineUserId: USER_B, productId: 7, quantity: 1 },
+    { lineUserId: USER_B, productId: 8, quantity: 1 }
+  ]);
+  const carousel = sentMessages(messaging).find((message) => message.type === 'flex');
+  const uris = flexUris(carousel);
+  expect(uris).toHaveLength(2);
+  expect(uris[0]).toContain('ticket=' + 'T'.repeat(42) + '7');
+  expect(uris[1]).toContain('ticket=' + 'T'.repeat(42) + '8');
+  expect(JSON.stringify(sentMessages(messaging))).not.toContain(USER_B);
+});
+
+test('open_reservation makes a ticket and a one-product carousel', async () => {
+  const { service, messaging, assistant, read, tickets } = setup();
+  assistant.runTurn.mockResolvedValue({ kind: 'open_reservation', productId: 7, quantity: 500 });
+  service.accept([textEvent({ text: 'reserve rice' })]);
+  await service.idle();
+  expect(read.getProduct).toHaveBeenCalledWith(7);
+  expect(tickets.createTicket).toHaveBeenCalledWith({
+    lineUserId: USER_A,
+    productId: 7,
+    quantity: 99
+  });
+  const carousel = sentMessages(messaging).find((message) => message.type === 'flex');
+  expect(carousel.contents.contents).toHaveLength(1);
+  expect(flexUris(carousel)[0]).toContain('ticket=' + 'T'.repeat(42) + '7');
+
+  assistant.runTurn.mockResolvedValue({ kind: 'open_reservation', productId: 7, quantity: 0 });
+  service.accept([textEvent({ text: 'reserve again' })]);
+  await service.idle();
+  expect(tickets.createTicket.mock.calls[1][0].quantity).toBe(1);
+});
+
+test('open_reservation for a missing or non-market product creates no ticket', async () => {
+  const { service, messaging, assistant, read, tickets } = setup();
+  const unavailable = [{ type: 'text', text: "That product isn't available to reserve." }];
+  read.getProduct.mockResolvedValueOnce(null);
+  assistant.runTurn.mockResolvedValue({ kind: 'open_reservation', productId: 99, quantity: 2 });
+  service.accept([textEvent()]);
+  await service.idle();
+  read.getProduct.mockResolvedValueOnce({ productId: 99, name: 'Course', type: 'course' });
+  service.accept([textEvent()]);
+  await service.idle();
+  read.getProduct.mockRejectedValueOnce(applicationError('SERVICE_BUSY', 'busy'));
+  service.accept([textEvent()]);
+  await service.idle();
+  expect(tickets.createTicket).not.toHaveBeenCalled();
+  expect(sentMessages(messaging, 0)).toEqual(unavailable);
+  expect(sentMessages(messaging, 1)).toEqual(unavailable);
+  expect(sentMessages(messaging, 2)[0].text).toBe(
+    'Sorry, I could not show that. Please try again.'
+  );
+  for (const bad of [-1, 0, 1.5, '7', null]) {
+    assistant.runTurn.mockResolvedValueOnce({ kind: 'open_reservation', productId: bad });
+    service.accept([textEvent()]);
+  }
+  await service.idle();
+  expect(tickets.createTicket).not.toHaveBeenCalled();
+});
+
+test('createTicket is called only with validated input', async () => {
+  const { service, read, tickets, logs } = setup();
+  read.listCatalog.mockResolvedValue([
+    { productId: 0, name: 'zero', price: 1 },
+    { productId: 2.5, name: 'fraction', price: 1 },
+    { productId: '3', name: 'string', price: 1 },
+    { productId: 4, name: 'valid', price: 1 }
+  ]);
+  service.accept([postbackEvent({ data: 'action=catalog' })]);
+  await service.idle();
+  expect(tickets.createTicket.mock.calls.map(([input]) => input.productId)).toEqual([4]);
+
+  tickets.createTicket.mockClear();
+  read.listCatalog.mockResolvedValue([{ productId: 4, name: 'valid', price: 1 }]);
+  service.accept([postbackEvent({ user: 'Unot-a-line-id', data: 'action=catalog' })]);
+  await service.idle();
+  expect(tickets.createTicket).not.toHaveBeenCalled();
+  expect(JSON.stringify(logs)).not.toContain('not-a-line-id');
+});
+
+test('AI results my_reservations render a list, the Link button, or nothing in a group', async () => {
+  const { service, messaging, assistant } = setup();
+  assistant.runTurn.mockResolvedValueOnce({
+    kind: 'my_reservations',
+    reservations: [{ productName: 'Jasmine rice', quantity: 1, status: 'pending' }]
+  });
+  service.accept([textEvent({ text: 'my orders' })]);
+  await service.idle();
+  expect(sentMessages(messaging, 0)[0].altText).toBe('Your reservations');
+  assistant.runTurn.mockResolvedValueOnce({ kind: 'my_reservations', reservations: null });
+  service.accept([textEvent({ text: 'my orders' })]);
+  await service.idle();
+  expect(sentMessages(messaging, 1)[0].altText).toBe('Connect your NetZero account');
+  assistant.runTurn.mockResolvedValueOnce({ kind: 'my_reservations', reservations: [] });
+  service.accept([textEvent({ group: GROUP, mention: true, text: 'my orders' })]);
+  await service.idle();
+  expect(JSON.stringify(sentMessages(messaging, 2))).not.toContain('Your reservations');
+});
+
+test('code replies are limited per sender and send nothing over the quota', async () => {
+  const { service, messaging, read } = setup();
+  const burst = Array.from({ length: 25 }, () => postbackEvent({ data: 'action=help' }));
+  service.accept(burst);
+  await service.idle();
+  expect(messaging.reply).toHaveBeenCalledTimes(20);
+  // Another sender is not affected, and neither is a real question from the limited one.
+  service.accept([postbackEvent({ user: USER_B, data: 'action=help' })]);
+  await service.idle();
+  expect(messaging.reply).toHaveBeenCalledTimes(21);
+  service.accept([postbackEvent({ data: 'action=catalog' })]);
+  await service.idle();
+  expect(read.listCatalog).not.toHaveBeenCalled();
+});
+
+test('other quota-exempt replies share the per-sender reply quota', async () => {
+  const { service, messaging } = setup();
+  service.accept(Array.from({ length: 30 }, () => textEvent({ type: 'image' })));
+  await service.idle();
+  expect(messaging.reply).toHaveBeenCalledTimes(20);
+  messaging.reply.mockClear();
+  service.accept(Array.from({ length: 30 }, () => textEvent({ user: USER_B, text: '' })));
+  await service.idle();
+  expect(messaging.reply).toHaveBeenCalledTimes(20);
+});
+
+test('follow replies are deduplicated by event id', async () => {
+  const { service, messaging } = setup();
+  const event = followEvent();
+  service.accept([event, { ...event, deliveryContext: { isRedelivery: true } }]);
+  await service.idle();
+  expect(messaging.reply).toHaveBeenCalledTimes(1);
+});
+
+describe('connect notice', () => {
+  const notice = {
+    lineUserId: USER_A,
+    undoId: 'undo-id-secret-value',
+    maskedAccount: 's***@x.com'
+  };
+
+  test('pushes the undo notice through the line-messaging breaker', async () => {
+    const { service, messaging, breakers, logs } = setup();
+    await expect(service.notifier.connected(notice)).resolves.toBeUndefined();
+    expect(messaging.push).toHaveBeenCalledTimes(1);
+    const [{ to, messages }] = messaging.push.mock.calls[0];
+    expect(to).toBe(USER_A);
+    expect(flexUris(messages[0])).toEqual([
+      'https://liff.example.test/netzero/liff/#/liff/undo?change=undo-id-secret-value'
+    ]);
+    expect(breakers['line-messaging'].permit).toHaveBeenCalledTimes(1);
+    expect(breakers['line-messaging'].record).toHaveBeenCalledWith({ epoch: 0 }, false);
+    expect(JSON.stringify(logs)).not.toContain(USER_A);
+    expect(JSON.stringify(logs)).not.toContain('undo-id-secret-value');
+  });
+
+  test('push failure on connect is logged and swallowed', async () => {
+    const { service, messaging, breakers, logs } = setup();
+    messaging.push.mockRejectedValue(applicationError('PROVIDER_UNAVAILABLE', USER_A));
+    await expect(service.notifier.connected(notice)).resolves.toBeUndefined();
+    await flush();
+    expect(breakers['line-messaging'].record).toHaveBeenCalledWith({ epoch: 0 }, true);
+    const warned = logs.filter(([level]) => level === 'warn');
+    expect(warned).toHaveLength(1);
+    expect(warned[0][2]).toEqual({ code: 'PROVIDER_UNAVAILABLE', user: expect.any(String) });
+  });
+
+  test('an open breaker or bad input is swallowed without raw ids', async () => {
+    const { service, messaging, breakers, logs } = setup();
+    breakers['line-messaging'].permit.mockRejectedValueOnce(
+      applicationError('PROVIDER_UNAVAILABLE', 'open')
+    );
+    await service.notifier.connected(notice);
+    await service.notifier.connected({ ...notice, lineUserId: 'not-an-id' });
+    await service.notifier.connected({ ...notice, undoId: 42 });
+    await service.notifier.connected(undefined);
+    expect(messaging.push).not.toHaveBeenCalled();
+    const text = JSON.stringify(logs);
+    expect(text).not.toContain(USER_A);
+    expect(text).not.toContain('undo-id-secret-value');
+    expect(text).not.toContain('not-an-id');
+  });
 });

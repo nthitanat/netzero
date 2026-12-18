@@ -6,6 +6,7 @@ const { createKeyedQuota } = require('../config/keyedQuota');
 const { capText, conversationKey } = require('../utils/lineText');
 const { readLineEvent, isAddressed } = require('./LineEventInput');
 const { createLineReplies, TEXT } = require('./LineEventReplies');
+const { createLineConnectNotifier } = require('./LineConnectNotifier');
 const {
   SYSTEM_CLOCK,
   seconds,
@@ -70,6 +71,10 @@ function createLineEventService({
     group: createKeyedQuota({ limit: 30, windowMs: TEN_MINUTES_MS, clock: clock.now }),
     notice: createKeyedQuota({ limit: 1, windowMs: TEN_MINUTES_MS, clock: clock.now })
   };
+  // Replies that skip the message quotas (the fixed texts, rich-menu taps, the welcome) still
+  // count here, so one sender cannot drive unlimited bot replies.
+  const replyQuota =
+    limits.reply || createKeyedQuota({ limit: 20, windowMs: TEN_MINUTES_MS, clock: clock.now });
   const takeDaily = createDailyCounter(assistantDailyLimit, clock.now);
   const queues = new Map();
   const log = createSafeLog(logger);
@@ -96,7 +101,7 @@ function createLineEventService({
   const busyReplied = new Map();
   const runner = createBackgroundRunner({ clock, log, deadlineMs: replyDeadlineMs });
   const { runInBackground } = runner;
-  const { send, sendBusy, render } = createLineReplies({
+  const { send, sendBusy, render, forAction } = createLineReplies({
     messaging,
     breakers: limitedBreakers,
     tickets: limitedTickets,
@@ -115,6 +120,22 @@ function createLineEventService({
       return 'unavailable';
     }
   };
+  // The connect notice (Task 9's notifier): its push runs under the same breaker and database
+  // slots as every other reply.
+  const notifier = createLineConnectNotifier({
+    messaging,
+    breaker: limitedBreakers['line-messaging'],
+    liffAppUrl,
+    log,
+    recordSafely,
+    hashId
+  });
+
+  // A reply outside the message quotas: over the sender's reply quota nothing is sent.
+  async function sendUnmetered(item, signal, messages) {
+    if (!replyQuota.take(item.userId)) return false;
+    return send(item, signal, messages);
+  }
 
   // Synchronous and quick: checks each event, then queues it behind earlier messages of the same
   // conversation. Nothing here is awaited, and it never rejects.
@@ -146,6 +167,12 @@ function createLineEventService({
       deadlineAt: item.acceptedAt + replyDeadlineMs,
       cutoffAt: item.acceptedAt + replyDeadlineMs - REPLY_MARGIN_MS
     };
+    if (item.kind !== 'message') {
+      // A follow or a rich-menu tap needs no AI and no order: it never waits behind, or blocks,
+      // the person's conversation. The reply quota bounds how many are answered.
+      runInBackground((signal, correlationId) => handle({ ...context, correlationId }, signal));
+      return;
+    }
     let queue = queues.get(context.key);
     if (!queue) {
       queue = { tail: Promise.resolve(), waiting: 0 };
@@ -155,7 +182,7 @@ function createLineEventService({
       // Only a message known to be for the bot hears about it; a quoted one is not checked yet.
       if (context.addressed) {
         runInBackground((signal, correlationId) =>
-          send({ ...context, correlationId }, signal, [TEXT.stillAnswering])
+          sendUnmetered({ ...context, correlationId }, signal, [TEXT.stillAnswering])
         );
       }
       return;
@@ -193,17 +220,26 @@ function createLineEventService({
       return sendDatabaseBusy(item, signal, error, { atDedupe: true });
     }
     if (!fresh) return;
+    if (item.kind !== 'message') return handleCodeEvent(item, signal);
     if (item.messageType !== 'text') {
-      if (!item.isGroup) await send(item, signal, [TEXT.textOnly]);
+      if (!item.isGroup) await sendUnmetered(item, signal, [TEXT.textOnly]);
       return;
     }
-    if (!item.text) return void (await send(item, signal, [TEXT.empty]));
+    if (!item.text) return void (await sendUnmetered(item, signal, [TEXT.empty]));
     if (!takeQuota(item)) return void (await sendLimited(item, signal));
     if (!assistant || typeof assistant.runTurn !== 'function' || !takeDaily()) {
       return void (await sendBusy(item, signal, { catalog: true }));
     }
     if (clock.now() >= item.cutoffAt) return void (await sendBusy(item, signal));
     await answer(item, signal);
+  }
+
+  // A follow or a rich-menu tap: answered by code with no AI call. The reply quota is taken
+  // first, so a flood costs no ticket or read.
+  async function handleCodeEvent(item, signal) {
+    if (!replyQuota.take(item.userId)) return;
+    const messages = await forAction(item);
+    if (messages) await send(item, signal, messages);
   }
 
   // A busy database (pool queue full or timed out) gets the fixed busy reply once, with the
@@ -398,7 +434,7 @@ function createLineEventService({
     }
   }
 
-  return Object.freeze({ accept, isAddressed, runInBackground, idle: runner.idle });
+  return Object.freeze({ accept, isAddressed, runInBackground, idle: runner.idle, notifier });
 }
 
 module.exports = { createLineEventService, isAddressed };

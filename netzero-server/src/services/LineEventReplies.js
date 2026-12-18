@@ -2,20 +2,20 @@
 // token, under the line-messaging breaker; group replies tag the asker first; product carousels
 // carry fresh order tickets for the asker only.
 const { capText } = require('../utils/lineText');
-const { buildProductCarousel, mentionLine } = require('../utils/lineFlexMessages');
+const { mentionLine } = require('../utils/lineFlexMessages');
 const { seconds, safeCode } = require('./LineEventRunner');
+const { createCodeReplies, CODE_TEXT } = require('./LineEventCodeReplies');
 
 const REPLY_CHARS = 1000;
 const SEARCH_MAX = 5;
 const CATALOG_MAX = 10;
 const TEXT = Object.freeze({
+  ...CODE_TEXT,
   busy: 'The assistant is busy right now. Please try again.',
   stillAnswering: 'Still answering your last message.',
   wait: 'Please wait a few minutes before asking again.',
   textOnly: 'I can read text messages only.',
-  empty: 'Ask me about NetZero products.',
-  unsupported: 'Sorry, I could not show that. Please try again.',
-  products: 'Here are some products.'
+  empty: 'Ask me about NetZero products.'
 });
 
 const toMessage = (message) =>
@@ -43,30 +43,10 @@ function createLineReplies({
   const fail = (item, message, error) =>
     log('warn', message, { correlationId: item.correlationId, code: safeCode(error) });
 
-  async function productMessages(item, products, max) {
-    const shown = (Array.isArray(products) ? products : []).slice(0, max);
-    const ticketIds = new Map();
-    for (const product of shown) {
-      try {
-        const { ticketId } = await tickets.createTicket({
-          lineUserId: item.userId,
-          productId: product?.productId ?? product?.id,
-          quantity: 1
-        });
-        ticketIds.set(product, ticketId);
-      } catch (error) {
-        fail(item, 'LINE ticket failed', error); // the card is shown without a Reserve button
-      }
-    }
-    const carousel = buildProductCarousel(shown, {
-      liffBase: liffAppUrl,
-      ticketFor: (product) => ticketIds.get(product) || null,
-      max
-    });
-    return carousel ? [carousel] : [];
-  }
+  const codeReplies = createCodeReplies({ read, tickets, liffAppUrl, log });
+  const { productMessages } = codeReplies;
 
-  // Task 15 renders text and products; Task 17 adds the remaining result kinds.
+  // The assistant's results, turned into messages by code. Anything else is a fixed apology.
   async function render(item, result) {
     if (result?.kind === 'text' && typeof result.text === 'string' && result.text) {
       return [capText(result.text, REPLY_CHARS)];
@@ -75,8 +55,15 @@ function createLineReplies({
       const cards = await productMessages(item, result.products, SEARCH_MAX);
       if (cards.length) return [TEXT.products, ...cards];
     }
+    if (result?.kind === 'open_reservation') return codeReplies.openReservation(item, result);
+    if (result?.kind === 'my_reservations') {
+      return codeReplies.ownReservations(item, result.reservations);
+    }
     return [TEXT.unsupported];
   }
+
+  // The reply to a follow or a rich-menu tap; null when the action is unknown.
+  const forAction = (item) => codeReplies.forAction(item);
 
   // The fixed busy text, plus the code-built catalog when asked (no AI needed).
   async function sendBusy(item, signal, { catalog = false } = {}) {
@@ -130,7 +117,7 @@ function createLineReplies({
     return true;
   }
 
-  return { send, sendBusy, render };
+  return { send, sendBusy, render, forAction };
 }
 
 module.exports = { createLineReplies, TEXT };

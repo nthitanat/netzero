@@ -593,6 +593,7 @@ test('the runtime wires the event service to the assistant pool and the assistan
     'accept',
     'idle',
     'isAddressed',
+    'notifier',
     'runInBackground'
   ]);
   expect(Object.keys(runtime.assistant)).toEqual(['runTurn']);
@@ -669,4 +670,38 @@ test('assistant replies may keep links only to https NetZero, Glocal and LIFF ho
     }).sort()
   ).toEqual(['engagement.chula.ac.th', 'engagement.example.test', 'liff.line.me']);
   expect(assistantAllowedHosts()).toEqual(['liff.line.me']);
+});
+
+test('the account service gets the connect notifier, which pushes the undo notice', async () => {
+  let captured;
+  let module;
+  jest.isolateModules(() => {
+    const actual = jest.requireActual('../services/LineAccountService');
+    jest.doMock('../services/LineAccountService', () => ({
+      createLineAccountService: (options) => {
+        captured = options;
+        return actual.createLineAccountService(options);
+      }
+    }));
+    module = load();
+  });
+  jest.dontMock('../services/LineAccountService');
+  const fetchImpl = jest.fn(async () => new Response('{}', { status: 200 }));
+  const logger = makeLogger();
+  const runtime = await module.initLineRuntime({
+    env: makeEnv(),
+    database: schemaDatabase(),
+    logger,
+    createPool: jest.fn(() => fakePool()),
+    fetchImpl
+  });
+  expect(runtime).not.toBeNull();
+  const lineUserId = 'U' + 'a'.repeat(32);
+  await captured.notifier.connected({ lineUserId, undoId: 'undo-1', maskedAccount: 's***@x.com' });
+  const [url, init] = fetchImpl.mock.calls.find(([target]) => target.endsWith('/message/push'));
+  expect(url).toBe('https://api.line.me/v2/bot/message/push');
+  expect(init.headers.Authorization).toBe('Bearer ' + SECRETS.channelAccessTokenFile);
+  const body = JSON.parse(init.body);
+  expect(body.to).toBe(lineUserId);
+  expect(JSON.stringify(body.messages)).toContain('undo?change=undo-1');
 });
