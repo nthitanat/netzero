@@ -162,3 +162,17 @@ test('a preflight carries no token and passes', async () => {
     .expect(200);
   expect(handler).toHaveBeenCalledTimes(1);
 });
+
+test('trailing text after a verified line token is scoped like the bare token', async () => {
+  const { app, handler } = appWith();
+  const token = tokenFor('netzero-line-liff');
+  const denied = await request(app).get(`${BASE}/users`).set('Authorization', `Bearer ${token} x`);
+  expect(denied.status).toBe(403);
+  expect(denied.body.code).toBe('FORBIDDEN');
+  expect(handler).not.toHaveBeenCalled();
+  await request(app)
+    .get(`${BASE}/reservations/my`)
+    .set('Authorization', `Bearer ${token} x`)
+    .expect(200);
+  expect(handler).toHaveBeenCalledTimes(1);
+});

@@ -10,7 +10,6 @@
   {"file": "netzero-server/src/controllers/SystemController.js", "rule": "format", "detail": "f5fa285769a0074d63c41a663cc3bb0680029553d4056f5330d6582469ad0328", "wave": 6},
   {"file": "netzero-server/src/controllers/UserController.js", "rule": "format", "detail": "30952d40e603e070e3760d0b1e5cdbdc4480a9d52f892c48c3833e30d1d68b70", "wave": 4},
   {"file": "netzero-server/src/controllers/surveySerializer.js", "rule": "format", "detail": "123979eb66da0b0a5d261028d884989e16a4944fd842f626a7025429561c4645", "wave": 5},
-  {"file": "netzero-server/src/middleware/auth.js", "rule": "format", "detail": "9b054eb2ae57604d54b0e85a126c9ebcdcd7b1ade9cfaf9af8283d42bee9372a", "wave": 4},
   {"file": "netzero-server/src/middleware/auth.js", "rule": "layer-dependency", "detail": "src/models/User.js", "wave": 4},
   {"file": "netzero-server/src/middleware/authTransport.js", "rule": "format", "detail": "9d12016ad1cd66ae25b663456932fbb1bf150247a0bd13f462836eec194abfad", "wave": 4},
   {"file": "netzero-server/src/models/AuthClient.js", "rule": "format", "detail": "7207aa09add962ae4149bfcca90cefd21dcf23749c9d2823acff21a5fcd07fbe", "wave": 4},

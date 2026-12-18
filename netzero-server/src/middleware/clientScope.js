@@ -2,6 +2,7 @@ const { verifyAccessToken } = require('../security/jwtProfile');
 const { getClientPolicy, isBuyerRouteAllowed } = require('../security/clientPolicy');
 const { getAuthProfiles } = require('../config/authProfiles');
 const { applicationError } = require('../errors/applicationError');
+const { readBearerToken } = require('./bearerToken');
 
 const MAX_AUTHORIZATION_LENGTH = 16384;
 
@@ -16,9 +17,11 @@ function createClientScope({ base, verifyAccess = verifyDefaultAccess }) {
 
   function buyerOnlyClient(req) {
     const auth = req.headers.authorization;
-    if (!auth?.startsWith('Bearer ') || auth.length > MAX_AUTHORIZATION_LENGTH) return false;
+    if (typeof auth === 'string' && auth.length > MAX_AUTHORIZATION_LENGTH) return false;
+    const token = readBearerToken(req);
+    if (!token) return false;
     try {
-      const payload = verifyAccess(auth.slice(7));
+      const payload = verifyAccess(token);
       return getClientPolicy(payload?.client_id)?.isBuyerOnly === true;
     } catch {
       return false;
