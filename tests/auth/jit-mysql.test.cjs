@@ -305,6 +305,10 @@ test('liff-link return lands on /liff/ with #/auth/asem-complete', async () => {
   const params = new URLSearchParams(landing.hash.split('?')[1]);
   assert.equal(params.get('state'), journey.binding.state);
   assert.match(params.get('code'), /^[A-Za-z0-9_-]{43}$/);
+  const [[stored]] = await fixture.pool.execute(
+    'SELECT return_target, redirect_uri FROM handoff_attempts WHERE client_attempt=?', [journey.binding.attemptId]);
+  assert.equal(stored.return_target, 'liff-link');
+  assert.equal(String(stored.redirect_uri), liffCallback);
   // The existing targets still land on the standalone app.
   const home = await publicLanding(liffSso, publicJourney('home'));
   assert.equal(home.origin + home.pathname, standaloneCallback);

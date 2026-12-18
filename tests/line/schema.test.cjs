@@ -248,7 +248,19 @@ test(
       const names = (await readdir(path.join(server, 'sql/seed/create'))).filter((name) => name.endsWith('.sql')).sort();
       const before = names.filter((name) => !LINE_FILE.test(name));
       assert.equal(before.length, names.length - 6, 'files 45 to 50 are the LINE tables');
-      for (const name of before) await connection.query(await sqlFile('sql/seed/create/' + name));
+      for (const name of before) {
+        let create = await sqlFile('sql/seed/create/' + name);
+        // The 2026-12-17 schema: handoff_attempts.return_target before 'liff-link' existed.
+        if (name === '24-handoff_attempts.sql') {
+          assert.match(create, /,'liff-link'\)/);
+          create = create.replace(",'liff-link')", ')');
+        }
+        await connection.query(create);
+      }
+      const [[oldTarget]] = await connection.query(
+        "SELECT COLUMN_TYPE AS type FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = 'upgraded' AND TABLE_NAME = 'handoff_attempts' AND COLUMN_NAME = 'return_target'"
+      );
+      assert.equal(oldTarget.type, "enum('home','netzero-market')");
       const parents = async () =>
         (
           await Promise.all(
@@ -258,19 +270,24 @@ test(
       const parentsBefore = await parents();
       const upgrade = await sqlFile('sql/upgrades/2026-12-18-line-assistant.sql');
       await connection.query(upgrade);
-      const afterFirst = await describeTables(pool, 'upgraded', LINE_TABLES);
-      assert.equal(afterFirst.columns.length, 29, 'the comparison reads real tables');
-      assert.deepEqual(afterFirst, await describeTables(pool, 'netzero_fixture', LINE_TABLES));
-      assert.equal(await parents(), parentsBefore, 'the upgrade changes no existing table');
+      const compared = [...LINE_TABLES, 'handoff_attempts'];
+      const afterFirst = await describeTables(pool, 'upgraded', compared);
+      assert.equal(afterFirst.columns.length, 46, 'the comparison reads real tables');
+      assert.deepEqual(afterFirst, await describeTables(pool, 'netzero_fixture', compared));
+      const target = afterFirst.columns.find((column) => column.COLUMN_NAME === 'return_target');
+      assert.equal(target.COLUMN_TYPE, "enum('home','netzero-market','liff-link')");
+      assert.equal(target.IS_NULLABLE, 'NO');
+      assert.equal(await parents(), parentsBefore, 'the upgrade changes no table the LINE tables refer to');
     });
 
     await t.test('upgrade is safe to run twice', async () => {
       const connection = await pool.getConnection();
       t.after(() => connection.release());
       await connection.query('USE upgraded');
-      const first = await describeTables(pool, 'upgraded', LINE_TABLES);
+      const compared = [...LINE_TABLES, 'handoff_attempts'];
+      const first = await describeTables(pool, 'upgraded', compared);
       await connection.query(await sqlFile('sql/upgrades/2026-12-18-line-assistant.sql'));
-      assert.deepEqual(await describeTables(pool, 'upgraded', LINE_TABLES), first);
+      assert.deepEqual(await describeTables(pool, 'upgraded', compared), first);
     });
   }
 );

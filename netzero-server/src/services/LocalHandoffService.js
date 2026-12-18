@@ -206,9 +206,6 @@ function createLocalHandoffService({
       binding: {
         ...binding,
         redirectUri,
-        // handoff_attempts.return_target is an ENUM('home','netzero-market') that nothing reads back;
-        // the stored redirect_uri is what separates a LIFF return, so the column stays unchanged.
-        returnTarget: binding.returnTarget === LIFF_LINK ? 'home' : binding.returnTarget,
         clientId: PUBLIC,
         purpose: FEDERATED
       },

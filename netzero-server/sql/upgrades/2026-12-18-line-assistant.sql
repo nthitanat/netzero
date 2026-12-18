@@ -1,11 +1,15 @@
--- LINE product assistant: six new tables (2026-12-18).
+-- LINE product assistant: six new tables and one widened column (2026-12-18).
 -- Design: docs/server/implementation-plans/2026-12-17-line-and-web-product-assistant-design.md
 -- Rollout: take and verify a database backup first. The tables refer to users and products, which already
 -- exist. Apply this file before the NetZero API code that reads these tables starts; an API released before
 -- this file stays healthy, because it does not read them. The feature stays off until LINE_ASSISTANT_ENABLED
 -- is set.
--- This file only creates tables: it changes no existing table, row or column, and it inserts no row.
--- The definitions below match canonical CREATE files 45 to 50. Safe to apply twice.
+-- Besides creating tables, this file widens one existing column: handoff_attempts.return_target gains the value
+-- 'liff-link' (the ASEM sign-in return into LIFF), added at the end of the list, so MySQL changes only the
+-- column definition and rewrites no row. It changes no other existing table, row or column, and it inserts no row.
+-- The definitions below match canonical CREATE files 24 and 45 to 50. Safe to apply twice.
+-- Ordinary ASEM sign-in is unaffected if the NetZero API code ships before this file: only a start with
+-- returnTarget 'liff-link' fails until the column is widened.
 
 -- Preflight: print the rows of the parent tables the new tables refer to.
 SELECT COUNT(*) AS users_rows FROM users;
@@ -82,3 +86,7 @@ CREATE TABLE IF NOT EXISTS assistant_conversations (
   KEY idx_assistant_conversations_key (conversation_key, created_at),
   KEY idx_assistant_conversations_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- The ASEM sign-in return into LIFF is stored as its own return target. Same attributes as canonical file 24;
+-- applying it again changes nothing.
+ALTER TABLE handoff_attempts MODIFY COLUMN return_target ENUM('home','netzero-market','liff-link') NOT NULL;

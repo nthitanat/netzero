@@ -55,8 +55,7 @@ describe('startPublic return targets', () => {
       clientId: 'netzero-public',
       purpose: 'netzero_asem_session',
       redirectUri: liffCallback,
-      // The ENUM column keeps its two values; the redirect_uri records the LIFF return.
-      returnTarget: 'home'
+      returnTarget: 'liff-link'
     });
   });
 
