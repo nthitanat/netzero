@@ -1,6 +1,5 @@
 const Joi = require('joi');
 const config = require('../config/env');
-const { GLOCAL_CATEGORIES } = require('../utils/glocalCatalog');
 const { imageVersionQuery } = require('../utils/imageVersionQuery');
 const { PRODUCT_CATEGORIES } = require('../utils/productCategories');
 
@@ -87,21 +86,15 @@ const createProductBody = Joi.object({
 });
 const updateProductBody = Joi.object(productFields).min(1);
 const optionalText = (max) => Joi.string().trim().max(max).allow('', null).default(null);
-const bilingualText = (max) =>
-  Joi.object({ th: optionalText(max), en: optionalText(max) }).default({ th: null, en: null });
+// isPinned has no default: the service tells an omitted pin from a sent one.
 const glocalListingBody = Joi.object({
   isPublished: Joi.boolean().default(false),
-  isPinned: Joi.boolean().default(false),
+  isPinned: Joi.boolean(),
   titleEn: optionalText(255),
   descriptionEn: optionalText(5000),
-  category: Joi.string()
-    .valid(...GLOCAL_CATEGORIES)
-    .required(),
-  unit: optionalText(100),
-  priceOnRequest: Joi.boolean().default(false),
-  priceNote: bilingualText(255),
-  materials: bilingualText(5000),
-  certifications: Joi.array().max(20).items(Joi.string().trim().min(1).max(100)).default([])
+  priceNoteEn: optionalText(255),
+  unitEn: optionalText(100),
+  materialsEn: optionalText(5000)
 });
 
 module.exports = {

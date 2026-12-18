@@ -1,12 +1,4 @@
 // Pure constants shared by the community and Glocal catalog validators.
-const GLOCAL_CATEGORIES = Object.freeze([
-  'vegetable',
-  'fruit',
-  'herb',
-  'textile',
-  'food-beverage',
-  'event'
-]);
 const COMMUNITY_SLUG_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 function isCommunitySlug(value) {
@@ -19,4 +11,4 @@ function isCommunitySlug(value) {
   );
 }
 
-module.exports = { GLOCAL_CATEGORIES, COMMUNITY_SLUG_PATTERN, isCommunitySlug };
+module.exports = { COMMUNITY_SLUG_PATTERN, isCommunitySlug };

@@ -248,7 +248,7 @@ test(
             title: 'New item',
             description: '',
             price: 30,
-            category: 'vegetable',
+            category: 'fruit-vegetable',
             type: 'market',
             community_id: communityId
           }
@@ -608,26 +608,58 @@ test(
     await t.test('Glocal listing rights follow P5', async () => {
       const save = (actor, productId, body) =>
         request('products/' + productId + '/glocal-listing', { method: 'PUT', actor, body });
-      const listingBody = {
-        category: 'textile',
-        isPublished: true,
-        titleEn: 'Community weave',
-        certifications: ['Handmade']
-      };
+      const listingBody = { isPublished: true, titleEn: 'Community weave' };
       const saved = await save('head1', 40, listingBody);
       assert.equal(saved.status, 200);
-      assert.equal((await saved.json()).data.isPublished, true);
-      const resaved = await save('head1', 40, { ...listingBody, isPinned: true });
-      assert.equal((await resaved.json()).data.isPinned, true);
+      const savedBody = (await saved.json()).data;
+      assert.equal(savedBody.isPublished, true);
+      assert.equal(savedBody.isPinned, false);
       assert.equal((await save('creator', 40, listingBody)).status, 403);
       assert.equal((await save('head1', 11, listingBody)).status, 403);
       assert.equal((await save('admin', 11, listingBody)).status, 200);
-      const read = await (await request('products/40/glocal-listing', { actor: 'head1' })).json();
-      assert.deepEqual(read.data.certifications, ['Handmade']);
       const [[count]] = await pool.execute(
         'SELECT COUNT(*) AS listings FROM product_glocal_listings WHERE product_id IN (11, 40)'
       );
       assert.equal(count.listings, 2);
+    });
+
+    await t.test('only an admin pins; a head save keeps the pin', async () => {
+      const save = (actor, body) =>
+        request('products/40/glocal-listing', { method: 'PUT', actor, body });
+      const listingBody = {
+        isPublished: true,
+        titleEn: 'Community weave',
+        unitEn: 'piece',
+        category: 'herb',
+        certifications: ['Handmade']
+      };
+      const refused = await save('head1', { ...listingBody, isPinned: true });
+      assert.equal(refused.status, 403);
+      assert.equal((await refused.json()).message, 'Only an admin can pin a product on Glocal');
+      const pinned = await save('admin', { ...listingBody, isPinned: true });
+      assert.equal((await pinned.json()).data.isPinned, true);
+      const kept = await save('head1', { ...listingBody, titleEn: 'Woven cloth' });
+      assert.equal(kept.status, 200);
+      const keptData = (await kept.json()).data;
+      assert.equal(keptData.isPinned, true);
+      assert.equal(keptData.titleEn, 'Woven cloth');
+      assert.deepEqual(Object.keys(keptData).sort(), [
+        'descriptionEn',
+        'isPinned',
+        'isPublished',
+        'materialsEn',
+        'priceNoteEn',
+        'productId',
+        'titleEn',
+        'unitEn'
+      ]);
+      const [[product]] = await pool.execute(
+        'SELECT category, certifications FROM products WHERE id = 40'
+      );
+      assert.equal(product.category, 'textile');
+      assert.equal(product.certifications, null);
+      const unpinned = await save('admin', { ...listingBody, isPinned: false });
+      assert.equal((await unpinned.json()).data.isPinned, false);
     });
 
     await t.test(
@@ -643,6 +675,10 @@ test(
         assert.equal(detail.headers.get('cache-control'), 'public, max-age=60');
         const data = (await detail.json()).data;
         assert.equal(data.price.amount, 90);
+        assert.equal(data.category, 'textile');
+        assert.equal(data.unit, 'piece');
+        assert.equal(data.name.en, 'Community weave');
+        assert.equal(data.reservable, true);
         assert.equal(data.community.slug, 'chula-glocalized-market-community');
         for (const key of ['user_id', 'owner', 'email', 'address', 'coordinate']) {
           assert.ok(!(key in data), key);

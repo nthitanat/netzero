@@ -444,6 +444,16 @@ async function assertCanEditGlocalListing({ actor, product }, context) {
   );
 }
 
+// Only an admin changes the pin; an omitted pin keeps the stored one (false for a new listing).
+function resolveGlocalPin({ actor, requested, stored }) {
+  const storedPin = stored?.isPinned ?? false;
+  if (requested === undefined) return storedPin;
+  if (actor.role !== 'admin' && requested !== storedPin) {
+    throw applicationError('FORBIDDEN', 'Only an admin can pin a product on Glocal');
+  }
+  return requested;
+}
+
 async function getProductGlocalListing({ actor, productId }, context) {
   return withProductDatabaseWork(
     {
@@ -468,7 +478,9 @@ async function saveProductGlocalListing({ actor, productId, listing }, context) 
         }
         const product = await requireProduct(productId, { tx });
         await assertCanEditGlocalListing({ actor, product }, { tx, lock: 'share' });
-        await ProductGlocalListing.upsert({ productId, listing }, { tx });
+        const stored = await ProductGlocalListing.findByProductId(productId, { tx });
+        const isPinned = resolveGlocalPin({ actor, requested: listing.isPinned, stored });
+        await ProductGlocalListing.upsert({ productId, listing: { ...listing, isPinned } }, { tx });
         return ProductGlocalListing.findByProductId(productId, { tx });
       }
     },

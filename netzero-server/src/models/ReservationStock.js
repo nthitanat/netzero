@@ -1,9 +1,5 @@
 const { pool } = require('../config/database');
-
-function parseCertifications(value) {
-  if (value === null || value === undefined) return [];
-  return typeof value === 'string' ? JSON.parse(value) : value;
-}
+const { parseCertifications } = require('../utils/productCertifications');
 
 function mapProduct(row) {
   return {

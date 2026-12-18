@@ -16,7 +16,11 @@ async function verifyPipelineReadiness({ tx, imageRetirementEnabled }) {
     await tx.execute('SELECT period_label FROM community_timeline_items LIMIT 0');
     await tx.execute('SELECT video_key FROM community_videos LIMIT 0');
     await tx.execute('SELECT kind FROM community_links LIMIT 0');
-    await tx.execute('SELECT price_on_request FROM product_glocal_listings LIMIT 0');
+    await tx.execute(
+      'SELECT price_on_request, price_note_th, unit_th, materials_th, certifications ' +
+        'FROM products LIMIT 0'
+    );
+    await tx.execute('SELECT unit_en FROM product_glocal_listings LIMIT 0');
     await tx.execute('SELECT slug FROM course_categories LIMIT 0');
     await tx.execute('SELECT public_id FROM courses LIMIT 0');
     await tx.execute('SELECT relative_path FROM course_images LIMIT 0');

@@ -48,10 +48,10 @@ test('listCatalogProducts fetches images in one batch and bounds the page', asyn
     { productId: 2, role: 'cover', imageId: null, displayPosition: null }
   ]);
   const rows = await Service.listCatalogProducts({
-    filters: { limit: 500, glocalCategory: 'fruit' }
+    filters: { limit: 500, category: 'herb' }
   });
   expect(ProductGlocalListing.findPublished).toHaveBeenCalledWith(
-    { glocalCategory: 'fruit', limit: 100, offset: 0 },
+    { category: 'herb', limit: 100, offset: 0 },
     { tx }
   );
   expect(ProductImage.findForProducts).toHaveBeenCalledTimes(1);

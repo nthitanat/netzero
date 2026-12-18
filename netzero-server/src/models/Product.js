@@ -1,5 +1,6 @@
 const { pool } = require('../config/database');
 const CommunityMember = require('./CommunityMember');
+const { parseCertifications } = require('../utils/productCertifications');
 
 const PRODUCT_COLUMNS = `
   p.id, p.project_id, p.title, p.description, p.price, p.category,
@@ -31,12 +32,6 @@ const UPDATE_COLUMNS = Object.freeze({
   materialsTh: 'materials_th',
   certifications: 'certifications'
 });
-
-// mysql2 returns a JSON column parsed; a driver returning text is parsed here.
-function parseCertifications(value) {
-  if (value === null || value === undefined) return [];
-  return typeof value === 'string' ? JSON.parse(value) : value;
-}
 
 function mapProduct(row) {
   return {

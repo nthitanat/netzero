@@ -521,14 +521,22 @@ const storedListing = {
   isPinned: false,
   titleEn: 'Pumpkin shoots',
   descriptionEn: null,
-  glocalCategory: 'vegetable',
-  unit: '100g bundle',
-  isPriceOnRequest: false,
-  priceNoteTh: null,
   priceNoteEn: null,
-  materialsTh: null,
+  unitEn: '100g bundle',
   materialsEn: null,
-  certifications: ['Organic']
+  createdAt: '2026-12-18',
+  updatedAt: '2026-12-18'
+};
+
+const listingResponse = {
+  productId: 2,
+  isPublished: true,
+  isPinned: false,
+  titleEn: 'Pumpkin shoots',
+  descriptionEn: null,
+  priceNoteEn: null,
+  unitEn: '100g bundle',
+  materialsEn: null
 };
 
 test('the Glocal listing is private camelCase JSON', async () => {
@@ -536,19 +544,7 @@ test('the Glocal listing is private camelCase JSON', async () => {
   const response = await request(app).get('/api/v1/products/2/glocal-listing');
   expect(response.status).toBe(200);
   expect(response.headers['cache-control']).toBe('no-store');
-  expect(response.body.data).toEqual({
-    productId: 2,
-    isPublished: true,
-    isPinned: false,
-    titleEn: 'Pumpkin shoots',
-    descriptionEn: null,
-    category: 'vegetable',
-    unit: '100g bundle',
-    priceOnRequest: false,
-    priceNote: { th: null, en: null },
-    materials: { th: null, en: null },
-    certifications: ['Organic']
-  });
+  expect(response.body.data).toEqual(listingResponse);
 });
 
 test('a missing Glocal listing returns null data', async () => {
@@ -558,34 +554,67 @@ test('a missing Glocal listing returns null data', async () => {
   expect(response.body.data).toBeNull();
 });
 
-test('saving a Glocal listing maps the body and requires a known category', async () => {
+test('an empty listing body publishes nothing and leaves isPinned unset', async () => {
   ProductService.saveProductGlocalListing.mockResolvedValue(storedListing);
-  const missing = await request(app).put('/api/v1/products/2/glocal-listing').send({});
-  expect(missing.status).toBe(400);
-  const unknown = await request(app)
-    .put('/api/v1/products/2/glocal-listing')
-    .send({ category: 'furniture' });
-  expect(unknown.status).toBe(400);
+  const response = await request(app).put('/api/v1/products/2/glocal-listing').send({});
+  expect(response.status).toBe(200);
+  expect(ProductService.saveProductGlocalListing.mock.calls[0][0].listing).toEqual({
+    isPublished: false,
+    titleEn: null,
+    descriptionEn: null,
+    priceNoteEn: null,
+    unitEn: null,
+    materialsEn: null
+  });
+});
+
+test('listing save stores only listing fields', async () => {
+  ProductService.saveProductGlocalListing.mockResolvedValue(storedListing);
   const saved = await request(app)
     .put('/api/v1/products/2/glocal-listing')
-    .send({ category: 'vegetable', isPublished: true, priceNote: { th: 'สอบถาม', en: 'Ask' } });
+    .send({
+      isPublished: true,
+      isPinned: true,
+      titleEn: ' Pumpkin shoots ',
+      descriptionEn: '',
+      priceNoteEn: 'Ask',
+      unitEn: '100g bundle',
+      materialsEn: '   ',
+      category: 'herb',
+      certifications: ['Organic'],
+      unit: 'old',
+      priceOnRequest: true,
+      priceNote: { th: 'สอบถาม', en: 'Ask' },
+      materials: { th: 'ผ้า', en: 'Cloth' }
+    });
   expect(saved.status).toBe(200);
   expect(ProductService.saveProductGlocalListing.mock.calls[0][0]).toEqual({
     actor: { userId: 7, role: 'user' },
     productId: 2,
     listing: {
       isPublished: true,
-      isPinned: false,
-      titleEn: null,
+      isPinned: true,
+      titleEn: 'Pumpkin shoots',
       descriptionEn: null,
-      glocalCategory: 'vegetable',
-      unit: null,
-      isPriceOnRequest: false,
-      priceNoteTh: 'สอบถาม',
       priceNoteEn: 'Ask',
-      materialsTh: null,
-      materialsEn: null,
-      certifications: []
+      unitEn: '100g bundle',
+      materialsEn: null
     }
   });
+  expect(saved.body.data).toEqual(listingResponse);
+  for (const key of ['category', 'certifications', 'unit', 'priceOnRequest', 'priceNote']) {
+    expect(Object.keys(saved.body.data)).not.toContain(key);
+  }
+});
+
+test('listing text limits are enforced', async () => {
+  const tooLong = await request(app)
+    .put('/api/v1/products/2/glocal-listing')
+    .send({ unitEn: 'x'.repeat(101) });
+  expect(tooLong.status).toBe(400);
+  const badPin = await request(app)
+    .put('/api/v1/products/2/glocal-listing')
+    .send({ isPinned: 'maybe' });
+  expect(badPin.status).toBe(400);
+  expect(ProductService.saveProductGlocalListing).not.toHaveBeenCalled();
 });

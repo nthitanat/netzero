@@ -419,7 +419,7 @@ test('image upload admission checks rights on the read connection', async () => 
   expect(Access.assertCanManageProduct).toHaveBeenCalledWith({ actor, product }, { tx });
 });
 
-const listing = { productId: 2, isPublished: true, glocalCategory: 'vegetable' };
+const listing = { productId: 2, isPublished: true, isPinned: false, titleEn: 'Pumpkin shoots' };
 
 test('a head publishes a community product listing', async () => {
   const head = { userId: 4, role: 'user' };
@@ -465,6 +465,97 @@ test('only an admin edits a listing without a community', async () => {
     listing
   });
   expect(ProductGlocalListing.upsert).toHaveBeenCalledTimes(1);
+});
+
+describe('pin rule', () => {
+  const head = { userId: 4, role: 'user' };
+  const admin = { userId: 3, role: 'admin' };
+
+  beforeEach(() => {
+    Product.findById.mockResolvedValue({ ...product, ownerId: 1, communityId: 3 });
+    Access.getCommunityRole.mockResolvedValue('head');
+  });
+
+  test('head save without isPinned keeps the pin', async () => {
+    ProductGlocalListing.findByProductId.mockResolvedValue({ ...listing, isPinned: true });
+    await Service.saveProductGlocalListing({
+      actor: head,
+      productId: 2,
+      listing: { isPublished: true, titleEn: 'X' }
+    });
+    expect(ProductGlocalListing.findByProductId).toHaveBeenCalledWith(2, { tx });
+    expect(ProductGlocalListing.upsert).toHaveBeenCalledWith(
+      { productId: 2, listing: { isPublished: true, titleEn: 'X', isPinned: true } },
+      { tx }
+    );
+  });
+
+  test('head save of a new listing without isPinned stores false', async () => {
+    ProductGlocalListing.findByProductId.mockResolvedValueOnce(null);
+    await Service.saveProductGlocalListing({
+      actor: head,
+      productId: 2,
+      listing: { isPublished: true }
+    });
+    expect(ProductGlocalListing.upsert.mock.calls[0][0].listing.isPinned).toBe(false);
+  });
+
+  test('head sending the stored isPinned is saved', async () => {
+    ProductGlocalListing.findByProductId.mockResolvedValue({ ...listing, isPinned: true });
+    await Service.saveProductGlocalListing({
+      actor: head,
+      productId: 2,
+      listing: { isPublished: true, isPinned: true }
+    });
+    expect(ProductGlocalListing.upsert.mock.calls[0][0].listing.isPinned).toBe(true);
+  });
+
+  test('head changing isPinned is refused', async () => {
+    ProductGlocalListing.findByProductId.mockResolvedValue({ ...listing, isPinned: false });
+    await expect(
+      Service.saveProductGlocalListing({
+        actor: head,
+        productId: 2,
+        listing: { isPublished: true, isPinned: true }
+      })
+    ).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+      message: 'Only an admin can pin a product on Glocal'
+    });
+    expect(ProductGlocalListing.upsert).not.toHaveBeenCalled();
+  });
+
+  test('head pinning a new listing is refused', async () => {
+    ProductGlocalListing.findByProductId.mockResolvedValue(null);
+    await expect(
+      Service.saveProductGlocalListing({
+        actor: head,
+        productId: 2,
+        listing: { isPublished: true, isPinned: true }
+      })
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(ProductGlocalListing.upsert).not.toHaveBeenCalled();
+  });
+
+  test('admin can pin', async () => {
+    ProductGlocalListing.findByProductId.mockResolvedValue({ ...listing, isPinned: false });
+    await Service.saveProductGlocalListing({
+      actor: admin,
+      productId: 2,
+      listing: { isPublished: true, isPinned: true }
+    });
+    expect(ProductGlocalListing.upsert.mock.calls[0][0].listing.isPinned).toBe(true);
+  });
+
+  test('admin save without isPinned keeps the pin', async () => {
+    ProductGlocalListing.findByProductId.mockResolvedValue({ ...listing, isPinned: true });
+    await Service.saveProductGlocalListing({
+      actor: admin,
+      productId: 2,
+      listing: { isPublished: true }
+    });
+    expect(ProductGlocalListing.upsert.mock.calls[0][0].listing.isPinned).toBe(true);
+  });
 });
 
 test('deleting a product retires every image path as a product resource', async () => {

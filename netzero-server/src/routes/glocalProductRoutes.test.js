@@ -23,20 +23,21 @@ const catalogRow = {
     description: 'ผักสด',
     price: '20.00',
     stockQuantity: 3,
-    isRecommended: true
+    isRecommended: true,
+    category: 'fruit-vegetable',
+    priceOnRequest: false,
+    priceNoteTh: null,
+    unitTh: null,
+    materialsTh: null,
+    certifications: ['Organic']
   },
   listing: {
     isPinned: false,
     titleEn: null,
     descriptionEn: 'Fresh shoots',
-    glocalCategory: 'vegetable',
-    unit: '100g bundle',
-    isPriceOnRequest: false,
-    priceNoteTh: null,
     priceNoteEn: null,
-    materialsTh: null,
-    materialsEn: null,
-    certifications: ['Organic']
+    unitEn: '100g bundle',
+    materialsEn: null
   },
   community: { communityId: 4, slug: 'hmong-nan-khun-sathan', nameTh: 'ม้ง', nameEn: 'Hmong' },
   images: [
@@ -57,7 +58,7 @@ test('catalog JSON has numeric prices, Thai fallback for English and no owner fi
     community: { slug: 'hmong-nan-khun-sathan', name: { th: 'ม้ง', en: 'Hmong' } },
     name: { th: 'ยอดฟักทอง', en: 'ยอดฟักทอง' },
     description: { th: 'ผักสด', en: 'Fresh shoots' },
-    category: 'vegetable',
+    category: 'fruit-vegetable',
     price: { amount: 20, currency: 'THB', note: null },
     unit: '100g bundle',
     materials: null,
@@ -80,15 +81,14 @@ test('catalog JSON has numeric prices, Thai fallback for English and no owner fi
 test('price on request: amount null, note set, reservable false', async () => {
   GlocalProductService.getCatalogProduct.mockResolvedValue({
     ...catalogRow,
-    product: { ...catalogRow.product, stockQuantity: 0 },
-    listing: {
-      ...catalogRow.listing,
-      isPriceOnRequest: true,
+    product: {
+      ...catalogRow.product,
+      stockQuantity: 0,
+      priceOnRequest: true,
       priceNoteTh: 'ติดต่อสอบถาม',
-      priceNoteEn: null,
-      materialsTh: 'ผ้าฝ้าย',
-      materialsEn: 'Cotton'
-    }
+      materialsTh: 'ผ้าฝ้าย'
+    },
+    listing: { ...catalogRow.listing, priceNoteEn: null, materialsEn: 'Cotton' }
   });
   const data = (await request(app).get('/api/v1/glocal/products/12')).body.data;
   expect(data.price).toEqual({
@@ -99,6 +99,51 @@ test('price on request: amount null, note set, reservable false', async () => {
   expect(data.materials).toEqual({ th: 'ผ้าฝ้าย', en: 'Cotton' });
   expect(data.reservable).toBe(false);
   expect(data.inStock).toBe(false);
+});
+
+test('catalog reads facts from the product', async () => {
+  const herb = {
+    ...catalogRow,
+    product: {
+      ...catalogRow.product,
+      priceOnRequest: true,
+      priceNoteTh: 'ก',
+      unitTh: 'มัด',
+      category: 'herb'
+    },
+    listing: { ...catalogRow.listing, priceNoteEn: 'a', unitEn: null }
+  };
+  GlocalProductService.getCatalogProduct.mockResolvedValue(herb);
+  const data = (await request(app).get('/api/v1/glocal/products/12')).body.data;
+  expect(data.price.amount).toBeNull();
+  expect(data.price.note).toEqual({ th: 'ก', en: 'a' });
+  expect(data.unit).toBe('มัด');
+  expect(data.category).toBe('herb');
+  expect(data.reservable).toBe(false);
+  expect(data.certifications).toEqual(['Organic']);
+
+  GlocalProductService.getCatalogProduct.mockResolvedValue({
+    ...herb,
+    listing: { ...herb.listing, unitEn: '100g' }
+  });
+  const english = (await request(app).get('/api/v1/glocal/products/12')).body.data;
+  expect(english.unit).toBe('100g');
+});
+
+test('a product with no unit gives a null unit', async () => {
+  GlocalProductService.getCatalogProduct.mockResolvedValue({
+    ...catalogRow,
+    listing: { ...catalogRow.listing, unitEn: null }
+  });
+  const data = (await request(app).get('/api/v1/glocal/products/12')).body.data;
+  expect(data.unit).toBeNull();
+});
+
+test('category filter accepts a code and refuses vegetable', async () => {
+  GlocalProductService.listCatalogProducts.mockResolvedValue([]);
+  expect((await request(app).get('/api/v1/glocal/products?category=herb')).status).toBe(200);
+  expect(GlocalProductService.listCatalogProducts.mock.calls[0][0].filters.category).toBe('herb');
+  expect((await request(app).get('/api/v1/glocal/products?category=vegetable')).status).toBe(400);
 });
 
 test('unpublished id is 404', async () => {
@@ -113,7 +158,7 @@ test('unpublished id is 404', async () => {
 test('responses carry public, max-age=60 and filters reach the service', async () => {
   GlocalProductService.listCatalogProducts.mockResolvedValue([catalogRow]);
   const response = await request(app).get(
-    '/api/v1/glocal/products?communitySlug=hmong-nan-khun-sathan&category=vegetable&featured=true&limit=10'
+    '/api/v1/glocal/products?communitySlug=hmong-nan-khun-sathan&category=fruit-vegetable&featured=true&limit=10'
   );
   expect(response.status).toBe(200);
   expect(response.headers['cache-control']).toBe('public, max-age=60');
@@ -121,7 +166,7 @@ test('responses carry public, max-age=60 and filters reach the service', async (
   expect(GlocalProductService.listCatalogProducts.mock.calls[0][0]).toEqual({
     filters: {
       communitySlug: 'hmong-nan-khun-sathan',
-      glocalCategory: 'vegetable',
+      category: 'fruit-vegetable',
       isFeatured: true,
       limit: 10,
       offset: undefined

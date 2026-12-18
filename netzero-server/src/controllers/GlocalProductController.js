@@ -11,6 +11,7 @@ function bilingual(th, en) {
 }
 
 // The public Glocal catalog: no owner, account, address or stock-allocation fields.
+// Facts and Thai text come from the product; the listing adds the English copy and the pin.
 function serializeCatalogProduct({ product, listing, community, images }) {
   return {
     id: product.productId,
@@ -22,15 +23,15 @@ function serializeCatalogProduct({ product, listing, community, images }) {
       th: product.description ?? '',
       en: listing.descriptionEn || product.description || ''
     },
-    category: listing.glocalCategory,
+    category: product.category,
     price: {
-      amount: listing.isPriceOnRequest ? null : Number(product.price),
+      amount: product.priceOnRequest ? null : Number(product.price),
       currency: 'THB',
-      note: bilingual(listing.priceNoteTh, listing.priceNoteEn)
+      note: bilingual(product.priceNoteTh, listing.priceNoteEn)
     },
-    unit: listing.unit,
-    materials: bilingual(listing.materialsTh, listing.materialsEn),
-    certifications: listing.certifications,
+    unit: listing.unitEn || product.unitTh || null,
+    materials: bilingual(product.materialsTh, listing.materialsEn),
+    certifications: product.certifications,
     images: images.map((image) =>
       productImageUrl({
         productId: product.productId,
@@ -42,7 +43,7 @@ function serializeCatalogProduct({ product, listing, community, images }) {
     inStock: product.stockQuantity > 0,
     featured: product.isRecommended,
     isPinned: listing.isPinned,
-    reservable: !listing.isPriceOnRequest
+    reservable: !product.priceOnRequest
   };
 }
 
@@ -52,7 +53,7 @@ async function listCatalogProducts(req, res) {
     {
       filters: {
         communitySlug: query.communitySlug,
-        glocalCategory: query.category,
+        category: query.category,
         isFeatured: query.featured,
         limit: query.limit,
         offset: query.offset

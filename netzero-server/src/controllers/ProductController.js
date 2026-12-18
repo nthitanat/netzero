@@ -322,21 +322,22 @@ async function uploadProductImages(req, res) {
   return uploadProductImage(req, res, 'images');
 }
 
+const GLOCAL_LISTING_TEXT_FIELDS = Object.freeze([
+  'titleEn',
+  'descriptionEn',
+  'priceNoteEn',
+  'unitEn',
+  'materialsEn'
+]);
+
+// isPinned stays absent when the request omits it, so the service keeps the stored pin.
 function mapGlocalListingInput(body) {
-  return {
-    isPublished: body.isPublished,
-    isPinned: body.isPinned,
-    titleEn: body.titleEn,
-    descriptionEn: body.descriptionEn,
-    glocalCategory: body.category,
-    unit: body.unit,
-    isPriceOnRequest: body.priceOnRequest,
-    priceNoteTh: body.priceNote.th,
-    priceNoteEn: body.priceNote.en,
-    materialsTh: body.materials.th,
-    materialsEn: body.materials.en,
-    certifications: body.certifications
-  };
+  const listing = { isPublished: body.isPublished };
+  if (body.isPinned !== undefined) listing.isPinned = body.isPinned;
+  for (const field of GLOCAL_LISTING_TEXT_FIELDS) {
+    listing[field] = body[field] === '' ? null : body[field];
+  }
+  return listing;
 }
 
 async function getProductGlocalListing(req, res) {

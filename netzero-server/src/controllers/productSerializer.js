@@ -13,12 +13,9 @@ function serializeGlocalListing(listing) {
     isPinned: listing.isPinned,
     titleEn: listing.titleEn,
     descriptionEn: listing.descriptionEn,
-    category: listing.glocalCategory,
-    unit: listing.unit,
-    priceOnRequest: listing.isPriceOnRequest,
-    priceNote: { th: listing.priceNoteTh, en: listing.priceNoteEn },
-    materials: { th: listing.materialsTh, en: listing.materialsEn },
-    certifications: listing.certifications
+    priceNoteEn: listing.priceNoteEn,
+    unitEn: listing.unitEn,
+    materialsEn: listing.materialsEn
   };
 }
 
