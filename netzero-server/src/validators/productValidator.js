@@ -67,7 +67,11 @@ const createProductBody = Joi.object({
   ...productFields,
   title: productFields.title.required(),
   description: productFields.description.required(),
-  price: Joi.number().positive().required(),
+  price: Joi.when('type', {
+    is: 'willing',
+    then: Joi.number().min(0).required(),
+    otherwise: Joi.number().positive().required()
+  }),
   category: productFields.category.required(),
   type: productFields.type.required()
 });
