@@ -724,6 +724,24 @@ describe('connect', () => {
     }
   });
 
+  test("a connect record is always newer than the LINE id's earlier ones", async () => {
+    const fixture = automaticSetup();
+    fixture.changeRows.push({
+      id: 'earlier',
+      lineUserId: LINE_ID,
+      fromUserId: null,
+      toUserId: 7,
+      movedReservationIds: [],
+      createdAt: NOW,
+      expiresAt: NOW + 604800,
+      undoneAt: NOW
+    });
+    await fixture.service.connect({ actor: webActor(), idToken: 'token', confirm: true });
+    const created = fixture.changeRows.at(-1);
+    expect(created.createdAt).toBe(NOW + 1);
+    expect(created.expiresAt).toBe(NOW + 1 + 604800);
+  });
+
   test('masked account never contains the full email', () => {
     expect(maskAccount({ firstName: 'Somchai', email: 'somchai@example.com' })).toBe(
       'Somchai (s***@example.com)'

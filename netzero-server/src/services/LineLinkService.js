@@ -145,6 +145,11 @@ function createLineLinkService({
       await links.insert(next, { tx });
     }
     await revokeLine(userId, tx);
+    // Records are ordered by created_at (seconds), so each one is strictly newer than the LINE
+    // id's previous one: undo accepts only the newest. Connects for one LINE id are serialised
+    // by its link row lock, or by the duplicate key when there is no link.
+    const previous = await changes.findNewestByLineUserId(lineUserId, { tx });
+    const createdAt = previous && previous.createdAt >= now ? previous.createdAt + 1 : now;
     await changes.insert(
       {
         id: digest(undoId),
@@ -152,8 +157,8 @@ function createLineLinkService({
         fromUserId: from ? from.userId : null,
         toUserId: userId,
         movedReservationIds: moved.ids,
-        createdAt: now,
-        expiresAt: now + UNDO_SECONDS
+        createdAt,
+        expiresAt: createdAt + UNDO_SECONDS
       },
       { tx }
     );
@@ -207,6 +212,13 @@ function createLineLinkService({
     if (change.expiresAt <= now) throw undoExpired();
     // The link has moved on since this connect (unlinked, relinked or replaced).
     if (!link || link.userId !== change.toUserId) throw undoDone();
+    // Only the newest connect can be undone: an older record no longer describes the link. A
+    // locking read sees connects committed while this transaction waited for the link row.
+    const newest =
+      undoId === undefined
+        ? change
+        : await changes.findNewestByLineUserId(lineUserId, { tx, lock: true });
+    if (!newest || newest.id !== change.id) throw undoDone();
     const locked = await lockUsers([change.toUserId, change.fromUserId], tx);
     if (change.fromUserId === null) {
       await links.remove({ lineUserId }, { tx });

@@ -503,6 +503,53 @@ test(
       }
     );
 
+    await t.test('only the newest connect can be undone', async () => {
+      const first = await connectedAutomatic();
+      const { id, targetId } = first;
+      // The website unlinks; LIFF then creates a new automatic account, which orders.
+      assert.deepEqual(await accounts.unlink({ actor: first.actor, password: PASSWORD }), {
+        unlinked: true
+      });
+      const secondAutoId = await automatic(id);
+      assert.notEqual(secondAutoId, first.autoId);
+      const laterOrder = await reserve(secondAutoId, first.productId);
+      await connect(await webActor(targetId), id);
+      await settle();
+      const second = lastNotice(id).undoId;
+      assert.notEqual(second, first.undoId);
+
+      const snapshot = async () => ({
+        link: await linkFor(id),
+        firstAuto: await userState(first.autoId),
+        secondAuto: await userState(secondAutoId),
+        customers: await Promise.all(
+          [...first.moved, laterOrder].map((reservationId) => customerOf(reservationId))
+        ),
+        changes: await changesFor(id)
+      });
+      const before = await snapshot();
+      assert.equal(before.link.userId, targetId);
+      assert.equal(before.secondAuto.isActive, 0);
+      await assert.rejects(accounts.undo({ undoId: first.undoId, idToken: `good:${id}` }), {
+        code: 'CONFLICT'
+      });
+      assert.deepEqual(await snapshot(), before);
+
+      await accounts.undo({ undoId: second, idToken: `good:${id}` });
+      const link = await linkFor(id);
+      assert.equal(link.userId, secondAutoId);
+      assert.equal(link.isLineOnly, 1);
+      assert.equal((await userState(secondAutoId)).isActive, 1);
+      assert.equal((await userState(first.autoId)).isActive, 0);
+      assert.equal(await customerOf(laterOrder), secondAutoId);
+      for (const reservationId of first.moved) {
+        assert.equal(await customerOf(reservationId), targetId);
+      }
+      const [olderChange, newestChange] = await changesFor(id);
+      assert.equal(olderChange.undoneAt, null);
+      assert.notEqual(newestChange.undoneAt, null);
+    });
+
     await t.test('password change makes the link stale and relinking replaces it', async () => {
       const id = lineId();
       const targetId = await seedUser();
