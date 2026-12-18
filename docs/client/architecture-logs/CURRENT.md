@@ -1,6 +1,8 @@
 # NetZero client architecture handoff
 
-**Updated:** 2026-12-17 Asia/Bangkok
+**Updated:** 2026-12-18 Asia/Bangkok
+
+- LIFF order pages under `/liff/` (in-memory session, no inline script) and the website's LINE link section are merged to `main` on 2026-12-18, not released. [Canonical server-owned result](../../server/architecture-logs/code-changes/2026-12-18-line-assistant-phase1.md).
 
 - The community page editor ("หน้าชุมชน" tab) and the reworked members panel are released to production with `4b15dae`: profile-only people, account linking, member photos and the show-on-Glocal flag. No browser walk-through was done. [Canonical server-owned result](../../server/architecture-logs/code-changes/2026-12-17-community-profiles.md).
 

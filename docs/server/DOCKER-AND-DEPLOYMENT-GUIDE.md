@@ -305,3 +305,46 @@ For a rollout from the legacy auth release, prepare protected key files, verify 
 Enable `GLOCAL_LOCAL_AUTH_ENABLED` after the common handoff storage and confidential client registration pass readiness. This serves hosted NetZero login and registration during ASEM outages. `ASEM_SSO_ENABLED` separately enables the provider adapter and its attempt and breaker tables. Put the provider proof and verifier key in the protected files from the owner environment example. Enable the standalone ASEM sign-in button only in a compatible client build after the exact destination is registered.
 
 The [auth proxy candidate](../../deploy/nginx/netzero-auth-locations.conf) keeps auth responses out of public caches and query-bearing logs. Review the upstream, port and mount before public activation. Production Compose publishes the main backend on loopback by default. Verified confidential backchannels and Glocal-bound resource requests use the application's auth checks and shared admission rather than a single public-IP budget for every user behind the service.
+
+## LINE product assistant
+
+The LINE bot, its read-only AI and the LIFF order pages ship in the main API and the NetZero client ([design](implementation-plans/2026-12-17-line-and-web-product-assistant-design.md), [plan](implementation-plans/2026-12-18-line-assistant-phase1-implementation.md)). The feature is off until `LINE_ASSISTANT_ENABLED=true`. A wrong setting, a missing secret file or missing tables turn off only this feature: the API logs one `LINE assistant disabled` line naming the code and the setting (never its value or path) and keeps serving everything else. The OpenAI library is loaded only when the feature is on.
+
+**Order.** Back up the database, apply [`2026-12-18-line-assistant.sql`](../../netzero-server/sql/upgrades/2026-12-18-line-assistant.sql) (six tables and the `liff-link` value of `handoff_attempts.return_target`; safe to apply twice), deploy with the switch off, then write the secret files, set the values below and run backend deployment. The API before this release stays healthy on the upgraded database. The feature needs `LOCAL_REFRESH_ENABLED=true`.
+
+**Settings** (`.env.production`, passed by both Compose files):
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `LINE_ASSISTANT_ENABLED` | `false` | Turns the webhook, LINE sign-in routes, LIFF API and cleanup on. |
+| `LINE_LIFF_ID` | none | The LIFF app id from the LINE Login channel. Also built into the client as `REACT_APP_LINE_LIFF_ID`, so a change needs a frontend build. |
+| `NETZERO_LIFF_APP_URL` | none | The client's `PUBLIC_URL` path plus `/liff/`, with the trailing slash, for example `https://engagement.chula.ac.th/netzero/liff/`. It is the LIFF endpoint URL and the ASEM connect return address; register it in both places exactly. |
+| `ASSISTANT_MODEL` | none | The OpenAI model name. |
+| `ASSISTANT_DAILY_LIMIT` | `2000` | AI turns per day across all users. |
+| `ASSISTANT_MAX_ACTIVE` | `8` | AI turns running at once. |
+| `LINE_REPLY_DEADLINE_MS` | `25000` | Time to answer before the reply token is given up. |
+| `LINE_RATE_LIMIT_WINDOW_MS` | `900000` | Window for the next two limits. |
+| `LINE_AUTH_RATE_LIMIT_MAX_REQUESTS` | `60` | LINE sign-in calls per IP per window. |
+| `LINE_TICKET_RATE_LIMIT_MAX_REQUESTS` | `120` | Order-form checks per IP per window. |
+| `LINE_WEBHOOK_RATE_LIMIT_WINDOW_MS` | `60000` | Window for the webhook limit. |
+| `LINE_WEBHOOK_RATE_LIMIT_MAX_REQUESTS` | `1200` | Webhook calls per window. |
+
+**Secret files.** Put five files in `NETZERO_AUTH_KEYS_DIR` (mounted read-only at `/run/secrets`), mode `600`, one value each, and point the `*_FILE` settings at them. Values never go in the env file.
+
+| Setting | File in the example | Content |
+| --- | --- | --- |
+| `LINE_CHANNEL_SECRET_FILE` | `line-channel-secret` | Messaging API channel secret (32 hex characters). |
+| `LINE_CHANNEL_ACCESS_TOKEN_FILE` | `line-channel-access-token` | Messaging API long-lived channel access token. |
+| `LINE_LOGIN_CHANNEL_ID_FILE` | `line-login-channel-id` | LINE Login channel id (digits), the audience of LIFF ID tokens. |
+| `OPENAI_API_KEY_FILE` | `openai-api-key` | OpenAI key (`sk-…`). Separate from the chat server's `OPENAI_API_KEY`. |
+| `LINE_LOG_HASH_KEY_FILE` | `line-log-hash-key` | At least 32 random bytes, base64url (43+ characters), for hashing LINE ids in logs. |
+
+The API pins its OpenAI client to `api.openai.com` and turns its logging off. Do not set `DEBUG=openai-agents*` or `OPENAI_CUSTOM_HEADERS` in the API's environment.
+
+**LINE console.** Messaging API channel: webhook URL `https://<site>/netzero-api/api/v1/line/webhook`, "Use webhook" on, auto-reply and greeting messages off; Verify should answer 200. LINE Login channel: one LIFF app with endpoint `NETZERO_LIFF_APP_URL`, scopes `openid`, `profile` and `chat_message.write`. Both channels under one provider.
+
+**Rich menu.** Once per menu: `node scripts/setupLineRichMenu.js /absolute/path/to/line-channel-access-token <menu.png>` from `netzero-server` (2500×1686, at most 1 MB). It prints only ids.
+
+**LIFF pages and the proxy.** See [Remote deployment](#remote-deployment): the `/netzero/liff/` location needs the strict content security policy from the host nginx candidates. Check it with `curl -sI https://<site>/netzero/liff/` before turning the feature on.
+
+**Cleanup.** While the feature is on, the API deletes old LINE rows every minute in small batches: webhook events and bot messages after 1 day, assistant conversations after 7 days, order tickets 1 day after they expire, link changes after 30 days.

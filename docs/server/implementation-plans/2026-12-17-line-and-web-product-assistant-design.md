@@ -1,7 +1,7 @@
 # LINE and web product assistant (inside the NetZero server)
 
 **Date:** 2026-12-17 Asia/Bangkok
-**Status:** Approved by the user on 2026-12-18, with the three proposed choices in 7.9. Phase 1 plan: [2026-12-18-line-assistant-phase1-implementation.md](2026-12-18-line-assistant-phase1-implementation.md). Nothing built.
+**Status:** Approved by the user on 2026-12-18, with the three proposed choices in 7.9. Phase 1 plan: [2026-12-18-line-assistant-phase1-implementation.md](2026-12-18-line-assistant-phase1-implementation.md). Phase 1 built and merged to `main` on 2026-12-18, switched off and not released ([result](../architecture-logs/code-changes/2026-12-18-line-assistant-phase1.md)); Phases 2 and 3 not started.
 - **Rewritten the same day** after the user decided to move everything into the NetZero server and retire `netzero-chat-server` (section 5).
 - **Phase 1 (LINE bot with LIFF)** has three open decisions (section 7.9).
 - **Phase 2 (browser chat)** starts after Phase 1 is live (section 8).
@@ -767,6 +767,8 @@ Each production step needs its own authorization.
 | R4 | LINE go-live. <ul><li>The user creates a Messaging API channel (the bot) and a LINE Login channel with the LIFF app, under the same LINE provider so user ids match.</li><li>Secrets go into secret files.</li><li>Rich menu.</li><li>Allow push messages for the connect notice.</li><li>The webhook URL points at the NetZero API's public path, and the LIFF endpoint URL at the website's `/liff/` path (HTTPS). Register the `/liff/` ASEM callback beside the existing one.</li></ul> |
 
 ### 7.8 To verify against LINE's current documentation and in a spike before R3
+
+**Phone check, 2026-12-18** ([result](../architecture-logs/code-changes/2026-12-18-line-assistant-phase1.md#phone-checks-task-19)): webhook signature, private and group replies, LIFF at a `/liff/` endpoint path with hash routes, reserve, cancel, and NetZero connect and undo all worked on a real phone. The items below that were not exercised stay open for go-live: ASEM sign-in inside LINE, ID-token age, push to non-friends and the `textV2` mention format.
 
 - **ASEM sign-in inside LIFF.** This is now a smaller risk: it affects only people who choose to connect an ASEM account. ASEM sign-in leaves the LIFF page for ASEM's own page and comes back. Check three things:
   - the redirect works inside LINE's in-app browser;
