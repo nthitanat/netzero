@@ -6,6 +6,7 @@ const IdentityLink = require('../models/IdentityLink');
 const LineAccountLink = require('../models/LineAccountLink');
 const { readAttempt, readPreparation, readGrant } = require('../models/HandoffGrant');
 const { CLIENT_ID } = require('../models/AuthClient');
+const { CLIENT_IDS } = require('../security/clientPolicy');
 const { createAuthOperationService } = require('./AuthOperationService');
 const {
   ref,
@@ -22,7 +23,8 @@ const { registerBody, loginBody } = require('../validators/authValidator');
 
 const LOCAL = 'netzero_local_session';
 const FEDERATED = 'netzero_asem_session';
-const PUBLIC = 'netzero-public';
+const PUBLIC = CLIENT_IDS.PUBLIC;
+const LIFF_LINK = 'liff-link';
 const ATTEMPT_MS = 600000;
 const CODE_MS = 60000;
 const attemptBinding = (row, id = String(row.operation_id), grant = '') => ({
@@ -47,6 +49,7 @@ function createLocalHandoffService({
   externalBase,
   tokenIssuer,
   standaloneCallback,
+  liffCallback,
   bcryptRounds = 10,
   clock = Date.now,
   passwordHasher = bcrypt,
@@ -68,18 +71,16 @@ function createLocalHandoffService({
       ? { status: 'linked', issuer: link.issuer, subject: link.subject }
       : { status: 'unlinked' };
   }
-  function validBinding({
-    state,
-    nonce,
-    attemptId,
-    codeChallenge,
-    codeChallengeMethod,
-    returnTarget
-  }) {
+  // liff-link belongs to the public ASEM start only, and only while a LIFF callback is configured.
+  function validBinding(
+    { state, nonce, attemptId, codeChallenge, codeChallengeMethod, returnTarget },
+    { allowLiff = false } = {}
+  ) {
     return (
       [state, nonce, attemptId, codeChallenge].every(isRef) &&
       codeChallengeMethod === 'S256' &&
-      ['home', 'netzero-market'].includes(returnTarget)
+      (['home', 'netzero-market'].includes(returnTarget) ||
+        (allowLiff && returnTarget === LIFF_LINK && Boolean(liffCallback)))
     );
   }
 
@@ -199,11 +200,15 @@ function createLocalHandoffService({
   }
 
   function startPublic({ binding, browserProof, browserScope, tx }) {
-    if (!standaloneCallback || !validBinding(binding)) throw fail('INVALID_REQUEST');
+    const redirectUri = binding.returnTarget === LIFF_LINK ? liffCallback : standaloneCallback;
+    if (!redirectUri || !validBinding(binding, { allowLiff: true })) throw fail('INVALID_REQUEST');
     return insertAttempt({
       binding: {
         ...binding,
-        redirectUri: standaloneCallback,
+        redirectUri,
+        // handoff_attempts.return_target is an ENUM('home','netzero-market') that nothing reads back;
+        // the stored redirect_uri is what separates a LIFF return, so the column stays unchanged.
+        returnTarget: binding.returnTarget === LIFF_LINK ? 'home' : binding.returnTarget,
         clientId: PUBLIC,
         purpose: FEDERATED
       },
@@ -415,13 +420,16 @@ function createLocalHandoffService({
     codeVerifier,
     publicOrigin
   }) {
+    // The public client may come back to either configured callback; the origin must be that
+    // callback's, and the stored attempt must carry the same redirect_uri (checked in `matches`).
     const isPublic =
       clientId === PUBLIC &&
       !clientProof &&
       purpose === FEDERATED &&
-      standaloneCallback &&
-      redirectUri === standaloneCallback &&
-      publicOrigin === new URL(standaloneCallback).origin;
+      [standaloneCallback, liffCallback].some(
+        (callback) =>
+          callback && redirectUri === callback && publicOrigin === new URL(callback).origin
+      );
     if (
       !isPublic &&
       (clientId !== CLIENT_ID ||
