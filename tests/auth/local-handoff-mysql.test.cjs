@@ -36,7 +36,7 @@ function mountHandoff(handoff, origin) {
 before(async () => {
   fixture = await createDisposableDatabase();
   for (const name of ['01-users', '18-auth_sessions', '19-refresh_tokens', '20-auth_admission', '21-auth_operations',
-    '22-identity_links','23-auth_clients','24-handoff_attempts','25-handoff_grants']) {
+    '22-identity_links','23-auth_clients','24-handoff_attempts','25-handoff_grants','45-line_account_links']) {
     await fixture.apply('netzero-server/sql/seed/create/' + name + '.sql');
   }
   await fixture.pool.execute('INSERT INTO auth_clients (client_id,secret_hash,redirect_uri) VALUES (?,?,?)',
@@ -99,6 +99,36 @@ test('local sign-in issues a fresh grant using the existing password', async () 
   const result = await local.authenticateLocalInteraction({ ...form, browserProof: form.cookie,
     credentials: { email: credentials.email, password: credentials.password }, mode: 'login' });
   assert.match(result.location, /^https:\/\/glocal\.example\.test\//);
+});
+
+test('local handoff login refuses a line-only account exactly like a wrong password', async () => {
+  const lineOnly = { ...credentials, email: 'line-only@example.com' };
+  const signIn = async (password) => {
+    const { prepare } = request('login');
+    const { preparationId } = await local.prepareLocalHandoff(prepare);
+    const form = await local.start({ preparationId, mode: 'local' });
+    return local.authenticateLocalInteraction({ ...form, browserProof: form.cookie,
+      credentials: { email: lineOnly.email, password }, mode: 'login' });
+  };
+  const { prepare } = request('register');
+  const { preparationId } = await local.prepareLocalHandoff(prepare);
+  const form = await local.start({ preparationId, mode: 'local' });
+  await local.authenticateLocalInteraction({ ...form, browserProof: form.cookie, credentials: lineOnly, mode: 'register' });
+  assert.match((await signIn(lineOnly.password)).location, /^https:\/\/glocal\.example\.test\//);
+  const [[{ id }]] = await fixture.pool.execute('SELECT id FROM users WHERE email=?', [lineOnly.email]);
+  await fixture.pool.execute(
+    'INSERT INTO line_account_links (line_user_id,user_id,is_line_only,credential_generation,linked_at) VALUES (?,?,1,0,1)',
+    ['U' + 'a'.repeat(32), id]);
+  const countGrants = async () =>
+    (await fixture.pool.execute('SELECT COUNT(*) AS grants FROM handoff_grants WHERE user_id=?', [id]))[0][0].grants;
+  const before = await countGrants();
+  const wrong = await signIn('incorrect-password');
+  const refused = await signIn(lineOnly.password);
+  assert.equal(wrong.invalidCredentials, true);
+  assert.equal(refused.invalidCredentials, true);
+  assert.equal(refused.location, undefined);
+  assert.deepEqual(Object.keys(refused).sort(), Object.keys(wrong).sort());
+  assert.equal(await countGrants(), before);
 });
 
 async function prepareBrowser(app, mode) {

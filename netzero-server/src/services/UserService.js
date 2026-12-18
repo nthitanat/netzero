@@ -1,5 +1,6 @@
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
+const LineAccountLink = require('../models/LineAccountLink');
 const config = require('../config/env');
 const { applicationError } = require('../errors/applicationError');
 
@@ -32,7 +33,8 @@ async function getCurrentUser({ actor }) {
 }
 
 async function listUsers({ actor, page = 1, limit = DEFAULT_PAGE_SIZE }) {
-  if (actor.role !== 'admin') throw applicationError('FORBIDDEN', 'Access denied. Admin privileges required');
+  if (actor.role !== 'admin')
+    throw applicationError('FORBIDDEN', 'Access denied. Admin privileges required');
   const pageSize = Math.min(limit, MAX_PAGE_SIZE);
   const offset = (page - 1) * pageSize;
   const [users, totalCount] = await Promise.all([
@@ -58,11 +60,16 @@ async function updateUser({ actor, userId, updates }) {
   return requireUser(userId);
 }
 
-function createPasswordUpdater({ users = User,
+function createPasswordUpdater({
+  users = User,
+  links = LineAccountLink,
   withTransaction = require('../config/database').withTransaction,
-  userSessions = require('../models/AuthSession'), passwordHasher = bcrypt,
-  bcryptSaltRounds = config.auth.bcryptSaltRounds, isEnabled = () => config.auth.localRefreshEnabled,
-  clock = () => Math.floor(Date.now() / 1000) } = {}) {
+  userSessions = require('../models/AuthSession'),
+  passwordHasher = bcrypt,
+  bcryptSaltRounds = config.auth.bcryptSaltRounds,
+  isEnabled = () => config.auth.localRefreshEnabled,
+  clock = () => Math.floor(Date.now() / 1000)
+} = {}) {
   return async function updatePassword({ actor, userId, currentPassword, newPassword }) {
     assertCanAccess(actor, userId);
     if (!isEnabled()) throw applicationError('AUTH_NOT_READY', 'Local authentication is not ready');
@@ -70,19 +77,37 @@ function createPasswordUpdater({ users = User,
     if (!observed) throw applicationError('NOT_FOUND', 'User not found');
     if (actor.role !== 'admin') {
       if (!currentPassword) throw applicationError('VALIDATION', 'Current password is required');
-      if (!await passwordHasher.compare(currentPassword, observed.passwordHash)) {
+      if (!(await passwordHasher.compare(currentPassword, observed.passwordHash))) {
         throw applicationError('UNAUTHORIZED', 'Current password is incorrect');
       }
     }
+    if (await withTransaction((tx) => links.isLineOnlyUser(userId, { tx }))) {
+      throw applicationError('FORBIDDEN', 'Password sign-in is not available for this account');
+    }
     const passwordHash = await passwordHasher.hash(newPassword, bcryptSaltRounds);
-    await withTransaction(async tx => {
+    await withTransaction(async (tx) => {
       const current = await users.lockAuthState({ userId, tx });
-      if (!current || !current.isActive || current.credentialGeneration !== observed.credentialGeneration ||
-        current.passwordHash !== observed.passwordHash) {
-        throw applicationError('REAUTHENTICATION_REQUIRED', 'Account credentials changed; sign in again');
+      if (
+        !current ||
+        !current.isActive ||
+        current.credentialGeneration !== observed.credentialGeneration ||
+        current.passwordHash !== observed.passwordHash
+      ) {
+        throw applicationError(
+          'REAUTHENTICATION_REQUIRED',
+          'Account credentials changed; sign in again'
+        );
       }
-      if (!await users.updatePasswordHash(userId, passwordHash, { tx, expectedGeneration: current.credentialGeneration })) {
-        throw applicationError('REAUTHENTICATION_REQUIRED', 'Account credentials changed; sign in again');
+      if (
+        !(await users.updatePasswordHash(userId, passwordHash, {
+          tx,
+          expectedGeneration: current.credentialGeneration
+        }))
+      ) {
+        throw applicationError(
+          'REAUTHENTICATION_REQUIRED',
+          'Account credentials changed; sign in again'
+        );
       }
       await userSessions.revokeForUser({ userId, now: clock(), tx });
     });

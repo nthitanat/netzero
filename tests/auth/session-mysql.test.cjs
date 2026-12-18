@@ -6,7 +6,7 @@ const security = require('../../netzero-server/src/security/jwtProfile');
 let database, profiles, service, clock = 1800000000;
 before(async () => {
   database = await createDisposableDatabase();
-  for (const file of ['01-users.sql', '18-auth_sessions.sql', '19-refresh_tokens.sql']) {
+  for (const file of ['01-users.sql', '18-auth_sessions.sql', '19-refresh_tokens.sql', '45-line_account_links.sql']) {
     await database.apply('netzero-server/sql/seed/create/' + file);
   }
   await database.pool.execute("INSERT INTO users (id,email,password,firstName,lastName,role) VALUES (7,'buyer@example.test','test-only-hash','Test','Buyer','user')");

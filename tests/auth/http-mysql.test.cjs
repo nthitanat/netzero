@@ -12,7 +12,7 @@ const base = '/api/v1/auth';
 let fixture, keyDir, app, chat, accessPrivate, database;
 before(async () => {
   fixture = await createDisposableDatabase();
-  for (const file of ['01-users.sql', '18-auth_sessions.sql', '19-refresh_tokens.sql']) {
+  for (const file of ['01-users.sql', '18-auth_sessions.sql', '19-refresh_tokens.sql', '45-line_account_links.sql']) {
     await fixture.apply('netzero-server/sql/seed/create/' + file);
   }
   const { host, port, user, password } = fixture.options;

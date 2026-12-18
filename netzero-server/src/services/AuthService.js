@@ -2,6 +2,7 @@ const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const config = require('../config/env');
 const { withTransaction: defaultTransaction } = require('../config/database');
+const LineAccountLink = require('../models/LineAccountLink');
 const { getSessionService } = require('./SessionService');
 const { applicationError } = require('../errors/applicationError');
 const { CLIENT_IDS } = require('../security/clientPolicy');
@@ -12,6 +13,7 @@ function createAuthService({
   users = User,
   sessions,
   withTransaction = defaultTransaction,
+  links = LineAccountLink,
   passwordHasher = bcrypt,
   bcryptSaltRounds = config.auth.bcryptSaltRounds,
   isEnabled = () => config.auth.localRefreshEnabled
@@ -48,7 +50,10 @@ function createAuthService({
   async function login({ email, password }) {
     requireEnabled();
     const user = await users.findByEmail(email, { authState: true });
-    if (!user || !(await passwordHasher.compare(password, user.passwordHash))) {
+    const proven = user && (await passwordHasher.compare(password, user.passwordHash));
+    // An automatic LINE account never signs in with a password; refuse it after the compare, as a
+    // wrong password, so neither the message nor the timing tells the two apart.
+    if (!proven || (await withTransaction((tx) => links.isLineOnlyUser(user.userId, { tx })))) {
       throw applicationError('UNAUTHORIZED', 'Invalid email or password');
     }
     return withTransaction(async (tx) => {

@@ -30,7 +30,7 @@ let fixture, local, sso, subject, provider, exchanges = 0, transactions, blockHa
 before(async () => {
   fixture = await createDisposableDatabase();
   for (const name of ['01-users', '18-auth_sessions', '19-refresh_tokens', '20-auth_admission', '21-auth_operations',
-    '22-identity_links','23-auth_clients','24-handoff_attempts','25-handoff_grants','26-sso_attempts','27-asem_provider_health']) {
+    '22-identity_links','23-auth_clients','24-handoff_attempts','25-handoff_grants','26-sso_attempts','27-asem_provider_health','45-line_account_links']) {
     await fixture.apply('netzero-server/sql/seed/create/' + name + '.sql');
   }
   await fixture.pool.execute('INSERT INTO auth_clients (client_id,secret_hash,redirect_uri) VALUES (?,?,?)',
