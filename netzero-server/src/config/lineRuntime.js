@@ -6,6 +6,7 @@ const { SECRET_FORMATS, readSecretFile, liffAppUrl } = require('./lineSecrets');
 const { createLineLoginClient } = require('../adapters/lineLoginClient');
 const { createLineMessagingClient } = require('../adapters/lineMessagingClient');
 const { createProviderBreaker } = require('../services/ProviderBreaker');
+const { createLineAccountService } = require('../services/LineAccountService');
 const { hashLineId } = require('../security/logIdentifiers');
 const { applicationError, authenticationError: fail } = require('../errors/applicationError');
 
@@ -115,12 +116,26 @@ async function verifyLineReadiness(database) {
   }
 }
 
-// Later tasks build the feature's services here and return them to be added to the runtime:
-// accounts (Tasks 7-9), tickets (Task 11), events (Tasks 15 and 17), assistant (Task 16), and a
-// real cleanup (Task 18). `secrets` holds channelSecret, channelAccessToken, loginChannelId,
-// openAiKey and logHashKey.
-function buildServices(/* runtime, secrets */) {
-  return {};
+// Builds the feature's services, synchronously, to be added to the runtime: accounts (Tasks 7-9);
+// later tasks add tickets (Task 11), events (Tasks 15 and 17), assistant (Task 16), and a real
+// cleanup (Task 18). `secrets` holds channelSecret, channelAccessToken, loginChannelId, openAiKey
+// and logHashKey. Account writes use the main pool (they are sign-in writes, like AuthService).
+function buildServices(runtime /* , secrets */) {
+  return {
+    accounts: createLineAccountService({
+      login: runtime.login,
+      breaker: runtime.breakers['line-login']
+    })
+  };
+}
+
+// A thenable would add nothing to the frozen runtime, so refuse it and disable the feature.
+function readServices(services) {
+  if (services === null || typeof services !== 'object' || typeof services.then === 'function') {
+    if (typeof services?.then === 'function') Promise.resolve(services).catch(() => {});
+    throw coded('LINE_RUNTIME_FAILED', 'LINE services must be built synchronously');
+  }
+  return services;
 }
 
 function writeLog(logger, level, line) {
@@ -166,7 +181,7 @@ async function createRuntime({ env, database, createPool, fetchImpl, build }, st
     hashId: (lineUserId) => hashLineId(secrets.logHashKey, lineUserId),
     cleanup: async () => 0
   };
-  return Object.freeze(Object.assign(runtime, build(runtime, secrets)));
+  return Object.freeze(Object.assign(runtime, readServices(build(runtime, secrets))));
 }
 
 let current = null;

@@ -381,13 +381,79 @@ test('requireLineRuntime throws AUTH_NOT_READY when disabled', async () => {
   expect(on.module.requireLineRuntime()).toBe(on.runtime);
 });
 
-test('checkLineRefresh is false when the feature is off or has no account service yet', async () => {
+test('checkLineRefresh is false when the feature is off or the link lookup fails', async () => {
   const input = { clientId: 'netzero-line-liff', userId: 7, tx: {} };
   const off = await boot({ env: makeEnv({ enabled: false }) });
   await expect(off.module.checkLineRefresh(input)).resolves.toBe(false);
   jest.resetModules();
   const on = await boot();
+  // A transaction that cannot run a query fails closed instead of throwing.
   await expect(on.module.checkLineRefresh(input)).resolves.toBe(false);
+});
+
+test('the runtime wires the LINE account service to the login breaker', async () => {
+  const { runtime, module } = await boot();
+  expect(Object.keys(runtime.accounts).sort()).toEqual([
+    'checkRefresh',
+    'createAutomaticAccount',
+    'resolveLinkedUser',
+    'signIn'
+  ]);
+  expect(Object.isFrozen(runtime.accounts)).toBe(true);
+  // checkLineRefresh reaches the real service: a live link on the caller's transaction is true.
+  const rows = {
+    link: {
+      line_user_id: 'U' + 'a'.repeat(32),
+      user_id: 7,
+      is_line_only: 1,
+      credential_generation: 2,
+      linked_at: 1
+    },
+    user: { id: 7, role: 'user', isActive: 1, credential_generation: 2 }
+  };
+  const tx = {
+    execute: jest.fn(async (sql) => {
+      if (sql.includes('line_account_links')) return [[rows.link]];
+      if (sql.includes('FROM users')) return [[rows.user]];
+      throw new Error('unexpected query');
+    })
+  };
+  const input = { clientId: 'netzero-line-liff', userId: 7, tx };
+  await expect(module.checkLineRefresh(input)).resolves.toBe(true);
+  rows.user.role = 'admin';
+  await expect(module.checkLineRefresh(input)).resolves.toBe(false);
+  // Sign-in goes through the line-login breaker before calling LINE: an open breaker refuses.
+  const permit = jest
+    .spyOn(runtime.breakers['line-login'], 'permit')
+    .mockRejectedValue(Object.assign(new Error('open'), { code: 'PROVIDER_UNAVAILABLE' }));
+  const verify = jest.spyOn(runtime.login, 'verifyIdToken');
+  await expect(runtime.accounts.signIn({ idToken: 'token' })).rejects.toMatchObject({
+    code: 'PROVIDER_UNAVAILABLE'
+  });
+  expect(permit).toHaveBeenCalledTimes(1);
+  expect(verify).not.toHaveBeenCalled();
+});
+
+test('buildServices returning a promise disables the feature instead of dropping services', async () => {
+  for (const build of [() => Promise.resolve({}), () => Promise.reject(new Error('late'))]) {
+    jest.resetModules();
+    const pool = fakePool();
+    const logger = makeLogger();
+    const { initLineRuntime, checkLineRefresh } = load();
+    const runtime = await initLineRuntime({
+      env: makeEnv(),
+      database: schemaDatabase(),
+      logger,
+      createPool: () => pool,
+      buildServices: build
+    });
+    expect(runtime).toBeNull();
+    expect(pool.end).toHaveBeenCalledTimes(1);
+    expect(logger.lines).toEqual(['LINE assistant disabled: LINE_RUNTIME_FAILED']);
+    await expect(checkLineRefresh({ clientId: 'netzero-line-liff', userId: 7 })).resolves.toBe(
+      false
+    );
+  }
 });
 
 test('checkLineRefresh asks the account service and accepts only true', async () => {
