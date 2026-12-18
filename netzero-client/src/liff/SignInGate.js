@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import AccountNotice from './AccountNotice';
 import ConnectBanner from './ConnectBanner';
 import { useLiffDeps } from './liffDeps';
-import { isRateLimited, signInMessage } from './liffMessages';
+import { codeOf, isRateLimited, signInMessage } from './liffMessages';
 
 export function Notice({ children, testId }) {
   return <main className="liff-notice" data-testid={testId}><p>{children}</p></main>;
@@ -27,8 +27,8 @@ export default function SignInGate({ children }) {
       await createLineAccount();
       setState({ phase: 'signed-in' });
     } catch (error) {
-      // After a 429 the buttons go away: the person waits rather than pressing again.
-      if (isRateLimited(error)) setState({ phase: 'error', message: signInMessage(error) });
+      // After a 429 or a refusal the buttons go away: pressing again cannot help.
+      if (isRateLimited(error) || codeOf(error) === 'FORBIDDEN') setState({ phase: 'error', message: signInMessage(error) });
       else setState({ phase: 'needs-account', message: signInMessage(error) });
     }
   };

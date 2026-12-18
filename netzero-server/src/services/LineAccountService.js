@@ -39,18 +39,20 @@ const raceLost = () =>
   });
 const NO_NOTICE = Object.freeze({ connected: async () => {} });
 
-// 'none' (no link), 'stale' (inactive account or changed credentials: treated as unlinked and
-// replaced by the next link), 'admin' (current link, but admins may not use LINE) or 'live'.
+// 'none' (no link), 'stale' (missing account or changed credentials: treated as unlinked and
+// replaced by the next link), 'blocked' (the linked account was deactivated: it stays linked, so
+// the LINE user gets no session, no new account and no connect; user ruling 2026-12-18), 'admin'
+// (current link, but admins may not use LINE) or 'live'.
 function classify(link, user) {
   if (!link) return 'none';
   if (
     !user ||
-    !user.isActive ||
     user.userId !== link.userId ||
     user.credentialGeneration !== link.credentialGeneration
   ) {
     return 'stale';
   }
+  if (!user.isActive) return 'blocked';
   return user.role === 'admin' ? 'admin' : 'live';
 }
 
@@ -151,7 +153,7 @@ function createLineAccountService({
       const link = await links.findByLineUserId(lineUserId, { tx, lock: true });
       const user = link && (await users.lockAuthState({ userId: link.userId, tx }));
       const state = classify(link, user);
-      if (state === 'admin') throw forbidden();
+      if (state === 'admin' || state === 'blocked') throw forbidden();
       if (state !== 'live') throw linkRequired();
       return startLineSession(user.userId, user.credentialGeneration, tx);
     });
@@ -171,11 +173,11 @@ function createLineAccountService({
   }
 
   // A cheap read before the password hash, so a refused call does not cost a bcrypt hash.
-  async function hasCurrentLink(lineUserId) {
+  async function linkState(lineUserId) {
     return withTransaction(async (tx) => {
       const link = await links.findByLineUserId(lineUserId, { tx });
       const user = link && (await users.findById(link.userId, { tx, authState: true }));
-      return ['live', 'admin'].includes(classify(link, user));
+      return classify(link, user);
     });
   }
 
@@ -183,7 +185,9 @@ function createLineAccountService({
     const identity = await verify(idToken);
     const { lineUserId } = identity;
     takeSignIn(lineUserId);
-    if (await hasCurrentLink(lineUserId)) throw conflict();
+    const current = await linkState(lineUserId);
+    if (current === 'blocked') throw forbidden();
+    if (current === 'live' || current === 'admin') throw conflict();
     // The password is random and thrown away, so the account can never sign in with one.
     const passwordHash = await passwordHasher.hash(
       crypto.randomBytes(32).toString('hex'),
@@ -198,7 +202,9 @@ function createLineAccountService({
         const stale = seen && (await links.findByLineUserId(lineUserId, { tx, lock: true }));
         if (stale) {
           const owner = await users.lockAuthState({ userId: stale.userId, tx });
-          if (classify(stale, owner) !== 'stale') {
+          const state = classify(stale, owner);
+          if (state === 'blocked' && stale.userId === seen.userId) throw forbidden();
+          if (state !== 'stale') {
             throw stale.userId === seen.userId ? conflict() : raceLost();
           }
         }

@@ -8,6 +8,7 @@ export const PRICE_CHANGED = 'The product price changed. Reload the product befo
 export const UNKNOWN_RESERVATION =
   "We couldn't confirm your reservation. Check My reservations before you try again.";
 export const UNKNOWN_CANCEL = "We couldn't confirm the cancellation. Reload to check.";
+export const ACCOUNT_BLOCKED = "This LINE account can't place orders. Please contact NetZero.";
 export const PRESS_AGAIN = 'Your LINE sign-in was renewed. Please press the button again.';
 
 export const LINKED_ALREADY = masked => `This LINE is already connected to ${masked}.`;
@@ -37,6 +38,8 @@ export function serverMessage(error) {
 export function signInMessage(error) {
   if (codeOf(error) === 'LINE_SIGN_IN_UNFINISHED') return SIGN_IN_UNFINISHED;
   if (isRateLimited(error)) return TOO_MANY_ATTEMPTS;
+  // The linked account was deactivated (or is an admin): no session and no new account.
+  if (codeOf(error) === 'FORBIDDEN') return ACCOUNT_BLOCKED;
   return SOMETHING_WRONG;
 }
 

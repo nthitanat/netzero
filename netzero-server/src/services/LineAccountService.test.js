@@ -434,7 +434,8 @@ describe('signIn', () => {
     const unlinkedError = await unlinked.service.signIn({ idToken: 'token' }).catch((e) => e);
     const cases = [
       [linkTo(7, { credentialGeneration: 2 }), buyer(), 'ACCOUNT_LINK_REQUIRED'],
-      [linkTo(7), buyer({ isActive: false }), 'ACCOUNT_LINK_REQUIRED'],
+      // A deactivated account stays linked and blocks its LINE user (user ruling, 2026-12-18).
+      [linkTo(7), buyer({ isActive: false }), 'FORBIDDEN'],
       [linkTo(7), buyer({ role: 'admin' }), 'FORBIDDEN']
     ];
     for (const [link, user, code] of cases) {
@@ -547,11 +548,21 @@ describe('createAutomaticAccount', () => {
     }
   });
 
+  test('a deactivated account blocks a new automatic account', async () => {
+    const fixture = setup({ links: [linkTo(7)], users: [buyer({ isActive: false })] });
+    const error = await fixture.service
+      .createAutomaticAccount({ idToken: 'token' })
+      .catch((e) => e);
+    expect(error).toMatchObject({ code: 'FORBIDDEN' });
+    expect(fixture.users.insert).not.toHaveBeenCalled();
+    expect(fixture.links.repoint).not.toHaveBeenCalled();
+    expect(fixture.links.insert).not.toHaveBeenCalled();
+    expect(fixture.sessions.issue).not.toHaveBeenCalled();
+    expect(fixture.linkRows.get(LINE_ID).userId).toBe(7);
+  });
+
   test('a stale link is repointed to the new automatic account', async () => {
-    for (const [link, user] of [
-      [linkTo(7, { credentialGeneration: 2 }), buyer()],
-      [linkTo(7), buyer({ isActive: false })]
-    ]) {
+    for (const [link, user] of [[linkTo(7, { credentialGeneration: 2 }), buyer()]]) {
       const fixture = setup({ links: [link], users: [user] });
       const pair = await fixture.service.createAutomaticAccount({ idToken: 'token' });
       expect(pair.user.userId).toBe(500);
@@ -870,6 +881,16 @@ describe('connect', () => {
       byRow.service.connect({ actor: webActor(), idToken: 'token', confirm: true })
     ).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expectNothingWritten(byRow);
+  });
+
+  test('a LINE user whose linked account is deactivated cannot connect elsewhere', async () => {
+    const fixture = automaticSetup({
+      users: [target(), buyer({ userId: AUTOMATIC_ID, credentialGeneration: 0, isActive: false })]
+    });
+    await expect(
+      fixture.service.connect({ actor: webActor(), idToken: 'token', confirm: true })
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expectNothingWritten(fixture);
   });
 
   test('notice failure does not fail the connect', async () => {

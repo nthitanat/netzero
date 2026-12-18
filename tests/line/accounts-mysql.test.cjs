@@ -209,7 +209,10 @@ test(
       for (let round = 0; round < 6; round += 1) {
         const id = lineId();
         const first = await accounts.createAutomaticAccount({ idToken: `good:${id}:First` });
-        await pool.query('UPDATE users SET isActive = FALSE WHERE id = ?', [first.user.userId]);
+        await pool.query(
+          'UPDATE users SET credential_generation = credential_generation + 1 WHERE id = ?',
+          [first.user.userId]
+        );
         const usersBefore = await userCount();
         const results = await Promise.allSettled([
           accounts.createAutomaticAccount({ idToken: `good:${id}:Racer` }),
@@ -253,14 +256,31 @@ test(
       }
     });
 
+    await t.test('a deactivated account blocks its LINE user', async () => {
+      const id = lineId();
+      const first = await accounts.createAutomaticAccount({ idToken: `good:${id}:First` });
+      await pool.query('UPDATE users SET isActive = FALSE WHERE id = ?', [first.user.userId]);
+      await assert.rejects(accounts.signIn({ idToken: `good:${id}` }), { code: 'FORBIDDEN' });
+      assert.equal(await accounts.checkRefresh({ userId: first.user.userId, tx: pool }), false);
+      const usersBefore = await userCount();
+      await assert.rejects(accounts.createAutomaticAccount({ idToken: `good:${id}:Again` }), {
+        code: 'FORBIDDEN'
+      });
+      assert.equal(await userCount(), usersBefore, 'no new account');
+      assert.equal((await linkFor(id)).userId, first.user.userId);
+      // Reactivating the account restores LINE sign-in.
+      await pool.query('UPDATE users SET isActive = TRUE WHERE id = ?', [first.user.userId]);
+      const pair = await accounts.signIn({ idToken: `good:${id}` });
+      assert.equal(pair.user.userId, first.user.userId);
+    });
+
     await t.test('stale link is replaced by a new automatic account', async () => {
       for (const makeStale of [
         (userId) =>
           pool.query(
             'UPDATE users SET credential_generation = credential_generation + 1 WHERE id = ?',
             [userId]
-          ),
-        (userId) => pool.query('UPDATE users SET isActive = FALSE WHERE id = ?', [userId])
+          )
       ]) {
         const id = lineId();
         const first = await accounts.createAutomaticAccount({ idToken: `good:${id}:First` });
