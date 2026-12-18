@@ -158,6 +158,7 @@ netzero-server
   POST /api/v1/reservations/:id/cancel | src/routes/reservationRoutes.js | authenticateToken -> validateRequest({ params: reservationIdParams }) -> asyncHandler(ReservationController.cancelReservation)
   PUT /api/v1/reservations/:id/status | src/routes/reservationRoutes.js | authenticateToken -> validateRequest({ params: reservationIdParams, body: updateStatusBody }) -> asyncHandler(ReservationController.updateReservationStatus)
   PUT /api/v1/line/me/contact | src/routes/lineRoutes.js | noStore -> requireAuthJson -> authenticateToken -> validateRequest({ body: contactBody }) -> asyncHandler(LineController.updateContact)
+  POST /api/v1/line/order-tickets/check | src/routes/lineRoutes.js | noStore -> requireAuthJson -> lineTicketLimiter -> validateRequest({ body: orderTicketCheckBody }) -> asyncHandler(LineController.checkOrderTicket)
   GET /api/v1/chatapps | src/routes/chatAppRoutes.js | validateRequest({ query: chatAppFilters }) -> asyncHandler(ChatAppController.getAllChatApps)
   GET /api/v1/chatapps/statistics | src/routes/chatAppRoutes.js | optionalAuth -> validateRequest({ query: statisticsQuery }) -> asyncHandler(ChatAppController.getChatStatistics)
   GET /api/v1/chatapps/my | src/routes/chatAppRoutes.js | authenticateToken -> validateRequest({ query: pageQuery }) -> asyncHandler(ChatAppController.getMyChatApps)

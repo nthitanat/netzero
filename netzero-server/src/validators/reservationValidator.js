@@ -1,5 +1,6 @@
 const Joi = require('joi');
 const config = require('../config/env');
+const { capabilityIdField } = require('../utils/lineFields');
 
 const MAX_PAGE_SIZE = config.pagination.maxPageSize;
 const DELIVERY_OPTIONS = Object.freeze(['pickup', 'delivery', 'event']);
@@ -34,7 +35,9 @@ const createReservationBody = Joi.object({
     .valid(...DELIVERY_OPTIONS)
     .default('delivery'),
   user_note: Joi.string().allow('', null),
-  pickup_date: Joi.date().allow(null)
+  pickup_date: Joi.date().allow(null),
+  // Required for LINE sessions by ReservationService; ignored for other clients.
+  order_ticket_id: capabilityIdField
 }).custom((value, helpers) => {
   if (value.option_of_delivery === 'pickup' && !value.pickup_date) {
     return helpers.message('pickup_date is required when option_of_delivery is "pickup"');

@@ -1,9 +1,9 @@
 const Joi = require('joi');
+const { idTokenField, capabilityIdField } = require('../utils/lineFields');
 
-// A LINE ID token is a JWT; this bounds the size before anything reads it.
-const idToken = Joi.string().min(1).max(4096).required();
-// 32 random bytes as base64url (design 6.13).
-const undoId = Joi.string().pattern(/^[A-Za-z0-9_-]{43}$/);
+const idToken = idTokenField.required();
+// 32 random bytes as base64url (design 6.13); a refusal never echoes the value.
+const undoId = capabilityIdField;
 
 const idTokenBody = Joi.object({ idToken }).required();
 const connectBody = Joi.object({

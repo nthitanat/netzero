@@ -6,7 +6,8 @@ jest.mock('../models/ProductReservation', () => ({
   updateFields: jest.fn(),
   transitionPending: jest.fn(),
   deleteById: jest.fn(),
-  getManagedStats: jest.fn()
+  getManagedStats: jest.fn(),
+  countPendingForCustomer: jest.fn()
 }));
 jest.mock('../models/ReservationStock', () => ({
   findProductById: jest.fn(),
@@ -16,6 +17,7 @@ jest.mock('../models/ReservationStock', () => ({
 }));
 jest.mock('../config/database', () => ({ withTransaction: jest.fn() }));
 jest.mock('../models/Event', () => ({ findById: jest.fn() }));
+jest.mock('../config/lineRuntime', () => ({ requireLineRuntime: jest.fn() }));
 jest.mock('../models/Community', () => ({ lockForShare: jest.fn() }));
 jest.mock('../models/CommunityMember', () => ({
   findRole: jest.fn(),
@@ -27,6 +29,8 @@ const ReservationStock = require('../models/ReservationStock');
 const { withTransaction } = require('../config/database');
 const Event = require('../models/Event');
 const CommunityMember = require('../models/CommunityMember');
+const { requireLineRuntime } = require('../config/lineRuntime');
+const { applicationError } = require('../errors/applicationError');
 const Service = require('./ReservationService');
 
 const tx = { execute: jest.fn() };
@@ -267,5 +271,206 @@ test('event reservations page with a bounded limit and an offset', async () => {
     status: 'pending',
     limit: 100,
     offset: 40
+  });
+});
+
+describe('listed-price clients', () => {
+  const sellerProduct = (type, price = '15.00') => ({
+    productId: 2,
+    ownerId: 1,
+    communityId: null,
+    type,
+    price,
+    stockQuantity: 5,
+    unassignedStockQuantity: 5
+  });
+  const tickets = { consumeWithinTransaction: jest.fn() };
+  beforeEach(() => {
+    requireLineRuntime.mockReturnValue({ tickets });
+    tickets.consumeWithinTransaction.mockResolvedValue(undefined);
+    Reservation.countPendingForCustomer.mockResolvedValue(0);
+    Reservation.insert.mockResolvedValue(12);
+  });
+
+  test('a Glocal session gets the listed price on a non-market product', async () => {
+    ReservationStock.findProductById.mockResolvedValue(sellerProduct('willing'));
+    await Service.createReservation({
+      actor: { ...customer, client_id: 'glocal-netzero-session' },
+      data: { ...reservationInput, reservedUnitPrice: 15 }
+    });
+    expect(Reservation.insert).toHaveBeenCalledWith(
+      expect.objectContaining({ reservedUnitPrice: '15.00' }),
+      { tx }
+    );
+    expect(requireLineRuntime).not.toHaveBeenCalled();
+  });
+
+  test('a Glocal session sending another price is told to reload', async () => {
+    ReservationStock.findProductById.mockResolvedValue(sellerProduct('willing'));
+    await expect(
+      Service.createReservation({
+        actor: { ...customer, client_id: 'glocal-netzero-session' },
+        data: { ...reservationInput, reservedUnitPrice: 99 }
+      })
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(Reservation.insert).not.toHaveBeenCalled();
+  });
+
+  test('a LINE session gets the listed price', async () => {
+    ReservationStock.findProductById.mockResolvedValue(sellerProduct('market'));
+    await Service.createReservation({
+      actor: { ...customer, client_id: 'netzero-line-liff' },
+      data: { ...reservationInput, reservedUnitPrice: 15, orderTicketId: 'T'.repeat(43) }
+    });
+    expect(Reservation.insert).toHaveBeenCalledWith(
+      expect.objectContaining({ reservedUnitPrice: '15.00' }),
+      { tx }
+    );
+  });
+
+  test('a website session on a non-market product keeps the sent price', async () => {
+    ReservationStock.findProductById.mockResolvedValue(sellerProduct('willing'));
+    await Service.createReservation({
+      actor: { ...customer, client_id: 'netzero-public' },
+      data: { ...reservationInput, reservedUnitPrice: 12 }
+    });
+    expect(Reservation.insert).toHaveBeenCalledWith(
+      expect.objectContaining({ reservedUnitPrice: 12, customerId: 9 }),
+      { tx }
+    );
+    expect(requireLineRuntime).not.toHaveBeenCalled();
+    expect(Reservation.countPendingForCustomer).not.toHaveBeenCalled();
+  });
+});
+
+describe('LINE (buyer-only) reservations', () => {
+  const lineCustomer = { ...customer, client_id: 'netzero-line-liff' };
+  const TICKET = 'T'.repeat(43);
+  const marketProduct = {
+    productId: 2,
+    ownerId: 1,
+    communityId: null,
+    type: 'market',
+    price: '15.00',
+    stockQuantity: 5,
+    unassignedStockQuantity: 5
+  };
+  const lineInput = { ...reservationInput, orderTicketId: TICKET };
+  const events = [];
+  const tickets = { consumeWithinTransaction: jest.fn() };
+  beforeEach(() => {
+    events.length = 0;
+    requireLineRuntime.mockReturnValue({ tickets });
+    tickets.consumeWithinTransaction.mockImplementation(async () => events.push('consume'));
+    Reservation.countPendingForCustomer.mockImplementation(async () => {
+      events.push('count');
+      return 4;
+    });
+    ReservationStock.findProductById.mockImplementation(async () => {
+      events.push('product');
+      return marketProduct;
+    });
+    Reservation.insert.mockImplementation(async () => {
+      events.push('insert');
+      return 12;
+    });
+  });
+
+  test('consumes the ticket and counts pending reservations in the same transaction', async () => {
+    await Service.createReservation({ actor: lineCustomer, data: lineInput });
+    expect(tickets.consumeWithinTransaction).toHaveBeenCalledWith({
+      ticketId: TICKET,
+      userId: 9,
+      productId: 2,
+      tx
+    });
+    expect(Reservation.countPendingForCustomer).toHaveBeenCalledWith(9, { tx });
+    // The ticket and link locks come first, so the count reads after any racing commit.
+    expect(events).toEqual(['consume', 'count', 'product', 'insert']);
+    expect(withTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  test('sent price is ignored for LINE', async () => {
+    await Service.createReservation({
+      actor: lineCustomer,
+      data: { ...lineInput, reservedUnitPrice: 1 }
+    });
+    expect(Reservation.insert).toHaveBeenCalledWith(
+      expect.objectContaining({ reservedUnitPrice: '15.00', customerId: 9 }),
+      { tx }
+    );
+  });
+
+  test.each(['willing', 'barter'])('a %s product is refused for LINE', async (type) => {
+    ReservationStock.findProductById.mockResolvedValue({ ...marketProduct, type });
+    await expect(
+      Service.createReservation({ actor: lineCustomer, data: lineInput })
+    ).rejects.toMatchObject({
+      code: 'VALIDATION',
+      message: 'Only market products can be reserved from LINE'
+    });
+    expect(Reservation.insert).not.toHaveBeenCalled();
+  });
+
+  test('a missing order form is a request error and touches nothing', async () => {
+    await expect(
+      Service.createReservation({ actor: lineCustomer, data: reservationInput })
+    ).rejects.toMatchObject({ code: 'VALIDATION', message: 'An order form is required' });
+    expect(withTransaction).not.toHaveBeenCalled();
+    expect(tickets.consumeWithinTransaction).not.toHaveBeenCalled();
+  });
+
+  test('a refused ticket reserves nothing', async () => {
+    tickets.consumeWithinTransaction.mockRejectedValue(
+      applicationError('ORDER_TICKET_EXPIRED', 'This order form has expired. Ask the bot again.')
+    );
+    await expect(
+      Service.createReservation({ actor: lineCustomer, data: lineInput })
+    ).rejects.toMatchObject({ code: 'ORDER_TICKET_EXPIRED' });
+    expect(Reservation.insert).not.toHaveBeenCalled();
+  });
+
+  test('a sixth pending reservation is refused', async () => {
+    Reservation.countPendingForCustomer.mockResolvedValue(5);
+    await expect(
+      Service.createReservation({ actor: lineCustomer, data: lineInput })
+    ).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: 'You have 5 pending reservations. Cancel one or wait for the seller.'
+    });
+    expect(Reservation.insert).not.toHaveBeenCalled();
+  });
+
+  test('the feature being off refuses LINE reservations', async () => {
+    requireLineRuntime.mockImplementation(() => {
+      throw applicationError('AUTH_NOT_READY', 'The LINE assistant is not available');
+    });
+    await expect(
+      Service.createReservation({ actor: lineCustomer, data: lineInput })
+    ).rejects.toMatchObject({ code: 'AUTH_NOT_READY' });
+    expect(Reservation.insert).not.toHaveBeenCalled();
+  });
+
+  test("a LINE session cannot cancel a buyer's reservation on the seller's own product", async () => {
+    Reservation.findById.mockResolvedValue(pendingReservation);
+    await expect(
+      Service.cancelReservation({
+        actor: { ...seller, client_id: 'netzero-line-liff' },
+        reservationId: 4
+      })
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect(Reservation.transitionPending).not.toHaveBeenCalled();
+    // The same seller on the website still can.
+    await Service.cancelReservation({
+      actor: { ...seller, client_id: 'netzero-public' },
+      reservationId: 4
+    });
+    expect(Reservation.transitionPending).toHaveBeenCalledWith(4, 'cancelled', { tx });
+  });
+
+  test('a LINE session cancels its own reservation', async () => {
+    Reservation.findById.mockResolvedValue(pendingReservation);
+    await Service.cancelReservation({ actor: lineCustomer, reservationId: 4 });
+    expect(Reservation.transitionPending).toHaveBeenCalledWith(4, 'cancelled', { tx });
   });
 });

@@ -7,6 +7,7 @@ const { createLineLoginClient } = require('../adapters/lineLoginClient');
 const { createLineMessagingClient } = require('../adapters/lineMessagingClient');
 const { createProviderBreaker } = require('../services/ProviderBreaker');
 const { createLineAccountService } = require('../services/LineAccountService');
+const { createLineOrderTicketService } = require('../services/LineOrderTicketService');
 const { hashLineId } = require('../security/logIdentifiers');
 const { applicationError, authenticationError: fail } = require('../errors/applicationError');
 
@@ -116,15 +117,22 @@ async function verifyLineReadiness(database) {
   }
 }
 
-// Builds the feature's services, synchronously, to be added to the runtime: accounts (Tasks 7-9);
-// later tasks add tickets (Task 11), events (Tasks 15 and 17), assistant (Task 16), and a real
-// cleanup (Task 18). `secrets` holds channelSecret, channelAccessToken, loginChannelId, openAiKey
-// and logHashKey. Account writes use the main pool (they are sign-in writes, like AuthService).
+// Builds the feature's services, synchronously, to be added to the runtime: accounts (Tasks 7-9)
+// and tickets (Task 11); later tasks add events (Tasks 15 and 17), assistant (Task 16), and a
+// real cleanup (Task 18). `secrets` holds channelSecret, channelAccessToken, loginChannelId,
+// openAiKey and logHashKey. Account writes use the main pool (they are sign-in writes, like
+// AuthService); tickets are created on the assistant pool and spent inside the reservation's
+// main-pool transaction. Tickets verify ID tokens through the account service's breaker.
 function buildServices(runtime /* , secrets */) {
+  const accounts = createLineAccountService({
+    login: runtime.login,
+    breaker: runtime.breakers['line-login']
+  });
   return {
-    accounts: createLineAccountService({
-      login: runtime.login,
-      breaker: runtime.breakers['line-login']
+    accounts,
+    tickets: createLineOrderTicketService({
+      withTransaction: runtime.withTransaction,
+      login: { verifyIdToken: accounts.verifyIdToken }
     })
   };
 }

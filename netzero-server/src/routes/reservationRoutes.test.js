@@ -70,6 +70,31 @@ test('create keeps the v1 response and maps input to camelCase', async () => {
   );
 });
 
+test('create maps order_ticket_id to orderTicketId', async () => {
+  ReservationService.createReservation.mockResolvedValue(reservation);
+  const ticket = 'Ab_-'.repeat(10) + 'xyz';
+  await request(app)
+    .post('/api/v1/reservations')
+    .send({ product_id: 2, quantity: 1, reserved_unit_price: 15, order_ticket_id: ticket })
+    .expect(201);
+  expect(ReservationService.createReservation.mock.calls[0][0].data).toMatchObject({
+    orderTicketId: ticket
+  });
+});
+
+test.each([
+  ['too short', 'A'.repeat(42)],
+  ['too long', 'B'.repeat(44)],
+  ['outside base64url', 'C'.repeat(42) + '+']
+])('an order_ticket_id %s is refused without echoing it', async (name, ticket) => {
+  const response = await request(app)
+    .post('/api/v1/reservations')
+    .send({ product_id: 2, quantity: 1, reserved_unit_price: 15, order_ticket_id: ticket });
+  expect(response.status).toBe(400);
+  expect(JSON.stringify(response.body)).not.toContain(ticket);
+  expect(ReservationService.createReservation).not.toHaveBeenCalled();
+});
+
 test('invalid ID is rejected before the service is called', async () => {
   const response = await request(app).get('/api/v1/reservations/not-an-id');
   expect(response.status).toBe(400);

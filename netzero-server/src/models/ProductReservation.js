@@ -223,6 +223,17 @@ async function moveCustomer({ reservationIds, fromUserId, toUserId }, { tx }) {
   return result.affectedRows;
 }
 
+// Pending reservations the customer holds. A plain read: callers that need it current take a
+// lock that serializes the customer's writes first.
+async function countPendingForCustomer(customerId, { tx }) {
+  const [rows] = await tx.execute(
+    `SELECT COUNT(*) AS pending FROM product_reservations
+     WHERE user_id = ? AND status = 'pending'`,
+    [customerId]
+  );
+  return Number(rows[0].pending);
+}
+
 async function getManagedStats({ userId }, { tx } = {}) {
   const database = tx || pool;
   const managed = CommunityMember.managedProductCondition({ alias: 'p', userId });
@@ -257,5 +268,6 @@ module.exports = {
   deleteById,
   listIdsForCustomer,
   moveCustomer,
+  countPendingForCustomer,
   getManagedStats
 };

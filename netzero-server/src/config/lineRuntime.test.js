@@ -401,7 +401,8 @@ test('the runtime wires the LINE account service to the login breaker', async ()
     'resolveLinkedUser',
     'signIn',
     'undo',
-    'unlink'
+    'unlink',
+    'verifyIdToken'
   ]);
   expect(Object.isFrozen(runtime.accounts)).toBe(true);
   // checkLineRefresh reaches the real service: a live link on the caller's transaction is true.
@@ -458,6 +459,33 @@ test('buildServices returning a promise disables the feature instead of dropping
       false
     );
   }
+});
+
+test('the ticket service verifies ID tokens through the same login breaker', async () => {
+  const { runtime } = await boot();
+  expect(Object.keys(runtime.tickets).sort()).toEqual([
+    'checkTicket',
+    'consumeWithinTransaction',
+    'createTicket'
+  ]);
+  expect(Object.isFrozen(runtime.tickets)).toBe(true);
+  const permit = jest
+    .spyOn(runtime.breakers['line-login'], 'permit')
+    .mockRejectedValue(Object.assign(new Error('open'), { code: 'PROVIDER_UNAVAILABLE' }));
+  const verify = jest.spyOn(runtime.login, 'verifyIdToken');
+  await expect(
+    runtime.tickets.checkTicket({ ticketId: 'T'.repeat(43), idToken: 'token' })
+  ).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
+  expect(permit).toHaveBeenCalledTimes(1);
+  expect(verify).not.toHaveBeenCalled();
+  // A refused token is the account service's INVALID_GRANT, recorded as a non-failure.
+  permit.mockResolvedValue({ probe: false });
+  const record = jest.spyOn(runtime.breakers['line-login'], 'record').mockResolvedValue();
+  verify.mockRejectedValue(Object.assign(new Error('bad'), { code: 'INVALID_GRANT' }));
+  await expect(
+    runtime.tickets.checkTicket({ ticketId: 'T'.repeat(43), idToken: 'token' })
+  ).rejects.toMatchObject({ code: 'INVALID_GRANT' });
+  expect(record).toHaveBeenCalledWith({ probe: false }, false);
 });
 
 test('checkLineRefresh asks the account service and accepts only true', async () => {

@@ -258,7 +258,9 @@ describe('POST /auth/line/link/undo', () => {
     ['outside base64url', 'A'.repeat(42) + '+'],
     ['not a string', 7]
   ])('undo refuses an undoId that is %s', async (name, undoId) => {
-    await json('post', '/link/undo').send({ undoId, idToken: ID_TOKEN }).expect(400);
+    const response = await json('post', '/link/undo').send({ undoId, idToken: ID_TOKEN });
+    expect(response.status).toBe(400);
+    if (typeof undoId === 'string') expect(JSON.stringify(response.body)).not.toContain(undoId);
     expect(accounts.undo).not.toHaveBeenCalled();
   });
 

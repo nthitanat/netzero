@@ -67,7 +67,8 @@ function mapReservationInput(body) {
     shippingAddress: body.shipping_address,
     optionOfDelivery: body.option_of_delivery,
     userNote: body.user_note,
-    pickupDate: body.pickup_date ?? null
+    pickupDate: body.pickup_date ?? null,
+    orderTicketId: body.order_ticket_id
   };
 }
 

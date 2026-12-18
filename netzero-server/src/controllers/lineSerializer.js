@@ -19,4 +19,12 @@ function serializeContact(user) {
   return { phoneNumber: user.phoneNumber ?? null, address: user.address ?? null };
 }
 
-module.exports = { serializeConnect, serializeLinkStatus, serializeContact };
+function serializeOrderTicket(ticket) {
+  return {
+    productId: ticket.productId,
+    quantity: ticket.quantity,
+    expiresAt: toIso(ticket.expiresAt)
+  };
+}
+
+module.exports = { serializeConnect, serializeLinkStatus, serializeContact, serializeOrderTicket };

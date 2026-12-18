@@ -264,6 +264,8 @@ function createLineAccountService({
   });
 
   return Object.freeze({
+    // The one breaker-wrapped LINE ID token check, shared with the order ticket service.
+    verifyIdToken: verify,
     resolveLinkedUser,
     signIn,
     createAutomaticAccount,

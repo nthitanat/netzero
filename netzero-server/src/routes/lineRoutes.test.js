@@ -16,6 +16,7 @@ const { generateKeyPairSync } = require('node:crypto');
 const express = require('express');
 const request = require('supertest');
 const { requireLineRuntime } = require('../config/lineRuntime');
+const { lineTicketLimiter } = require('../middleware/lineRateLimits');
 const UserService = require('../services/UserService');
 const { createClientScope } = require('../middleware/clientScope');
 const { createJwtProfile, issueAccessToken, verifyAccessToken } = require('../security/jwtProfile');
@@ -150,6 +151,123 @@ describe('PUT /line/me/contact', () => {
   test('a missing account is the service refusal, unchanged', async () => {
     UserService.updateContact.mockRejectedValue(applicationError('NOT_FOUND', 'User not found'));
     await put({ phoneNumber: '1', address: 'x' }).expect(404);
+  });
+});
+
+describe('POST /line/order-tickets/check', () => {
+  const TICKET = 'Ab_-'.repeat(10) + 'xyz';
+  const ID_TOKEN = 'id-token-secret-value';
+  const tickets = { checkTicket: jest.fn() };
+  const check = (body, target = app) =>
+    request(target)
+      .post(`${BASE}/line/order-tickets/check`)
+      .set('Content-Type', 'application/json')
+      .send(body);
+  beforeEach(() => {
+    requireLineRuntime.mockReturnValue({ tickets });
+    tickets.checkTicket.mockResolvedValue({ productId: 2, quantity: 3, expiresAt: 1800001800 });
+  });
+
+  test('passes only ticketId and idToken and answers with the product, quantity and ISO expiry', async () => {
+    const response = await check({ ticketId: TICKET, idToken: ID_TOKEN, lineUserId: 'Ux' });
+    expect(response.status).toBe(200);
+    expect(tickets.checkTicket).toHaveBeenCalledTimes(1);
+    expect(tickets.checkTicket).toHaveBeenCalledWith({ ticketId: TICKET, idToken: ID_TOKEN });
+    expect(response.body.data).toEqual({
+      productId: 2,
+      quantity: 3,
+      expiresAt: '2027-01-15T08:30:00.000Z'
+    });
+    expect(response.headers['cache-control']).toBe('no-store');
+    expect(lineTicketLimiter).toHaveBeenCalledTimes(1);
+  });
+
+  test('needs no session: it runs before LINE sign-in', async () => {
+    const plain = express();
+    plain.use(express.json());
+    plain.use(`${BASE}/line`, lineRoutes);
+    plain.use(errorHandler);
+    await check({ ticketId: TICKET, idToken: ID_TOKEN }, plain).expect(200);
+  });
+
+  test.each([
+    ['too short', 'A'.repeat(42)],
+    ['too long', 'B'.repeat(44)],
+    ['outside base64url', 'C'.repeat(42) + '+'],
+    ['missing', undefined]
+  ])('refuses a ticketId that is %s without echoing it', async (name, ticketId) => {
+    const response = await check({ ticketId, idToken: ID_TOKEN });
+    expect(response.status).toBe(400);
+    if (ticketId) expect(JSON.stringify(response.body)).not.toContain(ticketId);
+    expect(tickets.checkTicket).not.toHaveBeenCalled();
+  });
+
+  test('refuses a missing or oversized idToken', async () => {
+    await check({ ticketId: TICKET }).expect(400);
+    await check({ ticketId: TICKET, idToken: 'x'.repeat(4097) }).expect(400);
+    expect(tickets.checkTicket).not.toHaveBeenCalled();
+  });
+
+  test('requires JSON', async () => {
+    await request(app)
+      .post(`${BASE}/line/order-tickets/check`)
+      .set('Content-Type', 'text/plain')
+      .send('x')
+      .expect(400);
+    expect(tickets.checkTicket).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [
+      'ORDER_TICKET_NOT_YOURS',
+      403,
+      'This order form was made for someone else. Tag the bot to get your own.'
+    ],
+    ['ORDER_TICKET_EXPIRED', 410, 'This order form has expired. Ask the bot again.']
+  ])('%s answers %i with the safe message', async (code, status, message) => {
+    tickets.checkTicket.mockRejectedValue(applicationError(code, message));
+    const response = await check({ ticketId: TICKET, idToken: ID_TOKEN });
+    expect(response.status).toBe(status);
+    expect(response.body.message).toBe(message);
+    expect(JSON.stringify(response.body)).not.toContain(TICKET);
+    expect(JSON.stringify(response.body)).not.toContain(ID_TOKEN);
+  });
+
+  test('is on the buyer allow-list for a verified LINE session', async () => {
+    const keys = generateKeyPairSync('rsa', { modulusLength: 3072 });
+    const profile = createJwtProfile({
+      issuer: 'urn:netzero:test',
+      audience: 'netzero-api',
+      tokenUse: 'access',
+      verificationKeys: { access: keys.publicKey },
+      signingKey: { kid: 'access', key: keys.privateKey }
+    });
+    const token = issueAccessToken({
+      actor: { userId: 9, email: 'buyer@example.test', role: 'user' },
+      session: {
+        id: Buffer.alloc(32, 1).toString('base64url'),
+        clientId: 'netzero-line-liff',
+        credentialGeneration: 0
+      },
+      profile,
+      nowSeconds: Math.floor(Date.now() / 1000)
+    });
+    const scoped = buildApp(
+      createClientScope({
+        base: BASE,
+        verifyAccess: (value) => verifyAccessToken({ token: value, profile })
+      })
+    );
+    await check({ ticketId: TICKET, idToken: ID_TOKEN }, scoped)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+  });
+
+  test('answers 503 while the feature is off', async () => {
+    requireLineRuntime.mockImplementation(() => {
+      throw applicationError('AUTH_NOT_READY', 'The LINE assistant is not available');
+    });
+    await check({ ticketId: TICKET, idToken: ID_TOKEN }).expect(503);
   });
 });
 
