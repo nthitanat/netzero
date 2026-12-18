@@ -249,6 +249,8 @@ function createLineEventService({
     // The id was not recorded, so remember it here: a redelivery would otherwise run again.
     if (atDedupe) rememberBusyReply(item.eventId);
     log('warn', 'LINE database busy', { correlationId: item.correlationId, code: error.code });
+    // At dedupe no message quota was taken yet, so the reply quota bounds these replies.
+    if (atDedupe && !replyQuota.take(item.userId)) return;
     await sendBusy(item, signal);
   }
 

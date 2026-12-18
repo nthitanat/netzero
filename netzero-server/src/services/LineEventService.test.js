@@ -1033,3 +1033,23 @@ describe('connect notice', () => {
     expect(text).not.toContain('not-an-id');
   });
 });
+
+test('the database-busy reply at dedupe is metered per sender', async () => {
+  const { service, messaging, store, assistant } = setup();
+  store.models.events.insertIfNew.mockRejectedValue(
+    applicationError('SERVICE_BUSY', 'Database is temporarily busy')
+  );
+  const busy = [['The assistant is busy right now. Please try again.']];
+  for (let i = 0; i < 25; i += 1) {
+    service.accept([textEvent()]); // one at a time, so none waits behind another
+    await service.idle();
+  }
+  expect(messaging.reply).toHaveBeenCalledTimes(20);
+  expect(replyTexts(messaging).every((texts) => texts[0] === busy[0][0])).toBe(true);
+  // A second sender is unaffected; the first sender's postback shares the exhausted quota.
+  service.accept([textEvent({ user: USER_B }), postbackEvent({ data: 'action=help' })]);
+  await service.idle();
+  expect(messaging.reply).toHaveBeenCalledTimes(21);
+  expect(messaging.reply.mock.calls[20][0].replyToken).toMatch(/^reply-token-/);
+  expect(assistant.runTurn).not.toHaveBeenCalled();
+});
