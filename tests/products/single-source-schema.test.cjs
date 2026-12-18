@@ -3,6 +3,8 @@ const { mkdtemp, readFile } = require('node:fs/promises');
 const path = require('node:path');
 const test = require('node:test');
 const { startDatabase, applyCanonicalSchema } = require('../support/isolatedMysql.cjs');
+// The real model: its writes go through the transaction handed to it, never its own pool.
+const ProductGlocalListing = require('../../netzero-server/src/models/ProductGlocalListing');
 
 const root = path.join(__dirname, '../..');
 const server = path.join(root, 'netzero-server');
@@ -217,6 +219,95 @@ test(
       await db.query("INSERT INTO product_glocal_listings (product_id, glocal_category) VALUES (5, 'event')");
       await assert.rejects(db.query(await partA()), { code: 'ER_SUBQUERY_NO_1_ROW' });
       assert.equal(await hasPriceOnRequest(db), 0);
+    });
+
+    await t.test('stops on a price-on-request listing whose product has a price', async () => {
+      const db = await preUpgrade('priced_on_request');
+      await db.query('UPDATE products SET price = 10 WHERE id = 4');
+      await assert.rejects(db.query(await partA()), { code: 'ER_SUBQUERY_NO_1_ROW' });
+      assert.equal(await hasPriceOnRequest(db), 0);
+      assert.equal((await db.query("SHOW COLUMNS FROM product_glocal_listings LIKE 'unit_en'"))[0].length, 0);
+      const [[column]] = await db.query("SHOW COLUMNS FROM product_glocal_listings LIKE 'glocal_category'");
+      assert.equal(column.Null, 'NO', 'no DDL ran');
+    });
+
+    await t.test('the new listing save works between Part A and Part B', async () => {
+      const db = await preUpgrade('between_parts');
+      await db.query(await partA());
+      const [[mode]] = await db.query('SELECT @@SESSION.sql_mode AS sqlMode');
+      assert.match(mode.sqlMode, /STRICT_TRANS_TABLES/, 'the save is checked under strict mode');
+      const [[listingBefore]] = await db.query('SELECT created_at FROM product_glocal_listings WHERE product_id = 4');
+      await db.beginTransaction();
+      try {
+        // A new listing (product 2 had none) and an existing one (product 4).
+        await ProductGlocalListing.upsert(
+          {
+            productId: 2,
+            listing: {
+              isPublished: true,
+              isPinned: false,
+              titleEn: 'Test Basket',
+              descriptionEn: 'A woven basket',
+              priceNoteEn: null,
+              unitEn: 'basket',
+              materialsEn: 'Rattan'
+            }
+          },
+          { tx: db }
+        );
+        await ProductGlocalListing.upsert(
+          {
+            productId: 4,
+            listing: {
+              isPublished: false,
+              isPinned: true,
+              titleEn: 'Test Tote Bag v2',
+              descriptionEn: null,
+              priceNoteEn: 'Ask for export pricing',
+              unitEn: 'bag',
+              materialsEn: 'Cotton'
+            }
+          },
+          { tx: db }
+        );
+        await db.commit();
+      } catch (error) {
+        await db.rollback();
+        throw error;
+      }
+      const [rows] = await db.query(
+        `SELECT product_id, is_published, is_pinned, title_en, description_en, price_note_en, unit_en,
+           materials_en, glocal_category, created_at
+         FROM product_glocal_listings WHERE product_id IN (2, 4) ORDER BY product_id`
+      );
+      const pick = ({ created_at: _createdAt, ...row }) => ({ ...row });
+      assert.deepEqual(rows.map(pick), [
+        {
+          product_id: 2,
+          is_published: 1,
+          is_pinned: 0,
+          title_en: 'Test Basket',
+          description_en: 'A woven basket',
+          price_note_en: null,
+          unit_en: 'basket',
+          materials_en: 'Rattan',
+          glocal_category: null
+        },
+        {
+          product_id: 4,
+          is_published: 0,
+          is_pinned: 1,
+          title_en: 'Test Tote Bag v2',
+          description_en: null,
+          price_note_en: 'Ask for export pricing',
+          unit_en: 'bag',
+          materials_en: 'Cotton',
+          glocal_category: 'textile'
+        }
+      ]);
+      assert.deepEqual(rows[1].created_at, listingBefore.created_at, 'the existing row was updated');
+      const read = await ProductGlocalListing.findByProductId(2, { tx: db });
+      assert.equal(read.unitEn, 'basket');
     });
 
     await t.test('Part B stops before Part A', async () => {

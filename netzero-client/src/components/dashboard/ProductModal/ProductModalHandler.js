@@ -20,9 +20,11 @@ const ProductModalHandler = (stateProductModal, hookFunctions, onSave, onClose) 
         clearError();
       }
 
-      // Special handling for type field - clear price if type is "willing"
+      // Special handling for type field - a free ("willing") product has price 0 and is never
+      // price on request
       if (field === "type" && value === "willing") {
         setFormField("price", "0");
+        setFormField("price_on_request", false);
       }
 
       // Price on request fixes the price at 0; turning it off asks for a price again
@@ -73,7 +75,7 @@ const ProductModalHandler = (stateProductModal, hookFunctions, onSave, onClose) 
           category: formData.category,
           type: formData.type,
           stock_quantity: parseInt(formData.stock_quantity),
-          price_on_request: Boolean(formData.price_on_request),
+          price_on_request: formData.type !== "willing" && Boolean(formData.price_on_request),
           price_note_th: formData.price_note_th.trim() || null,
           unit_th: formData.unit_th.trim() || null,
           materials_th: formData.materials_th.trim() || null,

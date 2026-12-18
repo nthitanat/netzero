@@ -236,16 +236,19 @@ export default function ProductModal({
                                 />
                                 <span className={styles.PriceUnit}>บาท</span>
                             </div>
-                            <label className={styles.CheckboxLabel}>
-                                <input
-                                    type="checkbox"
-                                    className={styles.Checkbox}
-                                    checked={stateProductModal.formData.price_on_request}
-                                    onChange={(e) => handlers.handleInputChange("price_on_request", e.target.checked)}
-                                    disabled={isLoading}
-                                />
-                                <span className={styles.CheckboxText}>ราคาตามตกลง</span>
-                            </label>
+                            {/* A free ("willing") product is never price on request */}
+                            {stateProductModal.formData.type !== "willing" && (
+                                <label className={styles.CheckboxLabel}>
+                                    <input
+                                        type="checkbox"
+                                        className={styles.Checkbox}
+                                        checked={stateProductModal.formData.price_on_request}
+                                        onChange={(e) => handlers.handleInputChange("price_on_request", e.target.checked)}
+                                        disabled={isLoading}
+                                    />
+                                    <span className={styles.CheckboxText}>ราคาตามตกลง</span>
+                                </label>
+                            )}
                             {stateProductModal.formData.type === "willing" && (
                                 <p className={styles.HelperText}>
                                     สินค้าประเภท "ยินดีให้" ไม่ต้องกำหนดราคา

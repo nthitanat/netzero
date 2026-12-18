@@ -626,13 +626,12 @@ test(
     await t.test('only an admin pins; a head save keeps the pin', async () => {
       const save = (actor, body) =>
         request('products/40/glocal-listing', { method: 'PUT', actor, body });
-      const listingBody = {
-        isPublished: true,
-        titleEn: 'Community weave',
-        unitEn: 'piece',
-        category: 'herb',
-        certifications: ['Handmade']
-      };
+      const listingBody = { isPublished: true, titleEn: 'Community weave', unitEn: 'piece' };
+      // An old client's listing keys are refused, not dropped, so its save cannot clear the English copy.
+      for (const legacy of [{ category: 'herb' }, { certifications: ['Handmade'] }, { unit: 'old' }]) {
+        const old = await save('admin', { ...listingBody, ...legacy });
+        assert.equal(old.status, 400, JSON.stringify(legacy));
+      }
       const refused = await save('head1', { ...listingBody, isPinned: true });
       assert.equal(refused.status, 403);
       assert.equal((await refused.json()).message, 'Only an admin can pin a product on Glocal');

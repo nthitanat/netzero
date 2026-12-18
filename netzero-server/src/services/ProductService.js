@@ -111,9 +111,18 @@ async function lockProductForWrite({ productId, actor }, { tx }) {
 
 // The stored values overlaid with the update must satisfy the price-on-request rule.
 function assertPriceRule({ current, updates }) {
-  if (updates.priceOnRequest === undefined && updates.price === undefined) return;
+  if (
+    updates.priceOnRequest === undefined &&
+    updates.price === undefined &&
+    updates.type === undefined
+  ) {
+    return;
+  }
   const merged = { ...current, ...updates };
   const price = Number(merged.price);
+  if (merged.type === 'willing' && merged.priceOnRequest) {
+    throw applicationError('VALIDATION', 'A free (willing) product cannot be price on request');
+  }
   if (merged.priceOnRequest && price !== 0) {
     throw applicationError('VALIDATION', 'A product with price on request must have price 0');
   }

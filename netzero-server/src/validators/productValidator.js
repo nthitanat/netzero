@@ -82,12 +82,34 @@ const createProductBody = Joi.object({
     })
   }),
   category: productFields.category.required(),
-  type: productFields.type.required()
+  type: productFields.type.required(),
+  // A free (willing) product has no price to ask for.
+  price_on_request: Joi.when('type', {
+    is: 'willing',
+    then: Joi.boolean().invalid(true).messages({
+      'any.invalid': 'A free (willing) product cannot be price on request'
+    }),
+    otherwise: productFields.price_on_request
+  })
 });
 const updateProductBody = Joi.object(productFields).min(1);
 const optionalText = (max) => Joi.string().trim().max(max).allow('', null).default(null);
+// The listing keys an old client still sends. They are refused, not stripped: stripping them
+// would let the whole-listing save clear the English unit, note and materials.
+const LEGACY_LISTING_KEYS = Object.freeze([
+  'category',
+  'unit',
+  'priceOnRequest',
+  'priceNote',
+  'materials',
+  'certifications'
+]);
+const legacyListingFields = Object.fromEntries(
+  LEGACY_LISTING_KEYS.map((key) => [key, Joi.any().forbidden()])
+);
 // isPinned has no default: the service tells an omitted pin from a sent one.
 const glocalListingBody = Joi.object({
+  ...legacyListingFields,
   isPublished: Joi.boolean().default(false),
   isPinned: Joi.boolean(),
   titleEn: optionalText(255),

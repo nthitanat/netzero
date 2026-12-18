@@ -198,6 +198,22 @@ test('price on request needs price 0', async () => {
   expect(ProductService.createProduct).not.toHaveBeenCalled();
 });
 
+test('create refuses a free willing product with price on request', async () => {
+  const response = await request(app)
+    .post('/api/v1/products')
+    .send(priceOnRequestBody({ type: 'willing' }));
+  expect(response.status).toBe(400);
+  expect(ProductService.createProduct).not.toHaveBeenCalled();
+});
+
+test('create accepts a free willing product with price on request off', async () => {
+  ProductService.createProduct.mockResolvedValue({ ...product, type: 'willing', price: '0.00' });
+  const response = await request(app)
+    .post('/api/v1/products')
+    .send(priceOnRequestBody({ type: 'willing', price_on_request: false }));
+  expect(response.status).toBe(201);
+});
+
 test('create refuses invalid certifications and over-long notes', async () => {
   for (const overrides of [
     { certifications: Array.from({ length: 21 }, (_, index) => `c${index}`) },
@@ -580,12 +596,8 @@ test('listing save stores only listing fields', async () => {
       priceNoteEn: 'Ask',
       unitEn: '100g bundle',
       materialsEn: '   ',
-      category: 'herb',
-      certifications: ['Organic'],
-      unit: 'old',
-      priceOnRequest: true,
-      priceNote: { th: 'สอบถาม', en: 'Ask' },
-      materials: { th: 'ผ้า', en: 'Cloth' }
+      glocalCategory: 'herb',
+      productId: 9
     });
   expect(saved.status).toBe(200);
   expect(ProductService.saveProductGlocalListing.mock.calls[0][0]).toEqual({
@@ -605,6 +617,37 @@ test('listing save stores only listing fields', async () => {
   for (const key of ['category', 'certifications', 'unit', 'priceOnRequest', 'priceNote']) {
     expect(Object.keys(saved.body.data)).not.toContain(key);
   }
+});
+
+const LEGACY_LISTING_KEYS = {
+  category: 'herb',
+  unit: 'old',
+  priceOnRequest: true,
+  priceNote: { th: 'สอบถาม', en: 'Ask' },
+  materials: { th: 'ผ้า', en: 'Cloth' },
+  certifications: ['Organic']
+};
+
+test.each(Object.entries(LEGACY_LISTING_KEYS))(
+  'a listing body carrying the old key %s is refused',
+  async (key, value) => {
+    const response = await request(app)
+      .put('/api/v1/products/2/glocal-listing')
+      .send({ isPublished: true, titleEn: 'Pumpkin shoots', unitEn: 'bundle', [key]: value });
+    expect(response.status).toBe(400);
+    expect(response.body.success).toBe(false);
+    expect(JSON.stringify(response.body)).toContain(key);
+    expect(ProductService.saveProductGlocalListing).not.toHaveBeenCalled();
+  }
+);
+
+test('a clean listing body still saves', async () => {
+  ProductService.saveProductGlocalListing.mockResolvedValue(storedListing);
+  const response = await request(app)
+    .put('/api/v1/products/2/glocal-listing')
+    .send({ isPublished: true, titleEn: 'Pumpkin shoots', unitEn: 'bundle' });
+  expect(response.status).toBe(200);
+  expect(ProductService.saveProductGlocalListing).toHaveBeenCalledTimes(1);
 });
 
 test('listing text limits are enforced', async () => {

@@ -1,6 +1,6 @@
 # One source for product facts: NetZero product holds the facts and Thai text, the Glocal listing holds the English copy
 
-**Status:** design, awaiting the user's approval (2026-12-18). Canonical cross-stack record, owned by NetZero server. Linked from the Glocal client plans index.
+**Status:** approved 2026-12-18; implemented on branch product-single-source (not yet released). Canonical cross-stack record, owned by NetZero server. Linked from the Glocal client plans index.
 **Architecture:** general-architecture `277e2a31…` (persistence, contracts, transactions), [NetZero general architecture](../../GENERAL_ARCHITECTURE.md) sections 5 (database and schema changes), 6 (data contracts) and 8 (transactions).
 **Touches:** NetZero database, `netzero-server`, `netzero-client`, and Glocal's dashboard and public catalog pages (`glocal-project`).
 
@@ -119,7 +119,7 @@ Products without a listing get `price_on_request = 0` and empty new fields.
 
 **Migration file:** one reviewed upgrade, `netzero-server/sql/upgrades/2026-12-18-product-single-source.sql`, in two parts run at different points of the release (section 8):
 
-- **Part A, adding (old code keeps working):** preflight checks (expected counts; every category maps; no column already exists), add the new `products` columns and `product_glocal_listings.unit_en`, copy values, map categories, then verify inside the transaction (row counts unchanged; each copied value equals its source; every `products.category` is one of the 7 codes), and commit. Old NetZero code ignores the new columns and keeps reading the old ones. The category change is the exception: old code shows the code instead of the Thai name for the few minutes until the new NetZero is live, which is acceptable.
+- **Part A, adding (old code keeps working):** preflight checks (expected counts; every category maps; every price-on-request listing's product has price 0; no column already exists), add the new `products` columns and `product_glocal_listings.unit_en`, make the old `product_glocal_listings.glocal_category` nullable with no default (the new code no longer writes it), copy values, map categories, then verify inside the transaction (row counts unchanged; each copied value equals its source; every `products.category` is one of the 7 codes), and commit. Old NetZero code ignores the new columns and keeps reading the old ones. The category change is the exception: old code shows the code instead of the Thai name for the few minutes until the new NetZero is live, which is acceptable.
 - **Part B, removing (after the new NetZero is live):** drop the 6 old listing columns. Its preflight checks that Part A's verification still holds.
 
 MySQL commits DDL implicitly, so each part's preflight runs before any change and its verification is a select that fails the run on mismatch; a failure after DDL is recovered from the backup (section 8).
@@ -139,12 +139,12 @@ Follows the existing route → controller → service → model layering (NetZer
 - `category` must be one of the 7 codes on create, update and as a filter. This changes the values of an existing field. It is a deliberate change made together with both clients, which is allowed by NetZero architecture section 6.
 - New request and response fields, in the existing snake_case style of the product API: `price_on_request` (boolean, default false), `price_note_th` (≤255), `unit_th` (≤100), `materials_th` (≤5000), `certifications` (array ≤20 of strings ≤100). An empty text is stored as NULL.
 - `/products/filter-options` returns codes. Clients show labels.
-- **Price on request** (user, 2026-12-18): when `price_on_request` is true, `price` must be 0 on create and update (the validator allows 0 for any type in that case, and refuses any other value). When it is false, the existing rules apply: a free (`willing`) product may be 0, every other type must be above 0. `price` stays NOT NULL. Turning price on request off on update requires a valid price in the same request.
-- **No reservations of a price-on-request product** (user, 2026-12-18): NetZero refuses a new reservation of such a product, directly or through an event entry, with 409 `CONFLICT` ("This product's price is on request; contact the seller"). The check runs in the reservation service inside its existing transaction, on the locked product row. Existing reservations are untouched. Adding such a product to an event keeps its own event price and is not blocked; only reserving it is.
+- **Price on request** (user, 2026-12-18): when `price_on_request` is true, `price` must be 0 on create and update (the validator allows 0 for any type in that case, and refuses any other value). When it is false, the existing rules apply: a free (`willing`) product may be 0, every other type must be above 0. `price` stays NOT NULL. Turning price on request off on update requires a valid price in the same request. A free (`willing`) product is never price on request: create refuses `type: 'willing'` with `price_on_request: true`, and update refuses any request whose merged result is both (400).
+- **No reservations of a price-on-request product** (user, 2026-12-18): NetZero refuses a new reservation of such a product, directly or through an event entry, with 409 `CONFLICT` ("This product's price is on request; contact the seller"). The check runs in the reservation service inside its existing transaction, on the product row read in the same transaction (as the listed-price check does). Existing reservations are untouched. Adding such a product to an event keeps its own event price and is not blocked; only reserving it is.
 
 **Listing API** (`GET` and `PUT /api/v1/products/:id/glocal-listing`):
 
-- Body and response: `isPublished`, `isPinned`, `titleEn` (≤255), `descriptionEn` (≤5000), `priceNoteEn` (≤255), `unitEn` (≤100), `materialsEn` (≤5000). Unknown keys, including the old `category`, `unit`, `priceOnRequest`, `priceNote`, `materials` and `certifications`, are dropped by the shared request validator (`validateRequest` strips unknown keys on every route), so an old client's save stores only the fields it shares with the new shape.
+- Body and response: `isPublished`, `isPinned`, `titleEn` (≤255), `descriptionEn` (≤5000), `priceNoteEn` (≤255), `unitEn` (≤100), `materialsEn` (≤5000). The old `category`, `unit`, `priceOnRequest`, `priceNote`, `materials` and `certifications` are refused with the validator's 400: an old client still sends them, and dropping them would let the whole-listing save clear the English unit, note and materials. Other unknown keys are dropped by the shared request validator (`validateRequest` strips unknown keys on every route).
 - `PUT` replaces the listing as today, with one exception: **`isPinned` from a non-admin.** When omitted, the stored value is kept (false for a new listing). When sent and different from the stored value, the save is refused with 403 `FORBIDDEN` ("Only an admin can pin a product on Glocal"). The check runs in the service, inside the existing write transaction, after `assertCanEditGlocalListing`.
 - A listing no longer needs a category, so a head can publish a product with no other listing fields.
 
@@ -197,7 +197,9 @@ The release follows the existing [NetZero deployment guide](../DOCKER-AND-DEPLOY
 1. **Backup:** a full database dump just before step 2, kept on this Mac with the earlier backups.
 2. **Migration Part A** (adding and copying; old code keeps working).
 3. **NetZero release** (server and client together, through Jenkins). From here NetZero refuses the old listing shape.
-4. **Glocal release** straight after, in a quiet hour. Between steps 3 and 4, saving a listing from Glocal's dashboard fails; the public shop keeps working because the catalog shape is unchanged.
+4. **Glocal release** straight after, in a quiet hour. Between steps 3 and 4, saving a listing from Glocal's dashboard fails with 400, because the old Glocal still sends the old listing keys; the public shop keeps working because the catalog shape is unchanged.
+
+Product and listing edits are paused from step 2 through step 4: between steps 2 and 3 the old NetZero still writes Thai categories and the old listing columns, and between steps 3 and 4 the old Glocal's listing saves are refused.
 5. **Check:** the public catalog shows all 10 listed products with the same English text, units, materials, certifications and price notes as before (compared with a catalog capture taken in step 1), and a seller and head walk through both forms on both sites.
 6. **Migration Part B** (drop the old listing columns), only after step 5 passes.
 

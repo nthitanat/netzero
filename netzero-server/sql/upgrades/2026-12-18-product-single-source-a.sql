@@ -12,15 +12,19 @@
 --     product maps from its NetZero category: ผักผลไม้ -> fruit-vegetable, เครื่องใช้ -> utensil,
 --     อาหารแปรรูป -> food-beverage, ของใช้ในครัวเรือน -> household, อื่นๆ -> other.
 --   * updated_at keeps its value on both tables.
+--   * product_glocal_listings.glocal_category becomes nullable with no value by default, so the new
+--     NetZero, which no longer writes it, can save listings until Part B drops it.
 -- The old listing columns stay, so the running NetZero keeps working; it shows the category code
 -- instead of the Thai name until the new NetZero is live. Part B (-b.sql) drops them later.
 --
 -- Rollout (design section 8): take and verify a full database backup first, and a catalog capture;
 -- rehearse on a restored copy. Apply this file, then release NetZero, then Glocal; run Part B only
 -- after the release check passes. Not safe to apply twice: the preflight refuses a second run.
--- Run Part A and the NetZero release back to back, with product and listing edits paused in
--- between: the old code still writes a listing's Thai fields and Glocal category to the old listing
--- columns, which Part A has already copied and Part B drops.
+-- Pause product and listing edits from Part A until the Glocal release is live, and run Part A,
+-- the NetZero release and the Glocal release back to back: the old code still writes a listing's
+-- Thai fields and Glocal category to the old listing columns, which Part A has already copied and
+-- Part B drops; and from the NetZero release until the Glocal release, the old Glocal's listing
+-- saves are refused with 400 because they still send the old listing keys.
 -- Run with the mysql client's default stop-on-error (for example `mysql netzero < file`), never
 -- with --force: the checks below only stop the run if the client stops at the first error.
 --
@@ -53,8 +57,12 @@ SELECT IF(COUNT(*) = 0, 1, (SELECT 1 UNION SELECT 2)) AS product_categories_map 
   LEFT JOIN product_glocal_listings l ON l.product_id = p.id
   WHERE l.product_id IS NULL AND (p.category IS NULL
     OR CAST(p.category AS BINARY) NOT IN ('ผักผลไม้', 'เครื่องใช้', 'อาหารแปรรูป', 'ของใช้ในครัวเรือน', 'อื่นๆ'));
+-- A price-on-request listing's product has price 0, as the new code requires.
+SELECT IF(COUNT(*) = 0, 1, (SELECT 1 UNION SELECT 2)) AS price_on_request_priced_zero FROM product_glocal_listings l
+  JOIN products p ON p.id = l.product_id
+  WHERE l.price_on_request = 1 AND p.price <> 0;
 
--- Add the new columns (DDL: commits implicitly).
+-- Add the new columns, and let the old glocal_category go unwritten (DDL: commits implicitly).
 ALTER TABLE products
   ADD COLUMN `price_on_request` tinyint(1) NOT NULL DEFAULT '0' AFTER `community_id`,
   ADD COLUMN `price_note_th` varchar(255) DEFAULT NULL AFTER `price_on_request`,
@@ -63,6 +71,8 @@ ALTER TABLE products
   ADD COLUMN `certifications` json DEFAULT NULL AFTER `materials_th`;
 ALTER TABLE product_glocal_listings
   ADD COLUMN `unit_en` varchar(100) DEFAULT NULL AFTER `price_note_en`;
+ALTER TABLE product_glocal_listings
+  MODIFY `glocal_category` varchar(50) NULL DEFAULT NULL;
 
 START TRANSACTION;
 
@@ -123,6 +133,9 @@ SELECT IF(COUNT(*) = 0, 1, (SELECT 1 UNION SELECT 2)) AS listed_category_from_gl
 SELECT IF(COUNT(*) = 0, 1, (SELECT 1 UNION SELECT 2)) AS every_category_a_code FROM products
   WHERE category IS NULL OR CAST(category AS BINARY) NOT IN
     ('fruit-vegetable', 'herb', 'food-beverage', 'textile', 'utensil', 'household', 'other');
+SELECT IF(COUNT(*) = 1, 1, (SELECT 1 UNION SELECT 2)) AS listing_category_optional FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_glocal_listings'
+    AND COLUMN_NAME = 'glocal_category' AND IS_NULLABLE = 'YES' AND COLUMN_DEFAULT IS NULL;
 
 COMMIT;
 

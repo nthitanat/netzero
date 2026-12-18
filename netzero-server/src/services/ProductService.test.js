@@ -185,6 +185,35 @@ describe('price on request on update', () => {
     ).rejects.toMatchObject({ code: 'VALIDATION' });
   });
 
+  test('a free willing product cannot be price on request', async () => {
+    Product.findById.mockResolvedValue(stored());
+    await expect(
+      Service.updateProduct({ actor, productId: 2, updates: { type: 'willing' } })
+    ).rejects.toMatchObject({ code: 'VALIDATION', statusCode: 400 });
+    Product.findById.mockResolvedValue(stored({ type: 'willing', priceOnRequest: false }));
+    await expect(
+      Service.updateProduct({ actor, productId: 2, updates: { priceOnRequest: true } })
+    ).rejects.toMatchObject({ code: 'VALIDATION', statusCode: 400 });
+    await expect(
+      Service.updateProduct({
+        actor,
+        productId: 2,
+        updates: { type: 'willing', priceOnRequest: true, price: 0 }
+      })
+    ).rejects.toMatchObject({ code: 'VALIDATION' });
+    expect(Product.updateById).not.toHaveBeenCalled();
+  });
+
+  test('leaving willing for market keeps price on request', async () => {
+    Product.findById.mockResolvedValue(stored({ type: 'willing', priceOnRequest: false }));
+    await Service.updateProduct({
+      actor,
+      productId: 2,
+      updates: { type: 'market', priceOnRequest: true }
+    });
+    expect(Product.updateById).toHaveBeenCalledTimes(1);
+  });
+
   test('other updates keep today\'s rules', async () => {
     Product.findById.mockResolvedValue(stored({ priceOnRequest: false, price: '40.00' }));
     await Service.updateProduct({ actor, productId: 2, updates: { price: 0 } });
