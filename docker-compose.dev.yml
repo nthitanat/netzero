@@ -143,6 +143,8 @@ services:
       CHOKIDAR_USEPOLLING: "true"
       WATCHPACK_POLLING: "true"
       REACT_APP_NETZERO_ASEM_LOGIN_ENABLED: ${REACT_APP_NETZERO_ASEM_LOGIN_ENABLED:-false}
+      # The LIFF pages start the LINE SDK with the server's LIFF id (public, not a secret).
+      REACT_APP_LINE_LIFF_ID: ${LINE_LIFF_ID:-}
       REACT_APP_API_BASE_URL: ${REACT_APP_API_BASE_URL:?Set REACT_APP_API_BASE_URL in .env.development}
       REACT_APP_CHAT_API_BASE_URL: ${REACT_APP_CHAT_API_BASE_URL:?Set REACT_APP_CHAT_API_BASE_URL in .env.development}
       REACT_APP_USE_REAL_TREE_API: ${REACT_APP_USE_REAL_TREE_API:?Set REACT_APP_USE_REAL_TREE_API in .env.development}

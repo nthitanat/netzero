@@ -57,10 +57,13 @@ export_client_settings() {
   local target="$1" key api="${REACT_APP_API_BASE_URL:-}" chat="${REACT_APP_CHAT_API_BASE_URL:-}"
   local trees="${REACT_APP_USE_REAL_TREE_API:-}" assets="${REACT_APP_STATIC_ASSET_BASE_URL:-}"
   local asem_login_enabled="${REACT_APP_NETZERO_ASEM_LOGIN_ENABLED:-false}"
+  # The LIFF id is public (it is in every LIFF URL); the client reads it as REACT_APP_LINE_LIFF_ID.
+  local liff_id="${REACT_APP_LINE_LIFF_ID:-${LINE_LIFF_ID:-}}"
   [[ "$target" == netzero ]] || { retired_glocal_target; return 1; }
   while IFS= read -r key; do unset "$key"; done < <(compgen -e | sed -n '/^REACT_APP_/p')
   export REACT_APP_API_BASE_URL="$api" REACT_APP_CHAT_API_BASE_URL="$chat" REACT_APP_USE_REAL_TREE_API="$trees" REACT_APP_STATIC_ASSET_BASE_URL="$assets"
   export REACT_APP_NETZERO_ASEM_LOGIN_ENABLED="$asem_login_enabled"
+  export REACT_APP_LINE_LIFF_ID="$liff_id"
   unset PUBLIC_URL
 }
 

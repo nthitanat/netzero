@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { createSessionStore } from './sessionStore';
+import { AUTH_LOGOUT, AUTH_REFRESH } from './endpoints';
 
 const signalKey = 'netzero:session-changed';
 const refreshLock = 'netzero:refresh-v2';
@@ -28,7 +29,7 @@ function validPair(pair, user, now) {
 }
 
 export function createSessionCoordinator({ store, locks, requestRefresh, requestLogout, id,
-  now = () => Math.floor(Date.now() / 1000), announce = () => {} }) {
+  now = () => Math.floor(Date.now() / 1000), announce = () => {}, lockName = refreshLock }) {
   let snapshot = emptySession();
   const listeners = new Set();
   function publish(state) {
@@ -80,7 +81,7 @@ export function createSessionCoordinator({ store, locks, requestRefresh, request
       await forget(requested);
       throw failure();
     }
-    return locks.request(refreshLock, async () => {
+    return locks.request(lockName, async () => {
       const active = await current();
       if (active.generation !== requested.generation) throw failure('SESSION_SUPERSEDED');
       if (!active.pair) throw failure();
@@ -144,8 +145,8 @@ const randomId = () => Array.from(window.crypto.getRandomValues(new Uint8Array(1
   byte => byte.toString(16).padStart(2, '0')).join('');
 export const sessionCoordinator = createSessionCoordinator({
   store: createSessionStore(emptySession()), locks: typeof navigator === 'undefined' ? undefined : navigator.locks, id: randomId,
-  requestRefresh: async refreshToken => (await authHttp.post('/api/v1/auth/refresh', { refreshToken })).data.data,
-  requestLogout: async refreshToken => (await authHttp.post('/api/v1/auth/logout', { refreshToken })).data.data,
+  requestRefresh: async refreshToken => (await authHttp.post(AUTH_REFRESH, { refreshToken })).data.data,
+  requestLogout: async refreshToken => (await authHttp.post(AUTH_LOGOUT, { refreshToken })).data.data,
   announce: () => { try { localStorage.setItem(signalKey, randomId()); } catch {} }
 });
 if (typeof window !== 'undefined') {
