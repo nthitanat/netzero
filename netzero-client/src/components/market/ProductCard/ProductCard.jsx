@@ -4,6 +4,7 @@ import ProductCardHandler from "./ProductCardHandler";
 import { GoogleIcon, ImageSlideshow } from "../../common";
 import { productsService } from "../../../api";
 import { resolveImageUrl } from "../../../utils/imageUtils";
+import { categoryLabel } from "../../../utils/productCategories";
 
 export default function ProductCard({ 
     product, 
@@ -38,7 +39,7 @@ export default function ProductCard({
     
     // Add category badge
     productBadges.push({
-        text: product.category,
+        text: categoryLabel(product.category),
         position: "TopLeft",
         className: `${styles.CategoryBadge} ${styles[theme]}`
     });
@@ -76,7 +77,7 @@ export default function ProductCard({
                     <div className={styles.ProductHeader}>
                         <h3 className={styles.ProductTitle}>{productWithImages.title}</h3>
                         <div className={styles.ProductPrice}>
-                            {productsService.formatPrice(productWithImages.price)}
+                            {productsService.formatProductPrice(productWithImages)}
                         </div>
                     </div>
                     
@@ -96,6 +97,9 @@ export default function ProductCard({
                     </div>
                     
                     <div className={styles.ProductActions}>
+                        {product.price_on_request ? (
+                            <p className={styles.PriceOnRequestNote}>สอบถามราคากับผู้ขาย</p>
+                        ) : (
                         <button
                             className={`${styles.ReserveButton} ${!productWithImages.inStock ? styles.Disabled : ''}`}
                             onClick={(event) => {
@@ -117,6 +121,7 @@ export default function ProductCard({
                                 </>
                             )}
                         </button>
+                        )}
                     </div>
                 </div>
             </div>

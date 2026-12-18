@@ -252,6 +252,17 @@
   margin-top: auto; // Push actions to bottom of the card
 }
 
+.PriceOnRequestNote {
+  @include font-size-palette("body-2");
+
+  width: 100%;
+  margin: 0;
+  padding: 12px 20px;
+  text-align: center;
+  font-weight: 600;
+  color: var(--theme-dark);
+}
+
 .ReserveButton {
   background-color: var(--theme-dark);
   color: var(--text-inverse);

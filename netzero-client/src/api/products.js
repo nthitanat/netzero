@@ -484,6 +484,14 @@ class ProductsService {
     return `${Number(price).toLocaleString()} บาท`;
   }
 
+  // Price text for a product: price on request replaces the amount
+  formatProductPrice(product) {
+    if (product?.price_on_request) {
+      return 'ราคาตามตกลง';
+    }
+    return this.formatPrice(product?.price);
+  }
+
   // Clear cache
   clearCache() {
     apiCache.clear();

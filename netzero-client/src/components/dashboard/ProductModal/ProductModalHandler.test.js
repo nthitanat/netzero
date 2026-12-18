@@ -5,8 +5,8 @@ jest.mock('../../../api', () => ({ productsService: {} }));
 function submit(communityId) {
   const stateProductModal = {
     formData: {
-      title: 'ยอดฟักทอง', description: 'ผักพื้นบ้าน', price: '40', category: 'ผักผลไม้', type: 'market',
-      stock_quantity: '10', unit: '', isRecommend: false, community_id: communityId
+      title: 'ยอดฟักทอง', description: 'ผักพื้นบ้าน', price: '40', category: 'fruit-vegetable', type: 'market',
+      stock_quantity: '10', price_on_request: false, price_note_th: '', unit_th: '', materials_th: '', certifications: '', isRecommend: false, community_id: communityId
     },
     thumbnailFile: null, coverFile: null, additionalImages: [], error: null
   };
@@ -25,4 +25,41 @@ test('sends no community when none is chosen', async () => {
 
 test('sends the chosen community as a number', async () => {
   expect(await submit('4')).toMatchObject({ community_id: 4 });
+});
+
+
+test('sends the new Thai product fields and splits certifications into lines', async () => {
+  const stateProductModal = {
+    formData: {
+      title: 'ยอดฟักทอง', description: 'ผักพื้นบ้าน', price: '40', category: 'herb', type: 'market',
+      stock_quantity: '10', price_on_request: false, price_note_th: ' ต่อกิโล ', unit_th: ' กิโลกรัม ',
+      materials_th: ' ฟักทอง ', certifications: ' อย. \r\n\nGAP\n', isRecommend: false, community_id: ''
+    },
+    thumbnailFile: null, coverFile: null, additionalImages: [], error: null
+  };
+  const hookFunctions = { setFormField: jest.fn(), setError: jest.fn(), clearError: jest.fn() };
+  const onSave = jest.fn().mockResolvedValue(undefined);
+  await ProductModalHandler(stateProductModal, hookFunctions, onSave, jest.fn()).handleSubmit({ preventDefault() {} });
+  const payload = onSave.mock.calls[0][0];
+  expect(payload).toMatchObject({
+    price: 40, price_on_request: false, price_note_th: 'ต่อกิโล', unit_th: 'กิโลกรัม',
+    materials_th: 'ฟักทอง', certifications: ['อย.', 'GAP']
+  });
+  expect(payload).not.toHaveProperty('unit');
+});
+
+test('price on request skips the price check and sends price 0', async () => {
+  const stateProductModal = {
+    formData: {
+      title: 'ยอดฟักทอง', description: 'ผักพื้นบ้าน', price: '', category: 'herb', type: 'market',
+      stock_quantity: '10', price_on_request: true, price_note_th: '', unit_th: '', materials_th: '',
+      certifications: '', isRecommend: false, community_id: ''
+    },
+    thumbnailFile: null, coverFile: null, additionalImages: [], error: null
+  };
+  const hookFunctions = { setFormField: jest.fn(), setError: jest.fn(), clearError: jest.fn() };
+  const onSave = jest.fn().mockResolvedValue(undefined);
+  await ProductModalHandler(stateProductModal, hookFunctions, onSave, jest.fn()).handleSubmit({ preventDefault() {} });
+  expect(hookFunctions.setError).not.toHaveBeenCalled();
+  expect(onSave.mock.calls[0][0]).toMatchObject({ price: 0, price_on_request: true, price_note_th: null });
 });

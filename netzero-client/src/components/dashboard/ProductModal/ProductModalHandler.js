@@ -25,6 +25,11 @@ const ProductModalHandler = (stateProductModal, hookFunctions, onSave, onClose) 
         setFormField("price", "0");
       }
 
+      // Price on request fixes the price at 0; turning it off asks for a price again
+      if (field === "price_on_request") {
+        setFormField("price", (value || stateProductModal.formData.type === "willing") ? "0" : "");
+      }
+
       setFormField(field, value);
     },
 
@@ -56,7 +61,7 @@ const ProductModalHandler = (stateProductModal, hookFunctions, onSave, onClose) 
           throw new Error("กรุณาใส่จำนวนคงเหลือที่ถูกต้อง");
         }
 
-        if (formData.type !== "willing" && (!formData.price || parseFloat(formData.price) < 0)) {
+        if (formData.type !== "willing" && !formData.price_on_request && (!formData.price || parseFloat(formData.price) < 0)) {
           throw new Error("กรุณาใส่ราคาที่ถูกต้อง");
         }
 
@@ -64,11 +69,18 @@ const ProductModalHandler = (stateProductModal, hookFunctions, onSave, onClose) 
         const productData = {
           title: formData.title.trim(),
           description: formData.description.trim(),
-          price: formData.type === "willing" ? 0 : parseFloat(formData.price),
+          price: formData.type === "willing" || formData.price_on_request ? 0 : parseFloat(formData.price),
           category: formData.category,
           type: formData.type,
           stock_quantity: parseInt(formData.stock_quantity),
-          unit: formData.unit.trim() || null,
+          price_on_request: Boolean(formData.price_on_request),
+          price_note_th: formData.price_note_th.trim() || null,
+          unit_th: formData.unit_th.trim() || null,
+          materials_th: formData.materials_th.trim() || null,
+          certifications: formData.certifications
+            .split(/\r?\n/)
+            .map((line) => line.trim())
+            .filter(Boolean),
           isRecommend: formData.isRecommend,
           // Always sent: the server unpublishes the Glocal listing only when the community changes (P13).
           community_id: formData.community_id ? Number(formData.community_id) : null
@@ -217,7 +229,7 @@ const ProductModalHandler = (stateProductModal, hookFunctions, onSave, onClose) 
         case "type":
           return value !== "" ? null : "กรุณาเลือกประเภทการขาย";
         case "price":
-          if (stateProductModal.formData.type === "willing") return null;
+          if (stateProductModal.formData.type === "willing" || stateProductModal.formData.price_on_request) return null;
           const price = parseFloat(value);
           return !isNaN(price) && price >= 0 ? null : "ราคาต้องเป็นตัวเลขที่มากกว่าหรือเท่ากับ 0";
         case "stock_quantity":

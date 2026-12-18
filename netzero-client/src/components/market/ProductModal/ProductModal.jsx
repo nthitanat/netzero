@@ -5,6 +5,7 @@ import { ImageSlideshow, GoogleIcon } from "../../common";
 import { ReserveDialog } from "../";
 import { productsService } from "../../../api";
 import useProductModal from "./useProductModal";
+import { categoryLabel } from "../../../utils/productCategories";
 
 export default function ProductModal({ 
     product, 
@@ -93,7 +94,7 @@ export default function ProductModal({
                             
                             <div className={styles.BadgeContainer}>
                                 <div className={`${styles.CategoryBadge}`}>
-                                    {productWithImages.category}
+                                    {categoryLabel(productWithImages.category)}
                                 </div>
                                 {!productWithImages.inStock && (
                                     <div className={`${styles.StatusBadge} ${styles.OutOfStock}`}>
@@ -102,6 +103,9 @@ export default function ProductModal({
                                 )}
                             </div>
                              <div className={styles.ActionSection}>
+                                {productWithImages.price_on_request ? (
+                                    <p className={styles.PriceOnRequestNote}>สอบถามราคากับผู้ขาย</p>
+                                ) : (
                                 <button
                                     className={`${styles.ReserveButton} ${!productWithImages.inStock ? styles.Disabled : ''}`}
                                     onClick={handlers.handleReserve}
@@ -124,6 +128,7 @@ export default function ProductModal({
                                         </>
                                     )}
                                 </button>
+                                )}
                             </div>
                         </div>
 
@@ -132,7 +137,7 @@ export default function ProductModal({
                                 <div className={styles.ProductHeader}>
                                     <h3 className={styles.ProductTitle}>{productWithImages.title}</h3>
                                     <div className={styles.ProductPrice}>
-                                        {productsService.formatPrice(productWithImages.price)}
+                                        {productsService.formatProductPrice(productWithImages)}
                                     </div>
                                 </div>
                             </div>
@@ -161,7 +166,7 @@ export default function ProductModal({
                                         <div className={styles.SpecItem}>
                                             <GoogleIcon iconType="star" size="small" className={styles.SpecIcon} />
                                             <span className={styles.SpecLabel}>หมวดหมู่:</span>
-                                            <span className={styles.SpecValue}>{productWithImages.category}</span>
+                                            <span className={styles.SpecValue}>{categoryLabel(productWithImages.category)}</span>
                                         </div>
                                         
                                         <div className={styles.SpecItem}>

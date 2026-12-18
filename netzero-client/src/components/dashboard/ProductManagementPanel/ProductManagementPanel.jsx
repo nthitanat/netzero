@@ -5,6 +5,7 @@ import { productsService } from "../../../api";
 import { getImagePlaceholderUrl, handleImageError, resolveImageUrl } from "../../../utils/imageUtils";
 import DeleteConfirmationDialog from "../DeleteConfirmationDialog/DeleteConfirmationDialog";
 import { groupByCommunity } from "../../../utils/communityGrouping";
+import { categoryLabel } from "../../../utils/productCategories";
 
 export default function ProductManagementPanel({ 
     products = [],
@@ -114,7 +115,7 @@ export default function ProductManagementPanel({
                                         <div className={styles.ProductMeta}>
                                             <div className={styles.MetaItem}>
                                                 <GoogleIcon iconType="monetization_on" size="small" />
-                                                <span>{productsService.formatPrice(product.price)}</span>
+                                                <span>{productsService.formatProductPrice(product)}</span>
                                             </div>
                                             <div className={styles.MetaItem}>
                                                 <GoogleIcon iconType="inventory" size="small" />
@@ -126,7 +127,7 @@ export default function ProductManagementPanel({
                                             </div>
                                             <div className={styles.MetaItem}>
                                                 <GoogleIcon iconType="category" size="small" />
-                                                <span>{product.category}</span>
+                                                <span>{categoryLabel(product.category)}</span>
                                             </div>
                                         </div>
                                     </div>

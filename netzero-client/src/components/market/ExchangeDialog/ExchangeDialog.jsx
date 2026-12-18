@@ -91,7 +91,7 @@ export default function ExchangeDialog({
                             <div className={styles.ExchangeValue}>
                                 <span className={styles.Label}>มูลค่าการแลกเปลี่ยน:</span>
                                 <span className={styles.Value}>
-                                    {productsService.formatPrice(product.price)}
+                                    {productsService.formatProductPrice(product)}
                                 </span>
                             </div>
                             

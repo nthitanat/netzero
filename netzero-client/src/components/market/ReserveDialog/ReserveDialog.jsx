@@ -71,7 +71,7 @@ export default function ReserveDialog({
                         
                         <div className={styles.ProductDetails}>
                             <div className={styles.PriceDisplay}>
-                                {productsService.formatPrice(product.price)}
+                                {productsService.formatProductPrice(product)}
                             </div>
                             
                             <div className={styles.StockInfo}>

@@ -9,7 +9,11 @@ const useProductModal = (product = null, mode = "create") => {
       category: "",
       type: "",
       stock_quantity: "",
-      unit: "",
+      price_on_request: false,
+      price_note_th: "",
+      unit_th: "",
+      materials_th: "",
+      certifications: "",
       isRecommend: false,
       community_id: ""
     },
@@ -37,7 +41,11 @@ const useProductModal = (product = null, mode = "create") => {
         category: product.category || "",
         type: product.type || "",
         stock_quantity: product.stock_quantity?.toString() || "",
-        unit: product.unit || "",
+        price_on_request: Boolean(product.price_on_request),
+        price_note_th: product.price_note_th || "",
+        unit_th: product.unit_th || "",
+        materials_th: product.materials_th || "",
+        certifications: Array.isArray(product.certifications) ? product.certifications.join("\n") : "",
         isRecommend: product.isRecommend || false,
         community_id: product.community_id != null ? String(product.community_id) : ""
       });
@@ -50,7 +58,11 @@ const useProductModal = (product = null, mode = "create") => {
         category: "",
         type: "",
         stock_quantity: "",
-        unit: "",
+        price_on_request: false,
+        price_note_th: "",
+        unit_th: "",
+        materials_th: "",
+        certifications: "",
         isRecommend: false,
         community_id: ""
       });
@@ -68,7 +80,7 @@ const useProductModal = (product = null, mode = "create") => {
       formData.type !== "" &&
       formData.stock_quantity !== "" &&
       parseInt(formData.stock_quantity) >= 0 &&
-      (formData.type === "willing" || (formData.price !== "" && parseFloat(formData.price) >= 0));
+      (formData.type === "willing" || formData.price_on_request || (formData.price !== "" && parseFloat(formData.price) >= 0));
 
     setProductModal("isFormValid", isValid);
   }, [stateProductModal.formData]);
@@ -185,7 +197,11 @@ const useProductModal = (product = null, mode = "create") => {
         category: "",
         type: "",
         stock_quantity: "",
-        unit: "",
+        price_on_request: false,
+        price_note_th: "",
+        unit_th: "",
+        materials_th: "",
+        certifications: "",
         isRecommend: false,
         community_id: ""
       },

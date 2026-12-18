@@ -15,6 +15,11 @@ const ProductCardHandler = (product, onProductClick, onReserveClick) => {
         event.stopPropagation(); // Prevent event bubbling to card click
       }
       
+      // A price-on-request product cannot be reserved
+      if (product?.price_on_request) {
+        return;
+      }
+
       // Check if product is in stock - use stock_quantity from database or inStock field for legacy data
       const isInStock = product?.stock_quantity > 0 || product?.inStock;
       

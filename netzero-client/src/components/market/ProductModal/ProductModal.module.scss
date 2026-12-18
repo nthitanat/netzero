@@ -254,6 +254,13 @@
   @include modal-footer;
 }
 
+.PriceOnRequestNote {
+  margin: 0;
+  width: 100%;
+  text-align: center;
+  font-weight: 600;
+}
+
 .ReserveButton {
   @include button-primary;
   

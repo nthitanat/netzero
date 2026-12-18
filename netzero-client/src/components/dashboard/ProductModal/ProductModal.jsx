@@ -9,6 +9,7 @@ import CommunitySelect from "../CommunitySelect/CommunitySelect";
 import GlocalListingEditor from "../GlocalListingEditor/GlocalListingEditor";
 import { useAuth } from "../../../contexts/AuthContext";
 import { canEditGlocalListing } from "../../../utils/communityAccess";
+import { PRODUCT_CATEGORIES } from "../../../utils/productCategories";
 
 export default function ProductModal({
     isOpen = false,
@@ -168,11 +169,9 @@ export default function ProductModal({
                                 required
                             >
                                 <option value="">เลือกหมวดหมู่</option>
-                                <option value="อาหารแปรรูป">อาหารแปรรูป</option>
-                                <option value="ผักผลไม้">ผักผลไม้</option>
-                                <option value="เครื่องใช้">เครื่องใช้</option>
-                                <option value="ของใช้ในครัวเรือน">ของใช้ในครัวเรือน</option>
-                                <option value="อื่นๆ">อื่นๆ</option>
+                                {PRODUCT_CATEGORIES.map((category) => (
+                                    <option key={category.value} value={category.value}>{category.label}</option>
+                                ))}
                             </select>
                         </div>
 
@@ -232,16 +231,40 @@ export default function ProductModal({
                                     placeholder="0"
                                     min="0"
                                     step="0.01"
-                                    disabled={isLoading || stateProductModal.formData.type === "willing"}
-                                    required={stateProductModal.formData.type !== "willing"}
+                                    disabled={isLoading || stateProductModal.formData.type === "willing" || stateProductModal.formData.price_on_request}
+                                    required={stateProductModal.formData.type !== "willing" && !stateProductModal.formData.price_on_request}
                                 />
                                 <span className={styles.PriceUnit}>บาท</span>
                             </div>
+                            <label className={styles.CheckboxLabel}>
+                                <input
+                                    type="checkbox"
+                                    className={styles.Checkbox}
+                                    checked={stateProductModal.formData.price_on_request}
+                                    onChange={(e) => handlers.handleInputChange("price_on_request", e.target.checked)}
+                                    disabled={isLoading}
+                                />
+                                <span className={styles.CheckboxText}>ราคาตามตกลง</span>
+                            </label>
                             {stateProductModal.formData.type === "willing" && (
                                 <p className={styles.HelperText}>
                                     สินค้าประเภท "ยินดีให้" ไม่ต้องกำหนดราคา
                                 </p>
                             )}
+                        </div>
+
+                        {/* Price Note Field */}
+                        <div className={styles.FormGroup}>
+                            <label className={styles.Label}>หมายเหตุราคา</label>
+                            <input
+                                type="text"
+                                className={styles.Input}
+                                value={stateProductModal.formData.price_note_th}
+                                onChange={(e) => handlers.handleInputChange("price_note_th", e.target.value)}
+                                placeholder="เช่น ราคาต่อ 1 กิโลกรัม"
+                                maxLength={255}
+                                disabled={isLoading}
+                            />
                         </div>
 
                         {/* Stock Quantity Field */}
@@ -267,9 +290,10 @@ export default function ProductModal({
                             <input
                                 type="text"
                                 className={styles.Input}
-                                value={stateProductModal.formData.unit}
-                                onChange={(e) => handlers.handleInputChange("unit", e.target.value)}
+                                value={stateProductModal.formData.unit_th}
+                                onChange={(e) => handlers.handleInputChange("unit_th", e.target.value)}
                                 placeholder="เช่น ชิ้น, กิโลกรัม, ห่อ"
+                                maxLength={100}
                                 disabled={isLoading}
                             />
                         </div>
@@ -288,6 +312,33 @@ export default function ProductModal({
                             rows="4"
                             disabled={isLoading}
                             required
+                        />
+                    </div>
+
+                    {/* Materials Field */}
+                    <div className={styles.FormGroup}>
+                        <label className={styles.Label}>วัตถุดิบ</label>
+                        <textarea
+                            className={styles.Textarea}
+                            value={stateProductModal.formData.materials_th}
+                            onChange={(e) => handlers.handleInputChange("materials_th", e.target.value)}
+                            placeholder="ใส่วัตถุดิบหรือส่วนประกอบของสินค้า"
+                            rows="3"
+                            maxLength={5000}
+                            disabled={isLoading}
+                        />
+                    </div>
+
+                    {/* Certifications Field */}
+                    <div className={styles.FormGroup}>
+                        <label className={styles.Label}>มาตรฐานรับรอง (บรรทัดละหนึ่งรายการ)</label>
+                        <textarea
+                            className={styles.Textarea}
+                            value={stateProductModal.formData.certifications}
+                            onChange={(e) => handlers.handleInputChange("certifications", e.target.value)}
+                            placeholder="เช่น อย. หรือ GAP (หนึ่งรายการต่อบรรทัด)"
+                            rows="3"
+                            disabled={isLoading}
                         />
                     </div>
 

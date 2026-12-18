@@ -2,6 +2,7 @@ import React from "react";
 import styles from "./FilterContainer.module.scss";
 import useFilterContainer from "./useFilterContainer";
 import FilterContainerHandler from "./FilterContainerHandler";
+import { categoryLabel } from "../../../utils/productCategories";
 
 export default function FilterContainer({ 
     filterTab,
@@ -72,7 +73,7 @@ export default function FilterContainer({
                                     }`}
                                     onClick={() => handlers.handleCategoryChange(category)}
                                 >
-                                    {category}
+                                    {categoryLabel(category)}
                                 </button>
                             ))}
                         </>
