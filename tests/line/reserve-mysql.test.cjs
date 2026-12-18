@@ -218,6 +218,49 @@ test(
       assert.equal((await reservationsOf(buyer.userId)).length, 1);
     });
 
+    await t.test(
+      'after a password change the stale link cannot reserve, even with a valid ticket',
+      async () => {
+        const { withTransaction } = fromMain('src/config/database');
+        const User = fromMain('src/models/User');
+        const buyer = await seedBuyer();
+        // A connected website account: the link is not LINE-only.
+        await pool.query('UPDATE line_account_links SET is_line_only = 0 WHERE user_id = ?', [
+          buyer.userId
+        ]);
+        const { ticketId } = await tickets.createTicket({
+          lineUserId: buyer.lineUserId,
+          productId: market,
+          quantity: 1
+        });
+        await withTransaction(async (tx) => {
+          const locked = await User.lockAuthState({ userId: buyer.userId, tx });
+          assert.ok(
+            await User.updatePasswordHash(buyer.userId, 'new-hash', {
+              tx,
+              expectedGeneration: locked.credentialGeneration
+            })
+          );
+        });
+        const stockBefore = await one(
+          'SELECT stock_quantity, unassigned_stock_quantity FROM products WHERE id = ?',
+          [market]
+        );
+        await assert.rejects(
+          reserve(buyer.actor, market, ticketId),
+          refusedWith('ORDER_TICKET_NOT_YOURS')
+        );
+        assert.equal((await ticketRow(ticketId)).used_at, null);
+        assert.deepEqual(await reservationsOf(buyer.userId), []);
+        assert.deepEqual(
+          await one('SELECT stock_quantity, unassigned_stock_quantity FROM products WHERE id = ?', [
+            market
+          ]),
+          stockBefore
+        );
+      }
+    );
+
     await t.test('two reservations racing on one ticket give one success', async () => {
       const buyer = await seedBuyer();
       const { ticketId } = await tickets.createTicket({

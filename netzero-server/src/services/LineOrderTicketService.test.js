@@ -16,7 +16,13 @@ const NOT_YOURS = {
   message: 'This order form was made for someone else. Tag the bot to get your own.'
 };
 
-function setup({ ticket, link = { lineUserId: OWNER, userId: 9 } } = {}) {
+const LIVE_USER = { userId: 9, role: 'user', isActive: true, credentialGeneration: 2 };
+
+function setup({
+  ticket,
+  link = { lineUserId: OWNER, userId: 9, credentialGeneration: 2 },
+  user = LIVE_USER
+} = {}) {
   const events = [];
   const tx = { execute: jest.fn() };
   const stored = ticket === undefined ? null : ticket;
@@ -42,6 +48,12 @@ function setup({ ticket, link = { lineUserId: OWNER, userId: 9 } } = {}) {
       findByUserId: jest.fn(async (userId, options) => {
         events.push(options?.lock ? 'links.lock' : 'links.read');
         return link && link.userId === userId ? { ...link } : null;
+      })
+    },
+    users: {
+      lockAuthState: jest.fn(async ({ userId }) => {
+        events.push('users.lock');
+        return user && user.userId === userId ? { ...user } : null;
       })
     },
     login: {
@@ -178,10 +190,16 @@ describe('consumeWithinTransaction', () => {
       ...overrides
     });
 
-  test("locks the ticket, then the user's link, on the caller's transaction and marks it used", async () => {
+  test("locks the ticket, the user's link, then the user, on the caller's transaction and marks it used", async () => {
     const fixture = setup({ ticket: liveTicket() });
     await consume(fixture);
-    expect(fixture.events).toEqual(['tickets.lock', 'links.lock', 'tickets.markUsed']);
+    expect(fixture.events).toEqual([
+      'tickets.lock',
+      'links.lock',
+      'users.lock',
+      'tickets.markUsed'
+    ]);
+    expect(fixture.users.lockAuthState).toHaveBeenCalledWith({ userId: 9, tx: callerTx });
     expect(fixture.tickets.findById).toHaveBeenCalledWith(hash(TICKET_ID), {
       tx: callerTx,
       lock: true
@@ -205,6 +223,19 @@ describe('consumeWithinTransaction', () => {
     const fixture = setup({ ticket: liveTicket(), link: null });
     await expect(consume(fixture)).rejects.toMatchObject(NOT_YOURS);
     expect(fixture.tickets.markUsed).not.toHaveBeenCalled();
+  });
+
+  test('a link that is no longer live cannot use its tickets', async () => {
+    for (const user of [
+      { ...LIVE_USER, credentialGeneration: 3 },
+      { ...LIVE_USER, isActive: false },
+      { ...LIVE_USER, role: 'admin' },
+      null
+    ]) {
+      const fixture = setup({ ticket: liveTicket(), user });
+      await expect(consume(fixture)).rejects.toMatchObject(NOT_YOURS);
+      expect(fixture.tickets.markUsed).not.toHaveBeenCalled();
+    }
   });
 
   test('unknown and used tickets look expired', async () => {

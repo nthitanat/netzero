@@ -201,7 +201,7 @@ describe('feature off', () => {
 });
 
 describe('POST /auth/line/link (connect)', () => {
-  test('connect passes the token actor, the ID token and confirm; no limiter is added', async () => {
+  test('connect passes the token actor, the ID token and confirm after lineAuthLimiter', async () => {
     const response = await json('post', '/link').send({
       idToken: ID_TOKEN,
       confirm: true,
@@ -218,7 +218,9 @@ describe('POST /auth/line/link (connect)', () => {
       idToken: ID_TOKEN,
       confirm: true
     });
-    expect(mockOrder).toEqual(['authenticateToken']);
+    expect(mockOrder).toEqual(['lineAuthLimiter', 'authenticateToken']);
+    expect(lineAuthLimiter).toHaveBeenCalledTimes(1);
+    expect(authLimiter).not.toHaveBeenCalled();
   });
 
   test.each([

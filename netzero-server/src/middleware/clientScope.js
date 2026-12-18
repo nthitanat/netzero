@@ -4,8 +4,6 @@ const { getAuthProfiles } = require('../config/authProfiles');
 const { applicationError } = require('../errors/applicationError');
 const { readBearerToken } = require('./bearerToken');
 
-const MAX_AUTHORIZATION_LENGTH = 16384;
-
 function verifyDefaultAccess(token) {
   return verifyAccessToken({ token, profile: getAuthProfiles().access });
 }
@@ -16,8 +14,6 @@ function createClientScope({ base, verifyAccess = verifyDefaultAccess }) {
   const prefix = `${base}/`.toLowerCase();
 
   function buyerOnlyClient(req) {
-    const auth = req.headers.authorization;
-    if (typeof auth === 'string' && auth.length > MAX_AUTHORIZATION_LENGTH) return false;
     const token = readBearerToken(req);
     if (!token) return false;
     try {

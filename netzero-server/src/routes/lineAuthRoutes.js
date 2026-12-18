@@ -33,6 +33,7 @@ router.post(
 router.post(
   '/link',
   requireAuthJson,
+  lineAuthLimiter,
   authenticateToken,
   validateRequest({ body: connectBody }),
   asyncHandler(LineAuthController.connect)

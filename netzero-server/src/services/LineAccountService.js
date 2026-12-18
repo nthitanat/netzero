@@ -14,7 +14,8 @@ const { applicationError } = require('../errors/applicationError');
 const { CLIENT_IDS } = require('../security/clientPolicy');
 const { createKeyedQuota } = require('../config/keyedQuota');
 
-// Sign-ins and automatic accounts allowed per verified LINE id in the window (design 6.6).
+// Sign-ins, automatic accounts, connects and undos allowed per verified LINE id in the window
+// (design 6.6, 6.9): one shared budget.
 const SIGN_IN_LIMIT = 10;
 const SIGN_IN_WINDOW_MS = 10 * 60 * 1000;
 const DEFAULT_NAME = 'LINE user';
@@ -248,6 +249,7 @@ function createLineAccountService({
 
   const linking = createLineLinkService({
     verify,
+    takeQuota: takeSignIn,
     classify,
     sessionService,
     logError,
@@ -274,4 +276,5 @@ function createLineAccountService({
   });
 }
 
-module.exports = { createLineAccountService, maskAccount };
+// `classifyLink` is the one link eligibility rule, shared with the order ticket service.
+module.exports = { createLineAccountService, maskAccount, classifyLink: classify };

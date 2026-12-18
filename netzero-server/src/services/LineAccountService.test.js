@@ -328,6 +328,78 @@ describe('per LINE id sign-in quota', () => {
     expect(quota.take).not.toHaveBeenCalled();
   });
 
+  test('connect and undo spend the same quota after verification and write nothing', async () => {
+    for (const operation of ['connect', 'undo']) {
+      const quota = { take: jest.fn(() => false) };
+      const fixture = setup({
+        links: [linkTo(20, { isLineOnly: true, credentialGeneration: 0 })],
+        users: [
+          buyer({ firstName: 'Somchai', email: 'somchai@example.com' }),
+          buyer({ userId: 20, credentialGeneration: 0 })
+        ],
+        signInQuota: quota
+      });
+      quota.take.mockImplementation(() => {
+        fixture.events.push('quota.take');
+        return false;
+      });
+      const input =
+        operation === 'connect'
+          ? {
+              actor: {
+                userId: 7,
+                role: 'user',
+                client_id: 'netzero-public',
+                sid: 'session-1',
+                credential_generation: 3
+              },
+              idToken: 'token',
+              confirm: true
+            }
+          : { idToken: 'token' };
+      await expect(fixture.service[operation](input)).rejects.toMatchObject({
+        code: 'AUTH_OVERLOADED',
+        statusCode: 429
+      });
+      expect(quota.take).toHaveBeenCalledWith(LINE_ID);
+      expect(fixture.events.indexOf('login.verify')).toBeLessThan(
+        fixture.events.indexOf('quota.take')
+      );
+      // Nothing after the quota: no transaction for the change, no writes.
+      expect(fixture.events.slice(fixture.events.indexOf('quota.take') + 1)).toEqual([]);
+      expect(fixture.links.insert).not.toHaveBeenCalled();
+      expect(fixture.links.repoint).not.toHaveBeenCalled();
+      expect(fixture.links.remove).not.toHaveBeenCalled();
+      expect(fixture.changes.insert).not.toHaveBeenCalled();
+      expect(fixture.changes.markUndone).not.toHaveBeenCalled();
+    }
+  });
+
+  test('a token that fails verification never spends the quota on connect or undo', async () => {
+    const quota = { take: jest.fn(() => true) };
+    const fixture = setup({ signInQuota: quota });
+    fixture.login.verifyIdToken.mockRejectedValue(
+      Object.assign(new Error('bad'), { code: 'INVALID_GRANT' })
+    );
+    await expect(fixture.service.undo({ idToken: 'forged' })).rejects.toMatchObject({
+      code: 'INVALID_GRANT'
+    });
+    await expect(
+      fixture.service.connect({
+        actor: {
+          userId: 7,
+          role: 'user',
+          client_id: 'netzero-public',
+          sid: 'session-1',
+          credential_generation: 3
+        },
+        idToken: 'forged',
+        confirm: true
+      })
+    ).rejects.toMatchObject({ code: 'INVALID_GRANT' });
+    expect(quota.take).not.toHaveBeenCalled();
+  });
+
   test('another LINE id is not limited by the first one', async () => {
     const fixture = setup({ users: [buyer()], links: [linkTo(7)] });
     for (let attempt = 0; attempt < 10; attempt += 1) {
@@ -691,6 +763,8 @@ describe('connect', () => {
       ).rejects.toMatchObject({ code: 'REAUTHENTICATION_REQUIRED', statusCode: 401 });
       expect(fixture.authSessions.findCreatedAt).toHaveBeenCalledWith({
         sessionId: 'session-1',
+        userId: 7,
+        clientId: 'netzero-public',
         tx: fixture.tx
       });
       expect(fixture.login.verifyIdToken).not.toHaveBeenCalled();
@@ -700,6 +774,51 @@ describe('connect', () => {
     await expect(
       fresh.service.connect({ actor: webActor(), idToken: 'token', confirm: true })
     ).resolves.toEqual({ linkedAt: NOW, movedReservationCount: 1 });
+  });
+
+  test('connect is refused when the password changed after the session token was issued', async () => {
+    const fixture = automaticSetup({
+      users: [
+        target({ credentialGeneration: 4 }),
+        buyer({ userId: AUTOMATIC_ID, credentialGeneration: 0 })
+      ]
+    });
+    await expect(
+      fixture.service.connect({ actor: webActor(), idToken: 'token', confirm: true })
+    ).rejects.toMatchObject({ code: 'REAUTHENTICATION_REQUIRED', statusCode: 401 });
+    expectNothingWritten(fixture);
+    expect(fixture.sessions.revokeClientSessions).not.toHaveBeenCalled();
+    expect(fixture.links.remove).not.toHaveBeenCalled();
+  });
+
+  test('the session is checked again under the account lock, after LINE verifies', async () => {
+    for (const later of [null, NOW - 601]) {
+      const fixture = automaticSetup();
+      fixture.authSessions.findCreatedAt
+        .mockResolvedValueOnce(NOW - 60)
+        .mockImplementationOnce(async () => {
+          fixture.events.push('sessions.recheck');
+          return later;
+        });
+      await expect(
+        fixture.service.connect({ actor: webActor(), idToken: 'token', confirm: true })
+      ).rejects.toMatchObject({ code: 'REAUTHENTICATION_REQUIRED', statusCode: 401 });
+      expectNothingWritten(fixture);
+      expect(fixture.sessions.revokeClientSessions).not.toHaveBeenCalled();
+      expect(fixture.authSessions.findCreatedAt).toHaveBeenLastCalledWith({
+        sessionId: 'session-1',
+        userId: 7,
+        clientId: 'netzero-public',
+        tx: fixture.tx,
+        lock: true
+      });
+      expect(fixture.events.lastIndexOf('users.lock')).toBeLessThan(
+        fixture.events.indexOf('sessions.recheck')
+      );
+      expect(fixture.events.indexOf('login.verify')).toBeLessThan(
+        fixture.events.indexOf('sessions.recheck')
+      );
+    }
   });
 
   test('connect with an ID token older than 5 minutes is refused', async () => {

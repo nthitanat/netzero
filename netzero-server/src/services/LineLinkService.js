@@ -43,11 +43,14 @@ function maskAccount({ firstName, email } = {}) {
 }
 
 // Connect an existing account, its notice and undo, password unlink and link status (design 6.4,
-// 6.13, 7.2). Built by createLineAccountService, which supplies the shared token check (`verify`)
-// and link classification (`classify`). LINE is never called inside a transaction.
-// Lock order: link rows, then users (lower id first), then reservations.
+// 6.13, 7.2). Built by createLineAccountService, which supplies the shared token check (`verify`),
+// the per LINE id quota (`takeQuota`, spent after verification) and link classification
+// (`classify`). LINE is never called inside a transaction.
+// Lock order: link rows, then users (lower id first), then the website session (connect), then
+// reservations.
 function createLineLinkService({
   verify,
+  takeQuota,
   classify,
   sessionService,
   logError,
@@ -107,13 +110,32 @@ function createLineLinkService({
     return { ids, count };
   }
 
-  async function connectLocked({ lineUserId, userId, undoId, tx }) {
+  // The website session must be live and at most 10 minutes old. `lock` re-reads the latest
+  // committed row under the account lock (users before sessions, as SessionService locks them).
+  async function requireFreshSession(actor, tx, lock = false) {
+    const createdAt = await authSessions.findCreatedAt({
+      sessionId: actor.sid,
+      userId: actor.userId,
+      clientId: CLIENT_IDS.PUBLIC,
+      tx,
+      ...(lock && { lock: true })
+    });
+    if (!Number.isFinite(createdAt) || clock() - createdAt > SESSION_MAX_AGE) {
+      throw reauthenticate();
+    }
+  }
+
+  async function connectLocked({ lineUserId, actor, undoId, tx }) {
     const now = clock();
+    const userId = actor.userId;
     const link = await lockLinkOfLine(lineUserId, tx);
     const own = await lockLinkOfUser(userId, tx);
     const locked = await lockUsers([userId, link?.userId], tx);
     const target = locked.get(userId);
     if (!target || !target.isActive) throw reauthenticate();
+    // A password change or logout while LINE verified the token ends the connect here.
+    if (target.credentialGeneration !== actor.credential_generation) throw reauthenticate();
+    await requireFreshSession(actor, tx, true);
     if (target.role === 'admin') throw adminRefused();
     // An account holds one live link; an out-of-date one is replaced below.
     if (own && classify(own, target) === 'live') throw accountLinked();
@@ -175,22 +197,17 @@ function createLineLinkService({
       throw reauthenticate();
     }
     if (actor.role === 'admin') throw adminRefused();
-    const createdAt = await withTransaction((tx) =>
-      authSessions.findCreatedAt({ sessionId: actor.sid, tx })
-    );
-    if (!Number.isFinite(createdAt) || clock() - createdAt > SESSION_MAX_AGE) {
-      throw reauthenticate();
-    }
+    // A cheap refusal before calling LINE; checked again under the account lock.
+    await withTransaction((tx) => requireFreshSession(actor, tx));
     const { lineUserId, issuedAt } = await verify(idToken);
+    takeQuota(lineUserId);
     if (!Number.isSafeInteger(issuedAt) || clock() - issuedAt > ID_TOKEN_MAX_AGE) {
       throw staleToken();
     }
     const undoId = crypto.randomBytes(32).toString('base64url');
     let outcome;
     try {
-      outcome = await withTransaction((tx) =>
-        connectLocked({ lineUserId, userId: actor.userId, undoId, tx })
-      );
+      outcome = await withTransaction((tx) => connectLocked({ lineUserId, actor, undoId, tx }));
     } catch (error) {
       // Another request linked this LINE id or this account first; this one rolled back.
       if (error?.code === 'ER_DUP_ENTRY') throw lineLinked();
@@ -258,6 +275,7 @@ function createLineLinkService({
     const id = undoId === null ? undefined : undoId;
     if (id !== undefined && (typeof id !== 'string' || !UNDO_ID.test(id))) throw unknownUndo();
     const { lineUserId } = await verify(idToken);
+    takeQuota(lineUserId);
     try {
       return await withTransaction((tx) => undoLocked({ lineUserId, undoId: id, tx }));
     } catch (error) {

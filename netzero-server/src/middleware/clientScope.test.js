@@ -4,6 +4,7 @@ const request = require('supertest');
 const { createJwtProfile, issueAccessToken, verifyAccessToken } = require('../security/jwtProfile');
 const { errorHandler } = require('./errorHandler');
 const { createClientScope } = require('./clientScope');
+const { authenticateToken } = require('./auth');
 
 const NOW = Math.floor(Date.now() / 1000);
 const BASE = '/api/v1';
@@ -63,20 +64,24 @@ test('invalid or forged token passes through', async () => {
   expect(handler).toHaveBeenCalledTimes(3);
 });
 
-test('over-long authorization header passes through without verification', () => {
-  const verifyAccess = jest.fn();
+test('over-long authorization header is refused by route authentication, not left unscoped', () => {
+  // A valid LINE token followed by junk: neither the scope nor the route reads a token from it.
+  const verifyAccess = jest.fn((token) => verifyAccessToken({ token, profile }));
+  const req = {
+    method: 'GET',
+    path: `${BASE}/users`,
+    headers: { authorization: `Bearer ${tokenFor('netzero-line-liff')} ${'a'.repeat(17000)}` }
+  };
   const next = jest.fn();
-  createClientScope({ base: BASE, verifyAccess })(
-    {
-      method: 'GET',
-      path: `${BASE}/users`,
-      headers: { authorization: `Bearer ${'a'.repeat(16384)}` }
-    },
-    {},
-    next
-  );
+  createClientScope({ base: BASE, verifyAccess })(req, {}, next);
   expect(verifyAccess).not.toHaveBeenCalled();
   expect(next).toHaveBeenCalledWith();
+  const res = { status: jest.fn(() => res), json: jest.fn(() => res) };
+  const handler = jest.fn();
+  authenticateToken(req, res, handler);
+  expect(res.status).toHaveBeenCalledWith(401);
+  expect(handler).not.toHaveBeenCalled();
+  expect(req.user).toBeUndefined();
 });
 
 test('verified line token on an allowed route passes', async () => {

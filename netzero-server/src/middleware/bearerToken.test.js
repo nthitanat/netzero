@@ -26,3 +26,9 @@ test('anything but a Bearer scheme with a token gives null', () => {
     expect(read(value)).toBeNull();
   }
 });
+
+test('a header longer than 16384 characters gives null, even with a token in front', () => {
+  expect(read(`Bearer ${'a'.repeat(16377)}`)).toBe('a'.repeat(16377));
+  expect(read(`Bearer ${'a'.repeat(16378)}`)).toBeNull();
+  expect(read(`Bearer abc ${'x'.repeat(17000)}`)).toBeNull();
+});

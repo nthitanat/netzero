@@ -132,10 +132,20 @@ async function boot({
   const runtime = await module.initLineRuntime({ env, database, logger, createPool, fetchImpl });
   return { runtime, logger, createPool, database, pool, fetchImpl, module };
 }
-function expectDisabled({ runtime, logger }, code) {
+// One line naming the code and, when known, the failing setting's name (never its value).
+function expectDisabled({ runtime, logger }, code, setting) {
   expect(runtime).toBeNull();
-  expect(logger.lines).toEqual(['LINE assistant disabled: ' + code]);
+  expect(logger.lines).toEqual([
+    'LINE assistant disabled: ' + code + (setting ? ` (${setting})` : '')
+  ]);
 }
+const SECRET_SETTINGS = {
+  channelSecretFile: 'LINE_CHANNEL_SECRET_FILE',
+  channelAccessTokenFile: 'LINE_CHANNEL_ACCESS_TOKEN_FILE',
+  loginChannelIdFile: 'LINE_LOGIN_CHANNEL_ID_FILE',
+  openAiKeyFile: 'OPENAI_API_KEY_FILE',
+  logHashKeyFile: 'LINE_LOG_HASH_KEY_FILE'
+};
 function expectNoSecretIn(text) {
   for (const value of Object.values(SECRETS)) expect(text).not.toContain(value);
   expect(text).not.toContain(dir);
@@ -166,20 +176,20 @@ test('disabled switch returns null without reading files', async () => {
 
 test('an invalid switch value disables the feature with one line', async () => {
   const result = await boot({ env: makeEnv({ enabled: null }) });
-  expectDisabled(result, 'AUTH_NOT_READY');
+  expectDisabled(result, 'AUTH_NOT_READY', 'LINE_ASSISTANT_ENABLED');
   expect(result.database.execute).not.toHaveBeenCalled();
 });
 
 test('the feature needs local refresh', async () => {
   const result = await boot({ env: makeEnv({}, { localRefreshEnabled: false }) });
-  expectDisabled(result, 'AUTH_CONFIG_INVALID');
+  expectDisabled(result, 'AUTH_CONFIG_INVALID', 'LOCAL_REFRESH_ENABLED');
   expect(result.createPool).not.toHaveBeenCalled();
 });
 
 test('bad secret disables only the feature and logs one line without the value', async () => {
   fs.writeFileSync(files.channelSecretFile, 'NOT-A-HEX-SECRET ' + SECRETS.openAiKeyFile);
   const result = await boot();
-  expectDisabled(result, 'AUTH_NOT_READY');
+  expectDisabled(result, 'AUTH_NOT_READY', 'LINE_CHANNEL_SECRET_FILE');
   expectNoSecretIn(result.logger.lines.join('\n'));
   expect(result.logger.lines.join('\n')).not.toContain('NOT-A-HEX-SECRET');
   expect(result.database.execute).not.toHaveBeenCalled();
@@ -190,31 +200,34 @@ test('every secret file is checked', async () => {
   for (const name of Object.keys(SECRETS)) {
     jest.resetModules();
     const result = await boot({ env: makeEnv({ [name]: path.join(dir, 'missing') }) });
-    expectDisabled(result, 'AUTH_NOT_READY');
+    expectDisabled(result, 'AUTH_NOT_READY', SECRET_SETTINGS[name]);
     expectNoSecretIn(result.logger.lines.join('\n'));
   }
 });
 
 test('the same value in two secret files disables the feature', async () => {
   fs.writeFileSync(files.channelAccessTokenFile, SECRETS.logHashKeyFile);
-  expectDisabled(await boot(), 'AUTH_NOT_READY');
+  const result = await boot();
+  expectDisabled(result, 'AUTH_NOT_READY', 'LINE_LOG_HASH_KEY_FILE');
+  expectNoSecretIn(result.logger.lines.join('\n'));
 });
 
 test('bad settings disable the feature', async () => {
-  for (const line of [
-    { liffAppUrl: 'http://engagement.example.test/netzero/liff/' },
-    { liffAppUrl: 'https://engagement.example.test/netzero/' },
-    { liffAppUrl: '' },
-    { liffId: '' },
-    { liffId: 'not a liff id' },
-    { assistantModel: '' },
-    { assistantDailyLimit: 0 },
-    { assistantMaxActive: Number.NaN },
-    { replyDeadlineMs: -1 }
+  for (const [line, setting] of [
+    [{ liffAppUrl: 'http://engagement.example.test/netzero/liff/' }, 'NETZERO_LIFF_APP_URL'],
+    [{ liffAppUrl: 'https://engagement.example.test/netzero/' }, 'NETZERO_LIFF_APP_URL'],
+    [{ liffAppUrl: '' }, 'NETZERO_LIFF_APP_URL'],
+    [{ liffId: '' }, 'LINE_LIFF_ID'],
+    [{ liffId: 'not a liff id' }, 'LINE_LIFF_ID'],
+    [{ assistantModel: '' }, 'ASSISTANT_MODEL'],
+    [{ assistantDailyLimit: 0 }, 'ASSISTANT_DAILY_LIMIT'],
+    [{ assistantMaxActive: Number.NaN }, 'ASSISTANT_MAX_ACTIVE'],
+    [{ replyDeadlineMs: -1 }, 'LINE_REPLY_DEADLINE_MS']
   ]) {
     jest.resetModules();
     const result = await boot({ env: makeEnv(line) });
-    expectDisabled(result, 'AUTH_NOT_READY');
+    expectDisabled(result, 'AUTH_NOT_READY', setting);
+    expect(result.logger.lines.join('\n')).not.toContain('engagement.example.test');
     expect(result.database.execute).not.toHaveBeenCalled();
   }
 });
@@ -225,12 +238,16 @@ test('missing LINE tables disables the feature', async () => {
     const tables = { ...TABLES };
     delete tables[missing];
     const result = await boot({ database: schemaDatabase(tables) });
-    expectDisabled(result, 'AUTH_SCHEMA_NOT_READY');
+    expectDisabled(result, 'AUTH_SCHEMA_NOT_READY', 'line tables');
     expect(result.createPool).not.toHaveBeenCalled();
   }
   jest.resetModules();
   const oneColumn = { ...TABLES, line_order_tickets: TABLES.line_order_tickets.slice(1) };
-  expectDisabled(await boot({ database: schemaDatabase(oneColumn) }), 'AUTH_SCHEMA_NOT_READY');
+  expectDisabled(
+    await boot({ database: schemaDatabase(oneColumn) }),
+    'AUTH_SCHEMA_NOT_READY',
+    'line tables'
+  );
 });
 
 test('an unreachable database disables the feature instead of throwing', async () => {
@@ -239,7 +256,7 @@ test('an unreachable database disables the feature instead of throwing', async (
       throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
     })
   };
-  expectDisabled(await boot({ database }), 'AUTH_SCHEMA_NOT_READY');
+  expectDisabled(await boot({ database }), 'AUTH_SCHEMA_NOT_READY', 'line tables');
 });
 
 test('initLineRuntime never throws, even when every dependency throws', async () => {
@@ -541,7 +558,10 @@ test('booting from env.js with a missing secret file resolves null with exactly 
     const database = schemaDatabase();
     const createPool = jest.fn(() => fakePool());
     await expect(initLineRuntime({ database, logger, createPool })).resolves.toBeNull();
-    expect(logger.lines).toEqual(['LINE assistant disabled: AUTH_NOT_READY']);
+    expect(logger.lines).toEqual([
+      'LINE assistant disabled: AUTH_NOT_READY (LINE_CHANNEL_SECRET_FILE)'
+    ]);
+    expectNoSecretIn(logger.lines.join('\n'));
     expect(createPool).not.toHaveBeenCalled();
   } finally {
     for (const key of keys) {

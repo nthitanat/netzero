@@ -71,11 +71,13 @@ async function revokeForUserClient({ userId, clientId, now, tx }) {
   );
   return result.affectedRows;
 }
-// When an unrevoked session was created (epoch seconds), or null.
-async function findCreatedAt({ sessionId, tx }) {
+// When an unrevoked session of this user and client was created (epoch seconds), or null.
+// `lock` reads the latest committed row and holds it until the transaction ends.
+async function findCreatedAt({ sessionId, userId, clientId, tx, lock = false }) {
   const [rows] = await connection(tx).execute(
-    'SELECT created_at FROM auth_sessions WHERE id=? AND revoked_at IS NULL',
-    [sessionId]
+    `SELECT created_at FROM auth_sessions
+    WHERE id=? AND user_id=? AND client_id=? AND revoked_at IS NULL${lock ? ' FOR UPDATE' : ''}`,
+    [sessionId, userId, clientId]
   );
   return rows[0] ? Number(rows[0].created_at) : null;
 }

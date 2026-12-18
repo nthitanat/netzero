@@ -18,6 +18,32 @@ const LIFF_ID = /^[0-9]{6,20}-[A-Za-z0-9]{4,32}$/;
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
 // Codes that may appear in the one "disabled" log line; anything else is LINE_RUNTIME_FAILED.
 const LOGGED_CODES = new Set(['AUTH_NOT_READY', 'AUTH_CONFIG_INVALID', 'AUTH_SCHEMA_NOT_READY']);
+// The failing setting's NAME may follow the code in that line; never its value, path or contents.
+const SETTING_NAMES = Object.freeze({
+  enabled: 'LINE_ASSISTANT_ENABLED',
+  localRefresh: 'LOCAL_REFRESH_ENABLED',
+  liffId: 'LINE_LIFF_ID',
+  liffAppUrl: 'NETZERO_LIFF_APP_URL',
+  assistantModel: 'ASSISTANT_MODEL',
+  assistantDailyLimit: 'ASSISTANT_DAILY_LIMIT',
+  assistantMaxActive: 'ASSISTANT_MAX_ACTIVE',
+  replyDeadlineMs: 'LINE_REPLY_DEADLINE_MS',
+  channelSecretFile: 'LINE_CHANNEL_SECRET_FILE',
+  channelAccessTokenFile: 'LINE_CHANNEL_ACCESS_TOKEN_FILE',
+  loginChannelIdFile: 'LINE_LOGIN_CHANNEL_ID_FILE',
+  openAiKeyFile: 'OPENAI_API_KEY_FILE',
+  logHashKeyFile: 'LINE_LOG_HASH_KEY_FILE',
+  tables: 'line tables'
+});
+const LOGGED_SETTINGS = new Set(Object.values(SETTING_NAMES));
+// Each secret and the setting holding its file path.
+const SECRET_FILES = Object.freeze([
+  ['channelSecret', 'channelSecretFile'],
+  ['channelAccessToken', 'channelAccessTokenFile'],
+  ['loginChannelId', 'loginChannelIdFile'],
+  ['openAiKey', 'openAiKeyFile'],
+  ['logHashKey', 'logHashKeyFile']
+]);
 // The tables and columns the feature uses, checked in the authReadiness style.
 const REQUIRED_COLUMNS = Object.freeze({
   line_account_links: [
@@ -50,22 +76,30 @@ function coded(code, message, cause) {
   return error;
 }
 
+// AUTH_NOT_READY naming the setting (a SETTING_NAMES key) for the disabled log line.
+const notReady = (key) => Object.assign(fail('AUTH_NOT_READY'), { setting: SETTING_NAMES[key] });
+function named(key, read) {
+  try {
+    return read();
+  } catch (error) {
+    if (error?.code === 'AUTH_NOT_READY') throw notReady(key);
+    throw error;
+  }
+}
+
 function readSettings(line) {
   const positive = (value) => Number.isSafeInteger(value) && value > 0;
-  if (
-    typeof line.liffId !== 'string' ||
-    !LIFF_ID.test(line.liffId) ||
-    typeof line.assistantModel !== 'string' ||
-    !MODEL.test(line.assistantModel) ||
-    !positive(line.assistantDailyLimit) ||
-    !positive(line.assistantMaxActive) ||
-    !positive(line.replyDeadlineMs)
-  ) {
-    throw fail('AUTH_NOT_READY');
-  }
+  const checks = [
+    ['liffId', typeof line.liffId === 'string' && LIFF_ID.test(line.liffId)],
+    ['assistantModel', typeof line.assistantModel === 'string' && MODEL.test(line.assistantModel)],
+    ['assistantDailyLimit', positive(line.assistantDailyLimit)],
+    ['assistantMaxActive', positive(line.assistantMaxActive)],
+    ['replyDeadlineMs', positive(line.replyDeadlineMs)]
+  ];
+  for (const [key, valid] of checks) if (!valid) throw notReady(key);
   return Object.freeze({
     liffId: line.liffId,
-    liffAppUrl: liffAppUrl(line.liffAppUrl),
+    liffAppUrl: named('liffAppUrl', () => liffAppUrl(line.liffAppUrl)),
     assistantModel: line.assistantModel,
     assistantDailyLimit: line.assistantDailyLimit,
     assistantMaxActive: line.assistantMaxActive,
@@ -75,18 +109,14 @@ function readSettings(line) {
 
 // Secrets stay in this closure and in buildServices; they never reach process.env or the runtime.
 function readSecrets(line) {
-  const secrets = {
-    channelSecret: readSecretFile(line.channelSecretFile, SECRET_FORMATS.channelSecret),
-    channelAccessToken: readSecretFile(
-      line.channelAccessTokenFile,
-      SECRET_FORMATS.channelAccessToken
-    ),
-    loginChannelId: readSecretFile(line.loginChannelIdFile, SECRET_FORMATS.loginChannelId),
-    openAiKey: readSecretFile(line.openAiKeyFile, SECRET_FORMATS.openAiKey),
-    logHashKey: readSecretFile(line.logHashKeyFile, SECRET_FORMATS.logHashKey)
-  };
-  if (new Set(Object.values(secrets)).size !== Object.keys(secrets).length) {
-    throw fail('AUTH_NOT_READY');
+  const secrets = {};
+  const seen = new Set();
+  for (const [name, key] of SECRET_FILES) {
+    const value = named(key, () => readSecretFile(line[key], SECRET_FORMATS[name]));
+    // The same value in two files: the later setting is named.
+    if (seen.has(value)) throw notReady(key);
+    seen.add(value);
+    secrets[name] = value;
   }
   return secrets;
 }
@@ -113,7 +143,10 @@ async function verifyLineReadiness(database) {
       throw new Error('engine');
     }
   } catch (error) {
-    throw coded('AUTH_SCHEMA_NOT_READY', 'LINE assistant storage is not ready', error);
+    throw Object.assign(
+      coded('AUTH_SCHEMA_NOT_READY', 'LINE assistant storage is not ready', error),
+      { setting: SETTING_NAMES.tables }
+    );
   }
 }
 
@@ -157,9 +190,11 @@ function writeLog(logger, level, line) {
 async function createRuntime({ env, database, createPool, fetchImpl, build }, state) {
   const line = env.line;
   if (line.enabled === false) return null;
-  if (line.enabled !== true) throw fail('AUTH_NOT_READY');
+  if (line.enabled !== true) throw notReady('enabled');
   if (env.auth?.localRefreshEnabled !== true) {
-    throw coded('AUTH_CONFIG_INVALID', 'LINE assistant needs local refresh');
+    throw Object.assign(coded('AUTH_CONFIG_INVALID', 'LINE assistant needs local refresh'), {
+      setting: SETTING_NAMES.localRefresh
+    });
   }
   const settings = readSettings(line);
   const secrets = readSecrets(line);
@@ -222,7 +257,12 @@ function initLineRuntime({
         }
       }
       const code = LOGGED_CODES.has(error?.code) ? error.code : 'LINE_RUNTIME_FAILED';
-      writeLog(logger, 'warn', 'LINE assistant disabled: ' + code);
+      const showSetting = LOGGED_CODES.has(code) && LOGGED_SETTINGS.has(error?.setting);
+      writeLog(
+        logger,
+        'warn',
+        'LINE assistant disabled: ' + code + (showSetting ? ` (${error.setting})` : '')
+      );
       return null;
     }
   })();

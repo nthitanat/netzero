@@ -32,10 +32,14 @@ function jwtProfiles() {
 }
 
 // A fake LINE Login adapter: "good:<lineId>:<name>:<age seconds>" verifies, anything else fails.
-function fakeLogin() {
+// Each function queued in `whileVerifying` runs during one later verification, standing in for
+// something that happens while LINE is being called.
+function fakeLogin(whileVerifying = []) {
   const { applicationError } = fromMain('src/errors/applicationError');
   return {
     async verifyIdToken(idToken) {
+      const during = whileVerifying.shift();
+      if (during) await during();
       const [kind, lineUserId, displayName = '', age = '0'] = String(idToken).split(':');
       if (kind !== 'good') throw applicationError('INVALID_GRANT', 'rejected');
       const issuedAt = nowSeconds() - Number(age);
@@ -78,8 +82,9 @@ test(
     });
     const notices = [];
     const logged = [];
+    const whileVerifying = [];
     accounts = createLineAccountService({
-      login: fakeLogin(),
+      login: fakeLogin(whileVerifying),
       breaker: createProviderBreaker({ withTransaction, provider: 'line-login' }),
       sessions,
       withTransaction,
@@ -302,6 +307,50 @@ test(
       await assert.rejects(connect(admin, id), { code: 'FORBIDDEN' });
       assert.equal(await linkFor(id), undefined);
     });
+
+    await t.test(
+      'a password change or logout while LINE verifies refuses the connect and changes nothing',
+      async () => {
+        for (const change of ['password', 'logout']) {
+          const id = lineId();
+          const autoId = await automatic(id);
+          const productId = await seedProduct(await seedUser());
+          const reservationId = await reserve(autoId, productId);
+          const targetId = await seedUser();
+          const actor = await webActor(targetId);
+          whileVerifying.push(async () => {
+            if (change === 'logout') {
+              await pool.query('UPDATE auth_sessions SET revoked_at = created_at WHERE id = ?', [
+                actor.sid
+              ]);
+              return;
+            }
+            await withTransaction(async (tx) => {
+              const locked = await User.lockAuthState({ userId: targetId, tx });
+              assert.ok(
+                await User.updatePasswordHash(targetId, passwordHash, {
+                  tx,
+                  expectedGeneration: locked.credentialGeneration
+                })
+              );
+            });
+          });
+          const noticesBefore = notices.length;
+          await assert.rejects(connect(actor, id), { code: 'REAUTHENTICATION_REQUIRED' }, change);
+          await settle();
+          assert.equal(whileVerifying.length, 0);
+          const link = await linkFor(id);
+          assert.equal(link.userId, autoId, change);
+          assert.equal(link.isLineOnly, 1);
+          assert.equal((await userState(autoId)).isActive, 1);
+          assert.equal(await liveSessions(autoId, LINE_CLIENT), 1);
+          assert.equal(await customerOf(reservationId), autoId);
+          assert.deepEqual(await changesFor(id), []);
+          assert.equal(await LineAccountLink.findByUserId(targetId, { tx: pool }), null);
+          assert.equal(notices.length, noticesBefore);
+        }
+      }
+    );
 
     await t.test('two racing connects give one success', async (sub) => {
       const outcomes = {};

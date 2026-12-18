@@ -1,6 +1,8 @@
 const crypto = require('node:crypto');
 const LineOrderTicket = require('../models/LineOrderTicket');
 const LineAccountLink = require('../models/LineAccountLink');
+const User = require('../models/User');
+const { classifyLink } = require('./LineAccountService');
 const { applicationError } = require('../errors/applicationError');
 
 // Each Reserve button belongs to one person (design 6.10, S9).
@@ -32,6 +34,7 @@ function createLineOrderTicketService({
   withTransaction,
   tickets = LineOrderTicket,
   links = LineAccountLink,
+  users = User,
   login,
   clock = () => Math.floor(Date.now() / 1000),
   randomBytes = crypto.randomBytes
@@ -69,9 +72,10 @@ function createLineOrderTicketService({
     return { productId: ticket.productId, quantity: ticket.quantity, expiresAt: ticket.expiresAt };
   }
 
-  // Runs inside the reservation's transaction. Lock order: the ticket row, then the user's link
-  // row. The link lock also serializes one person's LINE reservations, so their pending count
-  // cannot race.
+  // Runs inside the reservation's transaction. Lock order: the ticket row, the user's link row,
+  // then the user row (link before user, as sign-in and connect lock them). The link lock also
+  // serializes one person's LINE reservations, so their pending count cannot race. Only a live
+  // link may spend a ticket: not an inactive account, an admin or changed credentials.
   async function consumeWithinTransaction({ ticketId, userId, productId, tx }) {
     if (!tx || typeof tx.execute !== 'function') {
       throw new Error('Consuming an order ticket requires the caller transaction');
@@ -82,6 +86,8 @@ function createLineOrderTicketService({
     if (!ticket) throw expired();
     const link = await links.findByUserId(userId, { tx, lock: true });
     if (!link || link.lineUserId !== ticket.lineUserId) throw notYours();
+    const user = await users.lockAuthState({ userId, tx });
+    if (classifyLink(link, user) !== 'live') throw notYours();
     const now = clock();
     if (ticket.productId !== productId || isSpent(ticket, now)) throw expired();
     if (!(await tickets.markUsed({ id, usedAt: now }, { tx }))) throw expired();
