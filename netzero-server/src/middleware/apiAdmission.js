@@ -1,5 +1,6 @@
 const { parseClientProof } = require('./authTransport');
 const { verifyAccessToken } = require('../security/jwtProfile');
+const { CLIENT_IDS } = require('../security/clientPolicy');
 const { getAuthProfiles } = require('../config/authProfiles');
 const { isCommunitySlug } = require('../utils/glocalCatalog');
 const { isCoursePublicId } = require('../utils/courseCatalog');
@@ -16,7 +17,7 @@ const IMAGE_PATHS = [
   /^\/communities\/[1-9]\d{0,14}\/members\/[1-9]\d{0,14}\/photo$/
 ];
 
-const GLOCAL_SESSION_CLIENT_ID = 'glocal-netzero-session';
+const GLOCAL_SESSION_CLIENT_ID = CLIENT_IDS.GLOCAL;
 const MAX_AUTHORIZATION_LENGTH = 16384;
 
 function verifyGlocalAccess(token) {

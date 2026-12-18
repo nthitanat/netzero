@@ -28,7 +28,9 @@ const ERROR_STATUS = Object.freeze({
   REAUTHENTICATION_REQUIRED: 401,
   REFRESH_REUSED: 401,
   ACCOUNT_INACTIVE: 403,
-  AUTH_NOT_READY: 503
+  AUTH_NOT_READY: 503,
+  ORDER_TICKET_NOT_YOURS: 403,
+  ORDER_TICKET_EXPIRED: 410
 });
 
 function applicationError(code, message, options = {}) {

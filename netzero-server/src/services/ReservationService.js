@@ -4,6 +4,7 @@ const ReservationStock = require('../models/ReservationStock');
 const { withTransaction } = require('../config/database');
 const Event = require('../models/Event');
 const { applicationError } = require('../errors/applicationError');
+const { getClientPolicy } = require('../security/clientPolicy');
 const {
   canManageProduct,
   assertCanManageEvent,
@@ -129,7 +130,7 @@ async function createReservation({ actor, data }, context) {
       throw applicationError('VALIDATION', 'Cannot reserve your own product');
     }
     const usesListedPrice =
-      product.type === 'market' || actor.client_id === 'glocal-netzero-session';
+      product.type === 'market' || getClientPolicy(actor.client_id)?.usesListedPrice === true;
     if (usesListedPrice && Number(product.price) !== Number(data.reservedUnitPrice)) {
       throw applicationError(
         'CONFLICT',
