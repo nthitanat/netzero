@@ -159,6 +159,44 @@ test('a head cannot reserve a community product', async () => {
   expect(Reservation.insert).not.toHaveBeenCalled();
 });
 
+test('refuses to reserve a price-on-request product', async () => {
+  ReservationStock.findProductById.mockResolvedValue({
+    ...communityProduct,
+    ownerId: 1,
+    communityId: null,
+    price: '0.00',
+    priceOnRequest: true
+  });
+  await expect(
+    Service.createReservation({ actor: customer, data: reservationInput })
+  ).rejects.toMatchObject({
+    code: 'CONFLICT',
+    message: "This product's price is on request; contact the seller"
+  });
+  expect(Reservation.insert).not.toHaveBeenCalled();
+});
+
+test('event delivery is refused too', async () => {
+  ReservationStock.findProductById.mockResolvedValue({
+    ...communityProduct,
+    ownerId: 1,
+    communityId: null,
+    price: '0.00',
+    priceOnRequest: true
+  });
+  await expect(
+    Service.createReservation({
+      actor: customer,
+      data: { ...reservationInput, optionOfDelivery: 'event', eventId: 3 }
+    })
+  ).rejects.toMatchObject({
+    code: 'CONFLICT',
+    message: "This product's price is on request; contact the seller"
+  });
+  expect(ReservationStock.findEventStock).not.toHaveBeenCalled();
+  expect(Reservation.insert).not.toHaveBeenCalled();
+});
+
 test('an admin can still reserve', async () => {
   ReservationStock.findProductById.mockResolvedValue(communityProduct);
   Reservation.insert.mockResolvedValue(12);

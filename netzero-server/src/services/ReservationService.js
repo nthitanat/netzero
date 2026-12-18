@@ -124,6 +124,9 @@ async function createReservation({ actor, data }, context) {
   return withTransaction(async (tx) => {
     const product = await ReservationStock.findProductById(data.productId, { tx });
     if (!product) throw applicationError('NOT_FOUND', 'Product not found');
+    if (product.priceOnRequest) {
+      throw applicationError('CONFLICT', "This product's price is on request; contact the seller");
+    }
     // O2: the creator and the heads of the product's community cannot reserve it.
     if (await isProductCreatorOrHead({ actor, product }, { tx, lock: 'share' })) {
       throw applicationError('VALIDATION', 'Cannot reserve your own product');
