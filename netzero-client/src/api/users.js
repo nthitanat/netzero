@@ -1,11 +1,12 @@
 import { axiosInstance } from './client';
 import { authService } from './auth';
+import { USERS_ME } from './endpoints';
 
 class UserService {
   constructor() {
     // User endpoints
     this.endpoints = {
-      GET_CURRENT_USER: '/api/v1/users/me',
+      GET_CURRENT_USER: USERS_ME,
       GET_ALL_USERS: '/api/v1/users',
       GET_USER_BY_ID: (id) => `/api/v1/users/${id}`,
       UPDATE_USER: (id) => `/api/v1/users/${id}`,
