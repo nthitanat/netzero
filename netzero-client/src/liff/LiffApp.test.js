@@ -5,7 +5,8 @@ import * as liffSdk from './liffSdk';
 import { signInWithLine, TOO_MANY_ATTEMPTS } from './liffSession';
 
 jest.mock('./liffSdk', () => ({ init: jest.fn(() => Promise.resolve()), idToken: jest.fn() }));
-jest.mock('./liffApi', () => ({ liffApi: { checkTicket: jest.fn() } }));
+jest.mock('./liffApi', () => ({ liffApi: { checkTicket: jest.fn(), status: jest.fn(() => Promise.resolve({ undoOffer: null })) } }));
+jest.mock('./liffAsem', () => ({ liffAsem: { enabled: false, start: jest.fn(), complete: jest.fn() } }));
 jest.mock('./liffSession', () => ({
   signInWithLine: jest.fn(),
   TOO_MANY_ATTEMPTS: 'Too many attempts. Please try again in a few minutes.'
@@ -55,4 +56,28 @@ test('a 429 shows the wait message and is not retried', async () => {
   expect(await screen.findByText(TOO_MANY_ATTEMPTS)).toBeInTheDocument();
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(signInWithLine).toHaveBeenCalledTimes(1);
+});
+
+test('the undo route refuses a malformed change id before any sign-in', async () => {
+  window.history.pushState({}, '', '/liff/#/liff/undo?change=bad');
+  render(<LiffApp />);
+  expect(await screen.findByText('This undo link is not valid.')).toBeInTheDocument();
+  expect(signInWithLine).not.toHaveBeenCalled();
+});
+
+test('the ASEM return route completes ASEM sign-in inside LIFF', async () => {
+  const { liffAsem } = require('./liffAsem');
+  liffAsem.complete.mockReturnValue(new Promise(() => {}));
+  signInWithLine.mockResolvedValue({ status: 'needs-account' });
+  window.history.pushState({}, '', '/liff/#/auth/asem-complete?code=' + 'c'.repeat(43) + '&state=' + 's'.repeat(43));
+  render(<LiffApp />);
+  expect(await screen.findByText('Completing ASEM sign-in…')).toBeInTheDocument();
+  expect(liffAsem.complete).toHaveBeenCalledWith({ code: 'c'.repeat(43), state: 's'.repeat(43) });
+});
+
+test('the link route shows the sign-in form', async () => {
+  signInWithLine.mockResolvedValue({ status: 'needs-account' });
+  window.history.pushState({}, '', '/liff/#/liff/link');
+  render(<LiffApp />);
+  expect(await screen.findByLabelText('Password')).toBeInTheDocument();
 });

@@ -56,3 +56,8 @@ export function close() {
 export function isInClient() {
   return liff.isInClient();
 }
+
+// Opens a page in the phone's own browser (the accepted fallback for ASEM sign-in, 7.4).
+export function openInBrowser(url) {
+  liff.openWindow({ url, external: true });
+}

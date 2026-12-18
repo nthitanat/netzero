@@ -8,7 +8,8 @@ jest.mock('@line/liff', () => ({
     getDecodedIDToken: jest.fn(() => ({ iat: 1000, exp: 4600, sub: 'U1' })),
     sendMessages: jest.fn(() => Promise.resolve()),
     closeWindow: jest.fn(),
-    isInClient: jest.fn(() => true)
+    isInClient: jest.fn(() => true),
+    openWindow: jest.fn()
   }
 }));
 
@@ -91,4 +92,9 @@ test('messages and close go through the SDK', async () => {
   sdk.close();
   expect(liff.sendMessages).toHaveBeenCalledWith([{ type: 'text', text: 'Reserved' }]);
   expect(liff.closeWindow).toHaveBeenCalled();
+});
+
+test('openInBrowser opens the page in the external browser', () => {
+  sdk.openInBrowser('https://site.example/liff/#/liff/link');
+  expect(liff.openWindow).toHaveBeenCalledWith({ url: 'https://site.example/liff/#/liff/link', external: true });
 });

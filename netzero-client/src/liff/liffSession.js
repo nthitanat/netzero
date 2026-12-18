@@ -152,7 +152,18 @@ export function createLiffSession({ sdk = liffSdk, baseURL = process.env.REACT_A
     throw error;
   });
 
-  return { coordinator, http, signInWithLine, createLineAccount };
+  // After a connect or an undo the server has ended this page's LINE session: drop it from
+  // memory (no logout call), and sign in with LINE again for the account the LINE id now has.
+  async function forgetLineSession() {
+    const state = await coordinator.current();
+    if (state.pair) await coordinator.forget(state);
+  }
+  async function renewLineSession() {
+    await forgetLineSession();
+    return signInWithLine();
+  }
+
+  return { coordinator, http, signInWithLine, createLineAccount, forgetLineSession, renewLineSession };
 }
 
 const liffSession = createLiffSession();
@@ -160,3 +171,5 @@ export const liffCoordinator = liffSession.coordinator;
 export const liffHttp = liffSession.http;
 export const signInWithLine = liffSession.signInWithLine;
 export const createLineAccount = liffSession.createLineAccount;
+export const forgetLineSession = liffSession.forgetLineSession;
+export const renewLineSession = liffSession.renewLineSession;

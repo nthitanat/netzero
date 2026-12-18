@@ -4,6 +4,9 @@ import * as liffSdk from './liffSdk';
 import SignInGate, { Notice } from './SignInGate';
 import LiffReserve from './pages/LiffReserve';
 import LiffReservations from './pages/LiffReservations';
+import LiffLink from './pages/LiffLink';
+import LiffUndo from './pages/LiffUndo';
+import LiffAsemComplete from './pages/LiffAsemComplete';
 import { SOMETHING_WRONG } from './liffMessages';
 
 // The LIFF pages: their own router and in-memory session, outside the website's AuthProvider.
@@ -29,6 +32,9 @@ function LiffShell() {
       <Routes>
         <Route path="/liff/reserve" element={<LiffReserve />} />
         <Route path="/liff/reservations" element={<LiffReservations />} />
+        <Route path="/liff/link" element={<LiffLink />} />
+        <Route path="/liff/undo" element={<LiffUndo />} />
+        <Route path="/auth/asem-complete" element={<LiffAsemComplete />} />
         <Route path="*" element={<SignInGate><Notice testId="liff-signed-in">Signed in with LINE.</Notice></SignInGate>} />
       </Routes>
     </HashRouter>

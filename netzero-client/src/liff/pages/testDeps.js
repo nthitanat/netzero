@@ -9,6 +9,9 @@ export const product = { id: 12, title: 'Jasmine rice', description: 'Organic ri
 export const me = { id: 7, phoneNumber: '0812345678', address: '1 Rama Road, Bangkok 10100' };
 export const failure = (status, code, message) =>
   Object.assign(new Error('Request failed (' + status + ')'), { response: { status, data: { code, message } } });
+export const tempPair = { accessToken: 'temp-access', refreshToken: 'temp-refresh', sessionId: 's'.repeat(43),
+  accessTokenExpiresAt: 4102444800, refreshTokenExpiresAt: 4102444900, tokenType: 'Bearer',
+  user: { id: 31, firstName: 'Somchai', email: 'somchai@example.com', role: 'user' } };
 export const networkFailure = () => Object.assign(new Error('Network request failed'), { code: 'ECONNABORTED' });
 
 export function makeDeps(over = {}) {
@@ -22,12 +25,26 @@ export function makeDeps(over = {}) {
     saveContact: jest.fn(async values => values),
     myReservations: jest.fn(async () => []),
     cancel: jest.fn(),
+    status: jest.fn(async () => ({ isLinked: false, linkedAt: null, maskedAccount: null, undoOffer: null })),
     ...over.api
   };
+  // Calls made with a temporary website session or with no session (connect, undo).
+  const connect = {
+    passwordSignIn: jest.fn(async () => tempPair),
+    link: jest.fn(async () => ({ linkedAt: '2026-12-18T10:00:00.000Z', movedReservationCount: 0 })),
+    signOut: jest.fn(async () => {}),
+    undo: jest.fn(async () => ({ restored: true })),
+    ...over.connect
+  };
+  const asem = { enabled: true, start: jest.fn(async () => {}), complete: jest.fn(async () => ({ pair: tempPair, next: null })),
+    ...over.asem };
   const sdk = { idToken: jest.fn(async () => 'line-id-token'), isInClient: jest.fn(() => true),
-    sendMessages: jest.fn(async () => {}), close: jest.fn(), ...over.sdk };
+    sendMessages: jest.fn(async () => {}), close: jest.fn(), freshIdToken: jest.fn(async () => 'fresh-id-token'),
+    openInBrowser: jest.fn(), ...over.sdk };
   return {
-    api, sdk, order,
+    api, sdk, order, connect, asem,
+    renewLineSession: over.renewLineSession || jest.fn(async () => ({ status: 'signed-in' })),
+    forgetLineSession: over.forgetLineSession || jest.fn(async () => {}),
     signInWithLine: over.signInWithLine ||
       jest.fn(async () => { order.push('sign-in'); return { status: 'signed-in' }; }),
     createLineAccount: over.createLineAccount ||
@@ -41,7 +58,9 @@ export function renderPage(deps, element, path, entry) {
       <MemoryRouter initialEntries={[entry]}>
         <Routes>
           <Route path={path} element={element} />
-          <Route path="/liff/link" element={<p>Link page</p>} />
+          {path !== '/liff/link' && <Route path="/liff/link" element={<p>Link page</p>} />}
+          {path !== '/liff/undo' && <Route path="/liff/undo" element={<p>Undo page</p>} />}
+          {path !== '/liff/reserve' && <Route path="/liff/reserve" element={<p>Reserve page</p>} />}
           {path !== '/liff/reservations' && <Route path="/liff/reservations" element={<p>Reservations page</p>} />}
         </Routes>
       </MemoryRouter>

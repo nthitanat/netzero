@@ -201,3 +201,15 @@ test('opening LIFF leaves the website session unchanged', async () => {
   expect(after).toBe(before);
   expect(after.pair.accessToken).toBe('website-access');
 });
+
+test('after a connect or undo the page forgets its LINE session without a logout call and signs in again', async () => {
+  const liff = setup({ [SESSION]: sessions(pair('auto', 5000), pair('connected', 5000)), [MY]: signedIn([]) });
+  await liff.signInWithLine();
+  await expect(liff.renewLineSession()).resolves.toEqual({ status: 'signed-in' });
+  expect(liff.server.count(SESSION)).toBe(2);
+  expect(liff.server.count('POST /api/v1/auth/logout')).toBe(0);
+  expect((await liff.coordinator.current()).pair.accessToken).toBe('connected-access');
+  await liff.forgetLineSession();
+  expect((await liff.coordinator.current()).pair).toBeNull();
+  expect(liff.server.count('POST /api/v1/auth/logout')).toBe(0);
+});

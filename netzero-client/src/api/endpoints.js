@@ -5,6 +5,7 @@ export const reservationCancel = id => `${RESERVATIONS}/${encodeURIComponent(Str
 export const USERS_ME = '/api/v1/users/me';
 export const productPath = id => `/api/v1/products/${encodeURIComponent(String(id))}`;
 export const productEventsPath = id => `/api/v1/event-products/product/${encodeURIComponent(String(id))}/events`;
+export const AUTH_LOGIN = '/api/v1/auth/login';
 export const AUTH_REFRESH = '/api/v1/auth/refresh';
 export const AUTH_LOGOUT = '/api/v1/auth/logout';
 
