@@ -1,0 +1,141 @@
+const {
+  buildProductCarousel,
+  buildReservationList,
+  buildLinkButton,
+  buildUndoNotice,
+  mentionLine
+} = require('./lineFlexMessages');
+
+const LIFF = 'https://liff.line.me/2013263721-kw5WAFIN';
+
+function product(n, overrides = {}) {
+  return {
+    id: n,
+    name: `Product ${n}`,
+    price: 120 + n,
+    unit: 'kg',
+    stockQuantity: n,
+    community: { nameEn: 'Green Village' },
+    imageUrl: `https://img.example/p${n}.jpg`,
+    ...overrides
+  };
+}
+
+const many = (count) => Array.from({ length: count }, (_, i) => product(i + 1));
+const ticketFor = (p) => `ticket-${p.id}`;
+
+describe('buildProductCarousel', () => {
+  test('carousel never exceeds its cap', () => {
+    const search = buildProductCarousel(many(12), { liffBase: LIFF, ticketFor });
+    expect(search.type).toBe('flex');
+    expect(search.contents.type).toBe('carousel');
+    expect(search.contents.contents).toHaveLength(5);
+    const catalog = buildProductCarousel(many(30), { liffBase: LIFF, ticketFor, max: 10 });
+    expect(catalog.contents.contents).toHaveLength(10);
+    const huge = buildProductCarousel(many(30), { liffBase: LIFF, ticketFor, max: 99 });
+    expect(huge.contents.contents).toHaveLength(12);
+  });
+
+  test('button URIs carry only the ticket id, never a LINE id', () => {
+    const msg = buildProductCarousel(many(2), { liffBase: LIFF, ticketFor });
+    for (const [i, bubble] of msg.contents.contents.entries()) {
+      const action = bubble.footer.contents[0].action;
+      expect(action.type).toBe('uri');
+      expect(action.label).toBe('Reserve');
+      expect(action.uri).toBe(`${LIFF}#/liff/reserve?ticket=ticket-${i + 1}`);
+    }
+    const json = JSON.stringify(msg);
+    expect(json).not.toMatch(/U[0-9a-f]{32}/);
+  });
+
+  test('bubble shows image, name, price and unit, stock and community', () => {
+    const [bubble] = buildProductCarousel([product(1)], { liffBase: LIFF, ticketFor }).contents
+      .contents;
+    expect(bubble.type).toBe('bubble');
+    expect(bubble.hero).toEqual({
+      type: 'image',
+      url: 'https://img.example/p1.jpg',
+      size: 'full',
+      aspectRatio: '20:13',
+      aspectMode: 'cover'
+    });
+    expect(bubble.body.layout).toBe('vertical');
+    const text = JSON.stringify(bubble.body);
+    expect(text).toContain('Product 1');
+    expect(text).toContain('121');
+    expect(text).toContain('kg');
+    expect(text).toContain('Green Village');
+    expect(bubble.footer.contents[0].style).toBe('primary');
+  });
+
+  test('hero is omitted without a public https image', () => {
+    const msg = buildProductCarousel(
+      [
+        product(1, { imageUrl: 'http://img.example/a.jpg' }),
+        product(2, { imageUrl: null }),
+        product(3, { imageUrl: '/uploads/a.jpg' }),
+        product(4, { imageUrl: 'https://localhost/a.jpg' })
+      ],
+      { liffBase: LIFF, ticketFor }
+    );
+    for (const bubble of msg.contents.contents) expect(bubble).not.toHaveProperty('hero');
+  });
+
+  test('names are capped at 40 and altText at 400', () => {
+    const long = 'n'.repeat(500);
+    const msg = buildProductCarousel(
+      many(5).map((p) => ({ ...p, name: long })),
+      {
+        liffBase: LIFF,
+        ticketFor
+      }
+    );
+    expect([...msg.altText].length).toBeLessThanOrEqual(400);
+    const nameText = msg.contents.contents[0].body.contents[0].text;
+    expect([...nameText].length).toBeLessThanOrEqual(41);
+  });
+
+  test('a product without a ticket gets no Reserve button; no products gives null', () => {
+    const msg = buildProductCarousel([product(1)], { liffBase: LIFF, ticketFor: () => null });
+    expect(msg.contents.contents[0]).not.toHaveProperty('footer');
+    expect(buildProductCarousel([], { liffBase: LIFF, ticketFor })).toBeNull();
+  });
+});
+
+describe('other builders', () => {
+  test('reservation list links to the reservations page', () => {
+    const msg = buildReservationList(
+      [{ id: 1, productName: 'Rice', quantity: 2, status: 'pending' }],
+      { liffBase: LIFF }
+    );
+    expect(msg.type).toBe('flex');
+    const json = JSON.stringify(msg);
+    expect(json).toContain('Rice');
+    expect(json).toContain(`${LIFF}#/liff/reservations`);
+    expect(buildReservationList([], { liffBase: LIFF }).type).toBe('text');
+  });
+
+  test('link button opens the link page', () => {
+    const json = JSON.stringify(buildLinkButton({ liffBase: LIFF }));
+    expect(json).toContain(`${LIFF}#/liff/link`);
+  });
+
+  test('undo notice carries the undo id and masked account only', () => {
+    const msg = buildUndoNotice({
+      liffBase: LIFF,
+      undoId: 'abc_-123',
+      maskedAccount: 's***@x.com'
+    });
+    const json = JSON.stringify(msg);
+    expect(json).toContain(`${LIFF}#/liff/undo?change=abc_-123`);
+    expect(json).toContain('s***@x.com');
+  });
+
+  test('mention line is a textV2 message with the user substitution', () => {
+    expect(mentionLine({ userId: 'U1', text: 'hello' })).toEqual({
+      type: 'textV2',
+      text: '{user} hello',
+      substitution: { user: { type: 'mention', mentionee: { type: 'user', userId: 'U1' } } }
+    });
+  });
+});
