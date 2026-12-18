@@ -89,6 +89,13 @@ app.use(
 app.use(express.json({ limit: config.bodyLimit }));
 app.use(express.urlencoded({ extended: true, limit: config.bodyLimit }));
 
+// Verified buyer-only (LINE) sessions are limited to the routes their client policy lists
+app.use(
+  require('./src/middleware/clientScope').createClientScope({
+    base: `${apiPrefix}/${apiVersion}`
+  })
+);
+
 // System routes
 app.use('/', systemRoutes);
 

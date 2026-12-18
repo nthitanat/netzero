@@ -8,6 +8,7 @@ netzero-server
   BOOTSTRAP | use require('./src/middleware/apiAdmission').createApiAdmission({ apiLimiter, catalogLimiter, imageLimiter, glocalSessionLimiter, runtime: () => require('./src/config/federation').getFederationRuntime(), base: `${apiPrefix}/${apiVersion}` })
   BOOTSTRAP | use express.json({ limit: config.bodyLimit })
   BOOTSTRAP | use express.urlencoded({ extended: true, limit: config.bodyLimit })
+  BOOTSTRAP | use require('./src/middleware/clientScope').createClientScope({ base: `${apiPrefix}/${apiVersion}` })
   BOOTSTRAP | use notFound
   BOOTSTRAP | use errorHandler
   OPTIONS * | server.js | cors(corsOptions)
