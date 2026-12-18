@@ -554,6 +554,8 @@ describe('createAutomaticAccount', () => {
       .createAutomaticAccount({ idToken: 'token' })
       .catch((e) => e);
     expect(error).toMatchObject({ code: 'FORBIDDEN' });
+    // Refused by the cheap read, before any password hash is spent.
+    expect(fixture.passwordHasher.hash).not.toHaveBeenCalled();
     expect(fixture.users.insert).not.toHaveBeenCalled();
     expect(fixture.links.repoint).not.toHaveBeenCalled();
     expect(fixture.links.insert).not.toHaveBeenCalled();

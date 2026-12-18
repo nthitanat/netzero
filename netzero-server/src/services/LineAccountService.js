@@ -173,10 +173,11 @@ function createLineAccountService({
   }
 
   // A cheap read before the password hash, so a refused call does not cost a bcrypt hash.
+  // lockAuthState also returns a deactivated account (findById does not), so 'blocked' is seen.
   async function linkState(lineUserId) {
     return withTransaction(async (tx) => {
       const link = await links.findByLineUserId(lineUserId, { tx });
-      const user = link && (await users.findById(link.userId, { tx, authState: true }));
+      const user = link && (await users.lockAuthState({ userId: link.userId, tx }));
       return classify(link, user);
     });
   }

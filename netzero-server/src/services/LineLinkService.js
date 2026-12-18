@@ -26,6 +26,7 @@ const lineLinked = () =>
   applicationError('CONFLICT', 'This LINE account is already connected to another account');
 const ownProduct = () =>
   applicationError('CONFLICT', 'These orders cannot move to an account that sells the products');
+const blockedUndo = () => applicationError('FORBIDDEN', 'This LINE account cannot be changed');
 const unknownUndo = () => applicationError('INVALID_GRANT', 'This undo link is not valid');
 const undoExpired = () => applicationError('ATTEMPT_EXPIRED', 'This undo link has expired');
 const undoDone = () => applicationError('CONFLICT', 'This connection has already been changed');
@@ -237,6 +238,8 @@ function createLineLinkService({
         : await changes.findNewestByLineUserId(lineUserId, { tx, lock: true });
     if (!newest || newest.id !== change.id) throw undoDone();
     const locked = await lockUsers([change.toUserId, change.fromUserId], tx);
+    // A deactivated connected account blocks its LINE user; undo must not restore a way back in.
+    if (!locked.get(change.toUserId)?.isActive) throw blockedUndo();
     if (change.fromUserId === null) {
       await links.remove({ lineUserId }, { tx });
     } else {

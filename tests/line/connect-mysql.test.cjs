@@ -428,6 +428,22 @@ test(
       assert.equal(await LineAccountLink.findByUserId(state.targetId, { tx: pool }), null);
     });
 
+    await t.test('undo is refused while the connected account is deactivated', async () => {
+      const state = await connectedAutomatic();
+      await pool.query('UPDATE users SET isActive = FALSE WHERE id = ?', [state.targetId]);
+      await assert.rejects(accounts.undo({ undoId: state.undoId, idToken: `good:${state.id}` }), {
+        code: 'FORBIDDEN'
+      });
+      // Nothing moved back: the LINE user stays blocked on the deactivated account.
+      assert.equal((await linkFor(state.id)).userId, state.targetId);
+      assert.equal((await userState(state.autoId)).isActive, 0);
+      for (const reservationId of state.moved) {
+        assert.equal(await customerOf(reservationId), state.targetId);
+      }
+      const [change] = await changesFor(state.id);
+      assert.equal(change.undoneAt, null);
+    });
+
     await t.test('reservations made after the connect stay', async () => {
       const state = await connectedAutomatic();
       const later = await reserve(state.targetId, state.productId);
@@ -457,14 +473,6 @@ test(
       await assert.rejects(accounts.undo({ idToken: `good:${lineId()}` }), {
         code: 'INVALID_GRANT'
       });
-    });
-
-    await t.test('undo after target deactivation restores', async () => {
-      const state = await connectedAutomatic();
-      await pool.query('UPDATE users SET isActive = FALSE WHERE id = ?', [state.targetId]);
-      await accounts.undo({ undoId: state.undoId, idToken: `good:${state.id}` });
-      await expectRestored(state);
-      assert.equal((await userState(state.targetId)).isActive, 0);
     });
 
     await t.test('undo refused for another LINE id, after 7 days and twice', async () => {
