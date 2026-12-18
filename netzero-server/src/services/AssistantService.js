@@ -127,8 +127,10 @@ function trimReservations(list) {
   );
 }
 
-function createAssistantService({ client, read, allowedHosts = [] }) {
-  async function runTurn({ text, history, sender, signal } = {}) {
+// `sharedRead` is only the default for a turn's `read`: the LINE pipeline passes each turn the
+// same read service under its main-pool read cap (LineEventService).
+function createAssistantService({ client, read: sharedRead, allowedHosts = [] }) {
+  async function runTurn({ text, history, sender, signal, read = sharedRead } = {}) {
     const { lineUserId, isGroup, name } = readSender(sender);
     const kind = isGroup ? 'group' : 'private';
     const turn = { display: null, failure: null };

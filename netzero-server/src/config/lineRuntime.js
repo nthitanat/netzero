@@ -22,6 +22,10 @@ const POOL_LIMITS = Object.freeze({ connectionLimit: 2, queueLimit: 16 });
 const PROVIDERS = ['line-login', 'line-messaging', 'openai'];
 const LIFF_ID = /^[0-9]{6,20}-[A-Za-z0-9]{4,32}$/;
 const MODEL = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
+// LINE messages open the LIFF pages through LINE's own URL (plan Task 13), which LINE turns into
+// the endpoint URL (NETZERO_LIFF_APP_URL) inside the app. That endpoint URL is kept for the ASEM
+// return and the reply-link allow-list only.
+const LIFF_URL = 'https://liff.line.me/';
 // Codes that may appear in the one "disabled" log line; anything else is LINE_RUNTIME_FAILED.
 const LOGGED_CODES = new Set(['AUTH_NOT_READY', 'AUTH_CONFIG_INVALID', 'AUTH_SCHEMA_NOT_READY']);
 // The failing setting's NAME may follow the code in that line; never its value, path or contents.
@@ -106,6 +110,7 @@ function readSettings(line) {
   return Object.freeze({
     liffId: line.liffId,
     liffAppUrl: named('liffAppUrl', () => liffAppUrl(line.liffAppUrl)),
+    liffBase: LIFF_URL + line.liffId,
     assistantModel: line.assistantModel,
     assistantDailyLimit: line.assistantDailyLimit,
     assistantMaxActive: line.assistantMaxActive,

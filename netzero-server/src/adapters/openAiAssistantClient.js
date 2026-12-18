@@ -1,5 +1,3 @@
-const { Agent, Runner, OpenAIProvider, tool } = require('@openai/agents');
-const OpenAI = require('openai');
 const { applicationError } = require('../errors/applicationError');
 
 // The OpenAI adapter for the LINE assistant (design 7.3). Provider I/O stays here: the key goes to
@@ -104,6 +102,10 @@ function sumUsage(responses) {
 function createOpenAiAssistantClient({ apiKey, model, fetchImpl = fetch, timeoutMs = TIMEOUT_MS }) {
   if (typeof apiKey !== 'string' || !apiKey) throw new Error('OpenAI key is missing');
   if (typeof model !== 'string' || !model) throw new Error('OpenAI model is missing');
+  // Loaded here, not at the top: the SDK adds process listeners and a large dependency tree, so
+  // it loads only when the LINE feature builds its client (initLineRuntime), never at API start.
+  const { Agent, Runner, OpenAIProvider, tool } = require('@openai/agents');
+  const OpenAI = require('openai');
   const runner = new Runner({
     modelProvider: new OpenAIProvider({
       openAIClient: new OpenAI({

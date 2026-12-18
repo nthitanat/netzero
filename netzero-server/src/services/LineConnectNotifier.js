@@ -6,7 +6,7 @@ const { safeCode } = require('./LineEventRunner');
 
 const USER_ID = /^U[0-9a-f]{32}$/;
 
-function createLineConnectNotifier({ messaging, breaker, liffAppUrl, log, recordSafely, hashId }) {
+function createLineConnectNotifier({ messaging, breaker, liffBase, log, recordSafely, hashId }) {
   const userHash = (lineUserId) => {
     try {
       return hashId(lineUserId);
@@ -22,7 +22,7 @@ function createLineConnectNotifier({ messaging, breaker, liffAppUrl, log, record
       if (!user || typeof undoId !== 'string' || !undoId) {
         throw Object.assign(new Error('invalid notice'), { code: 'VALIDATION' });
       }
-      const message = buildUndoNotice({ liffBase: liffAppUrl, undoId, maskedAccount });
+      const message = buildUndoNotice({ liffBase, undoId, maskedAccount });
       const ticket = await breaker.permit();
       try {
         await messaging.push({ to: user, messages: [message] });

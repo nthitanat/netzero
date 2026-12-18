@@ -330,6 +330,8 @@ test('a working setup builds the runtime without calling any provider', async ()
   expect(runtime.settings).toEqual({
     liffId: '2000000000-AbCdEfGh',
     liffAppUrl: 'https://engagement.example.test/netzero/liff/',
+    // LINE messages link into LIFF through LINE's URL, never the endpoint URL (plan Task 13).
+    liffBase: 'https://liff.line.me/2000000000-AbCdEfGh',
     assistantModel: 'gpt-4.1-mini',
     assistantDailyLimit: 2000,
     assistantMaxActive: 8,
@@ -738,5 +740,8 @@ test('the account service gets the connect notifier, which pushes the undo notic
   expect(init.headers.Authorization).toBe('Bearer ' + SECRETS.channelAccessTokenFile);
   const body = JSON.parse(init.body);
   expect(body.to).toBe(lineUserId);
-  expect(JSON.stringify(body.messages)).toContain('undo?change=undo-1');
+  expect(JSON.stringify(body.messages)).toContain(
+    'https://liff.line.me/2000000000-AbCdEfGh#/liff/undo?change=undo-1'
+  );
+  expect(JSON.stringify(body.messages)).not.toContain('engagement.example.test');
 });

@@ -32,22 +32,22 @@ function createLineReplies({
   messaging,
   breakers,
   tickets,
-  read,
+  reads,
   withTransaction,
   models,
   clock,
-  liffAppUrl,
+  liffBase,
   log,
   recordSafely
 }) {
   const fail = (item, message, error) =>
     log('warn', message, { correlationId: item.correlationId, code: safeCode(error) });
 
-  const codeReplies = createCodeReplies({ read, tickets, liffAppUrl, log });
+  const codeReplies = createCodeReplies({ reads, tickets, liffBase, log });
   const { productMessages } = codeReplies;
 
   // The assistant's results, turned into messages by code. Anything else is a fixed apology.
-  async function render(item, result) {
+  async function render(item, result, signal) {
     if (result?.kind === 'text' && typeof result.text === 'string' && result.text) {
       return [capText(result.text, REPLY_CHARS)];
     }
@@ -55,7 +55,9 @@ function createLineReplies({
       const cards = await productMessages(item, result.products, SEARCH_MAX);
       if (cards.length) return [TEXT.products, ...cards];
     }
-    if (result?.kind === 'open_reservation') return codeReplies.openReservation(item, result);
+    if (result?.kind === 'open_reservation') {
+      return codeReplies.openReservation(item, result, signal);
+    }
     if (result?.kind === 'my_reservations') {
       return codeReplies.ownReservations(item, result.reservations);
     }
@@ -63,12 +65,13 @@ function createLineReplies({
   }
 
   // The reply to a follow or a rich-menu tap; null when the action is unknown.
-  const forAction = (item) => codeReplies.forAction(item);
+  const forAction = (item, signal) => codeReplies.forAction(item, signal);
 
   // The fixed busy text, plus the code-built catalog when asked (no AI needed).
   async function sendBusy(item, signal, { catalog = false } = {}) {
     let cards = [];
-    if (catalog && typeof read?.listCatalog === 'function') {
+    const read = reads(signal);
+    if (catalog && typeof read.listCatalog === 'function') {
       try {
         cards = await productMessages(item, await read.listCatalog(), CATALOG_MAX);
       } catch (error) {

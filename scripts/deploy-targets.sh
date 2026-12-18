@@ -64,6 +64,9 @@ export_client_settings() {
   export REACT_APP_API_BASE_URL="$api" REACT_APP_CHAT_API_BASE_URL="$chat" REACT_APP_USE_REAL_TREE_API="$trees" REACT_APP_STATIC_ASSET_BASE_URL="$assets"
   export REACT_APP_NETZERO_ASEM_LOGIN_ENABLED="$asem_login_enabled"
   export REACT_APP_LINE_LIFF_ID="$liff_id"
+  # The LIFF pages' policy has no 'unsafe-inline' script source (design 7.4), so CRA must load its
+  # runtime chunk as a file; deploy-on-host.sh checks the built page before publishing it.
+  export INLINE_RUNTIME_CHUNK=false
   unset PUBLIC_URL
 }
 

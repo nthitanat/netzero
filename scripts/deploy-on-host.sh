@@ -120,6 +120,9 @@ if [[ "$ACTION" == deploy ]]; then
       remote_sudo cp -R -- "$build_dir/$target" "$stage_dir/$target"
       # The SSH wrapper's private umask also reaches npm; these copied assets are public.
       remote_sudo chmod -R a+rX "$stage_dir/$target"
+      # Design 7.4: the LIFF policy blocks inline scripts, so a page with one is never published.
+      node "$DEPLOY_PATH/tests/architecture/checkNoInlineScripts.cjs" "$stage_dir/$target/index.html" ||
+        { deployment_error "The $target build has an inline script; nothing was published"; exit 1; }
     done
     for target in ${FRONTENDS[@]+"${FRONTENDS[@]}"}; do
       if [[ -e "$WEB_ROOT/$target" ]]; then remote_sudo mv -- "$WEB_ROOT/$target" "$backup_dir/$target"; fi

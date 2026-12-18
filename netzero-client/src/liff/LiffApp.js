@@ -9,6 +9,7 @@ import LiffUndo from './pages/LiffUndo';
 import LiffAsemComplete from './pages/LiffAsemComplete';
 import { SOMETHING_WRONG } from './liffMessages';
 import { isLiffPath } from './liffBase';
+import { hashRouteFromLiffState } from './liffPaths';
 
 // The LIFF pages: their own router and in-memory session, outside the website's AuthProvider.
 // They start only under /liff/, where nginx serves the strict content security policy (7.4).
@@ -16,12 +17,20 @@ import { isLiffPath } from './liffBase';
 // order ticket before any sign-in (6.10).
 const OPEN_FROM_LINE = 'Open this page from LINE';
 
+// After init: a page still on the bare endpoint with the route in liff.state moves to that hash
+// route (Task 19 confirms what LINE does). The query, which holds the ticket, is dropped.
+function landOnLiffState() {
+  if (window.location.hash) return;
+  const route = hashRouteFromLiffState(window.location.search);
+  if (route) window.history.replaceState(null, '', window.location.pathname + route);
+}
+
 function LiffShell() {
   const [state, setState] = useState({ phase: 'loading' });
   useEffect(() => {
     let live = true;
     (async () => liffSdk.init(process.env.REACT_APP_LINE_LIFF_ID))()
-      .then(() => { if (live) setState({ phase: 'ready' }); },
+      .then(() => { if (live) { landOnLiffState(); setState({ phase: 'ready' }); } },
         () => { if (live) setState({ phase: 'error' }); });
     return () => { live = false; };
   }, []);

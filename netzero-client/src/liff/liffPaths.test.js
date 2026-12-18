@@ -1,4 +1,4 @@
-import { isUndoId, safeNext } from './liffPaths';
+import { hashRouteFromLiffState, isUndoId, safeNext } from './liffPaths';
 
 test('next accepts only same-app LIFF hash paths', () => {
   expect(safeNext('/liff/reserve?ticket=' + 'a'.repeat(43))).toBe('/liff/reserve?ticket=' + 'a'.repeat(43));
@@ -22,4 +22,17 @@ test('undo ids are 43-character base64url', () => {
   for (const value of [null, '', 'a'.repeat(42), 'a'.repeat(44), 'a'.repeat(42) + '=', 'a'.repeat(42) + '/']) {
     expect(isUndoId(value)).toBe(false);
   }
+});
+
+test('hashRouteFromLiffState accepts only this app\'s own hash routes', () => {
+  const q = state => '?liff.state=' + encodeURIComponent(state);
+  expect(hashRouteFromLiffState(q('/#/liff/reserve?ticket=abc_-1'))).toBe('#/liff/reserve?ticket=abc_-1');
+  expect(hashRouteFromLiffState(q('#/liff/undo?change=x'))).toBe('#/liff/undo?change=x');
+  expect(hashRouteFromLiffState(q('/#/auth/asem-complete?code=c&state=s'))).toBe('#/auth/asem-complete?code=c&state=s');
+  for (const bad of ['https://evil.example/#/liff/link', '//evil.example#/liff/link', '/path#/liff/link',
+    '#/other', '#/liff/reserve?x=<script>', '#/liff/reserve?ticket=' + 'a'.repeat(1100)]) {
+    expect(hashRouteFromLiffState(q(bad))).toBeNull();
+  }
+  expect(hashRouteFromLiffState('')).toBeNull();
+  expect(hashRouteFromLiffState('?other=1')).toBeNull();
 });

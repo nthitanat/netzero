@@ -39,7 +39,7 @@ export function makeDeps(over = {}) {
   const asem = { enabled: true, start: jest.fn(async () => {}), complete: jest.fn(async () => ({ pair: tempPair, next: null })),
     ...over.asem };
   const sdk = { idToken: jest.fn(async () => 'line-id-token'), isInClient: jest.fn(() => true),
-    sendMessages: jest.fn(async () => {}), close: jest.fn(), freshIdToken: jest.fn(async () => 'fresh-id-token'),
+    sendMessages: jest.fn(async () => {}), close: jest.fn(), context: jest.fn(() => ({ type: 'utou' })), freshIdToken: jest.fn(async () => 'fresh-id-token'),
     openInBrowser: jest.fn(), ...over.sdk };
   return {
     api, sdk, order, connect, asem,

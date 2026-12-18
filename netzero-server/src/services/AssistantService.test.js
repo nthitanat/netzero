@@ -354,3 +354,15 @@ describe('AssistantService.runTurn', () => {
     expect(client.calls).toHaveLength(0);
   });
 });
+
+test("a turn's own read service replaces the shared one (the LINE pipeline's capped reads)", async () => {
+  const shared = fakeRead();
+  const turnRead = fakeRead();
+  const client = fakeClient((call) => callTool(call, 'search_products', { text: 'rice' }));
+  const service = make(client, shared);
+  await service.runTurn({ text: 'rice?', history: [], sender: PRIVATE, read: turnRead });
+  expect(turnRead.searchProducts).toHaveBeenCalledWith('rice');
+  expect(shared.searchProducts).not.toHaveBeenCalled();
+  await service.runTurn({ text: 'rice?', history: [], sender: PRIVATE });
+  expect(shared.searchProducts).toHaveBeenCalledTimes(1);
+});

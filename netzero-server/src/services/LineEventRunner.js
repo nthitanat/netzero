@@ -164,6 +164,19 @@ function createBackgroundRunner({ clock, log, deadlineMs: defaultDeadlineMs }) {
   return { runInBackground, idle, size: () => tasks.size };
 }
 
+// The read service seen through `semaphore`: `reads(signal)` gives the same functions, each run
+// under a slot; one still waiting for a slot gives up when the signal aborts.
+function createLimitedReads(read, semaphore) {
+  return function reads(signal) {
+    const limited = {};
+    for (const [name, fn] of Object.entries(read || {})) {
+      if (typeof fn !== 'function') continue;
+      limited[name] = (...args) => semaphore.run(() => fn.apply(read, args), { signal });
+    }
+    return Object.freeze(limited);
+  };
+}
+
 module.exports = {
   SYSTEM_CLOCK,
   seconds,
@@ -175,5 +188,6 @@ module.exports = {
   untilAborted,
   sleep,
   createSemaphore,
+  createLimitedReads,
   createBackgroundRunner
 };

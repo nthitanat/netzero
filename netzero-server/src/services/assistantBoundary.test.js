@@ -31,7 +31,9 @@ const FORBIDDEN_REQUIRES = [/SessionService/, /config\/database/, /withTransacti
 const DEPENDENCY_CALLS = {
   service: {
     client: ['run'],
-    read: ['searchProducts', 'getProduct', 'readOwnReservations']
+    read: ['searchProducts', 'getProduct', 'readOwnReservations'],
+    // Only the default value of a turn's `read`; never called directly.
+    sharedRead: []
   },
   read: {
     products: ['searchProducts', 'getProductById', 'listProducts'],

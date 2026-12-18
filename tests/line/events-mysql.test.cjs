@@ -207,7 +207,7 @@ test(
           config: {
             assistantDailyLimit: 10,
             replyDeadlineMs: 25000,
-            liffAppUrl: 'https://liff.example.test/netzero/liff/'
+            liffBase: 'https://liff.line.me/2000000000-AbCdEfGh'
           },
           logger: { log() {}, warn() {}, error() {} },
           hashId: (id) => 'h' + id.length

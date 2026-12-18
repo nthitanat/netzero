@@ -18,6 +18,7 @@ const {
   untilAborted,
   sleep,
   createSemaphore,
+  createLimitedReads,
   createBackgroundRunner
 } = require('./LineEventRunner');
 
@@ -39,6 +40,12 @@ const TEN_MINUTES_MS = 10 * 60 * 1000;
 // for the pool's other users (LIFF ticket checks and the line-login breaker), so a webhook burst
 // waits here instead of overrunning the pool's queue.
 const DATABASE_SLOTS = 12;
+// Concurrent reads of this pipeline on the website's main pool (the catalog, products, the
+// person's own reservations and name, and the AI's tool reads), which run through the module
+// services. That pool has 10 connections and a queue of 60 shared with every website request; 3
+// leaves 7 connections free even during a webhook burst, and the rest wait here, giving up at
+// the event's deadline, instead of in the pool's queue.
+const MAIN_POOL_READS = 3;
 const DATABASE_BUSY = new Set(['SERVICE_BUSY', 'DATABASE_TIMEOUT']);
 const BUSY_REPLIED_MAX = 1000;
 const BUSY_REPLIED_MS = 10 * 60 * 1000; // longer than the 300 s event age limit
@@ -63,9 +70,10 @@ function createLineEventService({
   logger = console,
   hashId,
   models = DEFAULT_MODELS,
-  databaseSlots = DATABASE_SLOTS
+  databaseSlots = DATABASE_SLOTS,
+  mainPoolReads = MAIN_POOL_READS
 }) {
-  const { replyDeadlineMs, assistantDailyLimit, liffAppUrl } = config;
+  const { replyDeadlineMs, assistantDailyLimit, liffBase } = config;
   const limits = quotas || {
     sender: createKeyedQuota({ limit: 20, windowMs: TEN_MINUTES_MS, clock: clock.now }),
     group: createKeyedQuota({ limit: 30, windowMs: TEN_MINUTES_MS, clock: clock.now }),
@@ -93,6 +101,8 @@ function createLineEventService({
       }
     ])
   );
+  // Every main-pool read of the pipeline goes through `reads(signal)`.
+  const reads = createLimitedReads(read, createSemaphore(mainPoolReads));
   const limitedTickets = {
     createTicket: (input) => onDatabase(() => tickets.createTicket(input))
   };
@@ -105,11 +115,11 @@ function createLineEventService({
     messaging,
     breakers: limitedBreakers,
     tickets: limitedTickets,
-    read,
+    reads,
     withTransaction: (work) => inTransaction(work),
     models,
     clock,
-    liffAppUrl,
+    liffBase,
     log,
     recordSafely
   });
@@ -125,7 +135,7 @@ function createLineEventService({
   const notifier = createLineConnectNotifier({
     messaging,
     breaker: limitedBreakers['line-messaging'],
-    liffAppUrl,
+    liffBase,
     log,
     recordSafely,
     hashId
@@ -238,7 +248,7 @@ function createLineEventService({
   // first, so a flood costs no ticket or read.
   async function handleCodeEvent(item, signal) {
     if (!replyQuota.take(item.userId)) return;
-    const messages = await forAction(item);
+    const messages = await forAction(item, signal);
     if (messages) await send(item, signal, messages);
   }
 
@@ -290,7 +300,7 @@ function createLineEventService({
     if (!item.isGroup) {
       startLoading(item);
       if (history.length === 0) {
-        const name = await readName(item);
+        const name = await readName(item, signal);
         if (name) sender.name = name;
       }
     }
@@ -298,7 +308,7 @@ function createLineEventService({
     if (outcome.busy) return sendBusy(item, signal, { catalog: outcome.catalog });
     const { result } = outcome;
     logUsage(item, result?.usage);
-    const messages = await render(item, result);
+    const messages = await render(item, result, signal);
     if (await send(item, signal, messages)) await saveTurns(item, text, result);
   }
 
@@ -313,9 +323,9 @@ function createLineEventService({
       .map(({ role, content }) => ({ role, content }));
   }
 
-  async function readName(item) {
+  async function readName(item, signal) {
     try {
-      const name = await read?.readOwnName?.(item.userId);
+      const name = await reads(signal).readOwnName?.(item.userId);
       return typeof name === 'string' && name ? capText(name, NAME_CHARS) : null;
     } catch (error) {
       log('warn', 'LINE name lookup failed', {
@@ -363,7 +373,7 @@ function createLineEventService({
                 throw error;
               }
               const run = Promise.resolve().then(() =>
-                assistant.runTurn({ ...input, signal: ai.signal })
+                assistant.runTurn({ ...input, signal: ai.signal, read: reads(ai.signal) })
               );
               observeRun(item, run, ticket, ai.signal);
               return untilAborted(run, ai.signal);

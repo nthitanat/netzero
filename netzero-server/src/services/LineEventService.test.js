@@ -158,7 +158,7 @@ function setup(overrides = {}) {
     config: {
       assistantDailyLimit: 2000,
       replyDeadlineMs: 25000,
-      liffAppUrl: 'https://liff.example.test/netzero/liff/'
+      liffBase: 'https://liff.line.me/2000000000-AbCdEfGh'
     },
     logger,
     ...overrides
@@ -531,7 +531,7 @@ test('daily cap stops AI calls until midnight in Bangkok', async () => {
     config: {
       assistantDailyLimit: 2,
       replyDeadlineMs: 25000,
-      liffAppUrl: 'https://liff.example.test/netzero/liff/'
+      liffBase: 'https://liff.line.me/2000000000-AbCdEfGh'
     }
   });
   for (const user of [USER_A, USER_B, 'U' + 'e'.repeat(32)]) {
@@ -828,7 +828,7 @@ test('unlinked sender gets the Link button', async () => {
   await service.idle();
   const [message] = sentMessages(messaging);
   expect(message.altText).toBe('Connect your NetZero account');
-  expect(flexUris(message)).toEqual(['https://liff.example.test/netzero/liff/#/liff/link']);
+  expect(flexUris(message)).toEqual(['https://liff.line.me/2000000000-AbCdEfGh#/liff/link']);
 
   read.readOwnReservations.mockResolvedValueOnce([]);
   service.accept([postbackEvent({ data: 'action=my_reservations' })]);
@@ -998,7 +998,7 @@ describe('connect notice', () => {
     const [{ to, messages }] = messaging.push.mock.calls[0];
     expect(to).toBe(USER_A);
     expect(flexUris(messages[0])).toEqual([
-      'https://liff.example.test/netzero/liff/#/liff/undo?change=undo-id-secret-value'
+      'https://liff.line.me/2000000000-AbCdEfGh#/liff/undo?change=undo-id-secret-value'
     ]);
     expect(breakers['line-messaging'].permit).toHaveBeenCalledTimes(1);
     expect(breakers['line-messaging'].record).toHaveBeenCalledWith({ epoch: 0 }, false);
@@ -1052,4 +1052,102 @@ test('the database-busy reply at dedupe is metered per sender', async () => {
   expect(messaging.reply).toHaveBeenCalledTimes(21);
   expect(messaging.reply.mock.calls[20][0].replyToken).toMatch(/^reply-token-/);
   expect(assistant.runTurn).not.toHaveBeenCalled();
+});
+
+// ---- Final review: main-pool reads of the pipeline are capped ----
+
+// The website's main pool: 10 connections, queue 60. Each pipeline read holds one connection
+// until the test releases it; the count shows what is left for website requests.
+function fakeMainPool({ connections = 10 } = {}) {
+  const state = { outstanding: 0, peak: 0, calls: 0 };
+  const holds = [];
+  async function hold(value) {
+    state.calls += 1;
+    state.outstanding += 1;
+    state.peak = Math.max(state.peak, state.outstanding);
+    if (state.outstanding > connections) throw new Error('main pool exhausted');
+    const gate = deferred();
+    holds.push(gate);
+    try {
+      await gate.promise;
+      return value;
+    } finally {
+      state.outstanding -= 1;
+    }
+  }
+  const releaseAll = async () => {
+    while (holds.length) {
+      holds.shift().resolve();
+      await flush();
+    }
+  };
+  return { state, hold, releaseAll, connections };
+}
+
+const userId = (i) => 'U' + i.toString(16).padStart(32, '0');
+const CATALOG = [{ productId: 7, name: 'Jasmine rice', price: 50, stockQuantity: 3 }];
+
+test('20 concurrent catalog taps never hold more than 3 main-pool reads', async () => {
+  const pool = fakeMainPool();
+  const { service, messaging, read } = setup();
+  read.listCatalog.mockImplementation(() => pool.hold(CATALOG));
+  service.accept(
+    Array.from({ length: 20 }, (_, i) => postbackEvent({ user: userId(i), data: 'action=catalog' }))
+  );
+  await flush();
+  expect(pool.state.outstanding).toBe(3);
+  await pool.releaseAll();
+  await service.idle();
+  expect(pool.state.calls).toBe(20);
+  expect(pool.state.peak).toBe(3);
+  expect(pool.connections - pool.state.peak).toBeGreaterThanOrEqual(7);
+  expect(messaging.reply).toHaveBeenCalledTimes(20);
+});
+
+test('the busy catalog, own reservations, names and AI tool reads share the same cap', async () => {
+  const pool = fakeMainPool();
+  const { service, read, assistant } = setup({ admission: createProviderAdmission(20) });
+  read.listCatalog.mockImplementation(() => pool.hold(CATALOG));
+  read.readOwnReservations.mockImplementation(() => pool.hold([]));
+  read.readOwnName.mockImplementation(() => pool.hold('Somchai'));
+  assistant.runTurn.mockImplementation(async ({ read: turnRead }) => {
+    await turnRead.searchProducts('rice');
+    return { kind: 'text', text: 'hi' };
+  });
+  read.searchProducts = jest.fn(() => pool.hold([]));
+  service.accept([
+    ...Array.from({ length: 5 }, (_, i) => textEvent({ user: userId(100 + i), text: 'rice?' })),
+    ...Array.from({ length: 5 }, (_, i) =>
+      postbackEvent({ user: userId(200 + i), data: 'action=my_reservations' })
+    ),
+    ...Array.from({ length: 5 }, (_, i) =>
+      postbackEvent({ user: userId(300 + i), data: 'action=catalog' })
+    )
+  ]);
+  for (let round = 0; round < 40 && pool.state.calls < 20; round += 1) {
+    await flush();
+    expect(pool.state.outstanding).toBeLessThanOrEqual(3);
+    await pool.releaseAll();
+  }
+  await service.idle();
+  expect(read.searchProducts).toHaveBeenCalledTimes(5);
+  expect(read.readOwnName).toHaveBeenCalledTimes(5);
+  expect(pool.state.peak).toBeLessThanOrEqual(3);
+});
+
+test('a read still waiting at the deadline gives up and nothing is sent late', async () => {
+  const pool = fakeMainPool();
+  const { service, messaging, read, clock } = setup();
+  read.listCatalog.mockImplementation(() => pool.hold(CATALOG));
+  service.accept(
+    Array.from({ length: 6 }, (_, i) => postbackEvent({ user: userId(i), data: 'action=catalog' }))
+  );
+  await flush();
+  expect(pool.state.calls).toBe(3);
+  await clock.advance(25000);
+  await pool.releaseAll();
+  await service.idle();
+  // The three waiting reads never reached the pool; no reply is sent after the deadline.
+  expect(pool.state.calls).toBe(3);
+  expect(messaging.reply).not.toHaveBeenCalled();
 });

@@ -82,8 +82,8 @@ test('product text renders as text', async () => {
   expect(window.hacked).toBeUndefined();
 });
 
-test('reserving sends the ticket, the listed price and the delivery details, posts a note and closes', async () => {
-  const deps = makeDeps();
+test('reserving from a group sends the ticket, the listed price and the delivery details, posts a note and closes', async () => {
+  const deps = makeDeps({ sdk: { context: jest.fn(() => ({ type: 'group' })) } });
   renderReserve(deps);
   fireEvent.click(await screen.findByRole('button', { name: 'Reserve' }));
   await waitFor(() => expect(deps.sdk.close).toHaveBeenCalledTimes(1));
@@ -93,6 +93,35 @@ test('reserving sends the ticket, the listed price and the delivery details, pos
   });
   expect(deps.sdk.sendMessages).toHaveBeenCalledWith([{ type: 'text', text: 'Reserved 2 × Jasmine rice, #99' }]);
   expect(deps.api.saveContact).not.toHaveBeenCalled();
+});
+
+// A note in a 1:1 chat would start an AI turn (ruling R-25), so it is posted only in a group or a
+// room (the server ignores rooms, R-20, so a note there is harmless).
+test('reserving from a room posts the note', async () => {
+  const deps = makeDeps({ sdk: { context: jest.fn(() => ({ type: 'room' })) } });
+  renderReserve(deps);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reserve' }));
+  await waitFor(() => expect(deps.sdk.close).toHaveBeenCalledTimes(1));
+  expect(deps.sdk.sendMessages).toHaveBeenCalledTimes(1);
+});
+
+for (const context of [{ type: 'utou' }, { type: 'none' }, { type: 'external' }, null, undefined]) {
+  test(`reserving from context ${JSON.stringify(context)} closes without a note`, async () => {
+    const deps = makeDeps({ sdk: { context: jest.fn(() => context) } });
+    renderReserve(deps);
+    fireEvent.click(await screen.findByRole('button', { name: 'Reserve' }));
+    await waitFor(() => expect(deps.sdk.close).toHaveBeenCalledTimes(1));
+    expect(deps.api.reserve).toHaveBeenCalledTimes(1);
+    expect(deps.sdk.sendMessages).not.toHaveBeenCalled();
+  });
+}
+
+test('a context lookup that throws closes without a note', async () => {
+  const deps = makeDeps({ sdk: { context: jest.fn(() => { throw new Error('not ready'); }) } });
+  renderReserve(deps);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reserve' }));
+  await waitFor(() => expect(deps.sdk.close).toHaveBeenCalledTimes(1));
+  expect(deps.sdk.sendMessages).not.toHaveBeenCalled();
 });
 
 test('outside a LINE chat the result is shown and no note is posted', async () => {

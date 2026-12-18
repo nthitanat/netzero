@@ -9,7 +9,8 @@ jest.mock('@line/liff', () => ({
     sendMessages: jest.fn(() => Promise.resolve()),
     closeWindow: jest.fn(),
     isInClient: jest.fn(() => true),
-    openWindow: jest.fn()
+    openWindow: jest.fn(),
+    getContext: jest.fn()
   }
 }));
 
@@ -97,4 +98,11 @@ test('messages and close go through the SDK', async () => {
 test('openInBrowser opens the page in the external browser', () => {
   sdk.openInBrowser('https://site.example/liff/#/liff/link');
   expect(liff.openWindow).toHaveBeenCalledWith({ url: 'https://site.example/liff/#/liff/link', external: true });
+});
+
+test('context passes through LIFF\'s chat context', () => {
+  liff.getContext.mockReturnValue({ type: 'group', groupId: 'C1' });
+  expect(sdk.context()).toEqual({ type: 'group', groupId: 'C1' });
+  liff.getContext.mockReturnValue(null);
+  expect(sdk.context()).toBeNull();
 });

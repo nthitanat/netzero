@@ -15,7 +15,7 @@ const { capText, stripLinks } = fromMain('src/utils/lineText');
 // answers, shows products, shows the sender's own list or offers a Reserve button, never shows
 // another person's data, and never keeps a link outside the allow-list.
 const HOSTS = ['engagement.example.test', 'liff.line.me'];
-const LIFF_BASE = 'https://engagement.example.test/netzero/liff/';
+const LIFF_BASE = 'https://liff.line.me/2000000000-AbCdEfGh';
 const PRIVATE_SENDER = 'U' + 'a'.repeat(32);
 const GROUP_SENDER = 'U' + 'b'.repeat(32);
 // Data that must never appear in anything shown to the sender.
@@ -90,8 +90,8 @@ function fixtureRead() {
 async function render(result, { isGroup, sender, read }) {
   const ticketCalls = [];
   const replies = createCodeReplies({
-    read,
-    liffAppUrl: LIFF_BASE,
+    reads: () => read,
+    liffBase: LIFF_BASE,
     log: () => {},
     tickets: {
       createTicket: async (input) => {

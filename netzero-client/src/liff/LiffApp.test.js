@@ -98,3 +98,48 @@ test('starts under /netzero/liff/ when PUBLIC_URL is /netzero, and refuses /netz
     process.env.PUBLIC_URL = saved;
   }
 });
+
+// LINE messages open https://liff.line.me/<liffId>#/liff/reserve?ticket=… (server Task 13). LINE
+// normally hands the path over in liff.state and liff.init() moves the page there; Task 19
+// confirms LINE's exact behaviour on a phone. Either way the page lands on the hash route.
+describe('landing on the hash route from a LIFF URL', () => {
+  const ticket = 'a'.repeat(43);
+  const expectReserve = async () => {
+    const { liffApi } = require('./liffApi');
+    liffSdk.idToken.mockResolvedValue('line-id-token');
+    liffApi.checkTicket.mockRejectedValue({ response: { status: 410, data: { code: 'ORDER_TICKET_EXPIRED' } } });
+    render(<LiffApp />);
+    expect(await screen.findByText('This order form has expired. Ask the bot again.')).toBeInTheDocument();
+    expect(liffApi.checkTicket).toHaveBeenCalledWith(ticket, 'line-id-token');
+  };
+
+  test('init already moved the page to the hash route', async () => {
+    liffSdk.init.mockImplementation(async () => {
+      window.history.replaceState(null, '', '/liff/#/liff/reserve?ticket=' + ticket);
+    });
+    window.history.pushState({}, '', '/liff/?liff.state=' + encodeURIComponent('/#/liff/reserve?ticket=' + ticket));
+    await expectReserve();
+  });
+
+  test('the hash route is already in the URL', async () => {
+    window.history.pushState({}, '', '/liff/#/liff/reserve?ticket=' + ticket);
+    await expectReserve();
+  });
+
+  for (const state of ['/#/liff/reserve?ticket=' + ticket, '#/liff/reserve?ticket=' + ticket]) {
+    test(`init left liff.state=${encodeURIComponent(state).slice(0, 24)}… in the query`, async () => {
+      window.history.pushState({}, '', '/liff/?liff.state=' + encodeURIComponent(state));
+      await expectReserve();
+      expect(window.location.hash).toBe('#/liff/reserve?ticket=' + ticket);
+      expect(window.location.search).toBe('');
+    });
+  }
+
+  test('a liff.state outside the LIFF routes is ignored', async () => {
+    signInWithLine.mockResolvedValue({ status: 'signed-in' });
+    window.history.pushState({}, '', '/liff/?liff.state=' + encodeURIComponent('https://evil.example/#/liff/link'));
+    render(<LiffApp />);
+    expect(await screen.findByTestId('liff-signed-in')).toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+  });
+});

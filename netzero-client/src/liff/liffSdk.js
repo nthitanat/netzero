@@ -53,6 +53,12 @@ export function close() {
   liff.closeWindow();
 }
 
+// The chat the page was opened from ({ type: 'utou' | 'group' | 'room' | 'external' | 'none', … })
+// or null.
+export function context() {
+  return liff.getContext();
+}
+
 export function isInClient() {
   return liff.isInClient();
 }

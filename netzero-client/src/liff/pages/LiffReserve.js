@@ -19,6 +19,17 @@ function ticketMessage(error) {
   return signInMessage(error);
 }
 
+// The chat the page was opened from: 'group' or 'room' only; anything else (a 1:1 chat, an
+// external browser, an SDK error) is not shared.
+function inSharedChat(sdk) {
+  try {
+    const type = sdk.context?.()?.type;
+    return type === 'group' || type === 'room';
+  } catch {
+    return false;
+  }
+}
+
 export default function LiffReserve() {
   const { sdk, api } = useLiffDeps();
   const [params] = useSearchParams();
@@ -188,7 +199,10 @@ function ReserveForm({ ticketId, ticket }) {
     const text = `Reserved ${reservation?.quantity ?? quantity} × ${product.title}, #${reservation?.reservation_id}`;
     setResult({ done: text });
     if (sdk.isInClient()) {
-      try { await sdk.sendMessages([{ type: 'text', text }]); } catch { /* the reservation stands */ }
+      // Only a group or room gets the note: in a 1:1 chat it would start an AI turn (R-25).
+      if (inSharedChat(sdk)) {
+        try { await sdk.sendMessages([{ type: 'text', text }]); } catch { /* the reservation stands */ }
+      }
       sdk.close();
     }
   };

@@ -28,8 +28,8 @@ function block(text, opening) {
 const conf = withoutComments(nginx);
 const liffBlock = () => block(conf, 'location ^~ /liff/');
 
-function policy() {
-  const match = liffBlock().match(/add_header\s+Content-Security-Policy\s+"([^"]+)"\s+always\s*;/);
+function policy(text = liffBlock()) {
+  const match = text.match(/add_header\s+Content-Security-Policy\s+"([^"]+)"\s+always\s*;/);
   assert.ok(match, 'the /liff/ block sets Content-Security-Policy with always');
   return Object.fromEntries(match[1].split(';').map((part) => part.trim()).filter(Boolean)
     .map((part) => { const [name, ...sources] = part.split(/\s+/); return [name, sources]; }));
@@ -132,4 +132,59 @@ test('checkNoInlineScripts refuses any script without src', (t) => {
     assert.match(result.stderr, /inline script/);
   }
   assert.equal(spawnSync(process.execPath, [path.join(__dirname, 'checkNoInlineScripts.cjs')]).status, 2);
+});
+
+// The production frontend is a native build served by the host nginx (deploy-on-host.sh), so the
+// same policy ships as reviewed host candidates, installed by the operator in Task 25.
+const hostHttp = withoutComments(read('deploy/nginx/netzero-liff-http.conf'));
+const hostLocation = withoutComments(read('deploy/nginx/netzero-liff-location.conf'));
+const hostBlock = () => block(hostLocation, 'location ^~ /netzero/liff/');
+const productionOrigin = () => {
+  const line = read('.env.production.example').match(/^REACT_APP_API_BASE_URL=(.+)$/m);
+  return new URL(line[1]).origin;
+};
+
+test('the host candidate has the container policy, with the production API origin', () => {
+  const container = policy();
+  const host = policy(hostBlock());
+  const expected = Object.fromEntries(Object.entries(container).map(([name, sources]) =>
+    [name, sources.map((source) => (source === '${LIFF_API_ORIGIN}' ? productionOrigin() : source))]));
+  assert.equal(productionOrigin(), 'https://engagement.chula.ac.th');
+  assert.deepEqual(host, expected);
+});
+
+test('the host candidate repeats the security headers and logs without the query', () => {
+  for (const header of ['X-Frame-Options', 'X-Content-Type-Options', 'X-XSS-Protection']) {
+    assert.match(hostBlock(), new RegExp(`add_header\\s+${header}\\s+"[^"]+"\\s+always\\s*;`), header);
+  }
+  assert.match(hostBlock(), /access_log\s+\S+\s+netzero_liff_noquery\s*;/);
+  const format = hostHttp.match(/log_format\s+netzero_liff_noquery\s+([^;]+);/);
+  assert.ok(format, 'log_format netzero_liff_noquery is declared for the http context');
+  assert.match(format[1], /\$uri\b/);
+  for (const variable of [/\$args\b/, /\$arg_/, /\$request_uri\b/, /\$query_string\b/, /\$request\b(?!_)/, /\$http_referer\b/]) {
+    assert.doesNotMatch(format[1], variable);
+  }
+  assert.doesNotMatch(hostLocation, /log_format|\bmap\b/, 'http-context directives stay in the http candidate');
+});
+
+test('the host candidate serves the published build and caches only /netzero/liff/static/', () => {
+  const script = read('scripts/deploy-on-host.sh');
+  const webRoot = script.match(/WEB_ROOT="\$\{WEB_ROOT:-([^}]+)\}"/)[1];
+  assert.match(hostBlock(), new RegExp(`alias\\s+${webRoot.replace(/\./g, '\\.')}/netzero/\\s*;`));
+  assert.match(hostBlock(), /try_files\s+\$uri\s+\/netzero\/liff\/index\.html\s*;/);
+  assert.match(hostBlock(), /expires\s+\$netzero_liff_expires\s*;/);
+  assert.doesNotMatch(hostBlock(), /\blocation\b/, 'no nested location: its add_header would drop the policy');
+  const map = block(hostHttp, 'map $uri $netzero_liff_expires');
+  assert.match(map, /~\^\/netzero\/liff\/static\/\s+1y\s*;/);
+  assert.match(map, /default\s+off\s*;/);
+});
+
+test('production builds without the inline runtime and checks the page before publishing', () => {
+  const targets = read('scripts/deploy-targets.sh');
+  const exportSettings = targets.slice(targets.indexOf('export_client_settings()'), targets.indexOf('check_client_env_files()'));
+  assert.match(exportSettings, /export INLINE_RUNTIME_CHUNK=false/);
+  const host = read('scripts/deploy-on-host.sh');
+  const check = host.indexOf('checkNoInlineScripts.cjs');
+  assert.ok(check > host.indexOf('remote_sudo cp -R -- "$build_dir/$target" "$stage_dir/$target"'));
+  assert.ok(check < host.indexOf('remote_sudo mv -- "$stage_dir/$target" "$WEB_ROOT/$target"'));
 });

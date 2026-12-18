@@ -33,7 +33,8 @@ const clampQuantity = (value) => {
   return Number.isFinite(whole) ? Math.min(MAX_QUANTITY, Math.max(1, whole)) : 1;
 };
 
-function createCodeReplies({ read, tickets, liffAppUrl, log }) {
+// `reads(signal)` gives the read service under the pipeline's main-pool cap (LineEventService).
+function createCodeReplies({ reads, tickets, liffBase, log }) {
   const fail = (item, message, error) =>
     log('warn', message, { correlationId: item.correlationId, code: safeCode(error) });
 
@@ -64,19 +65,19 @@ function createCodeReplies({ read, tickets, liffAppUrl, log }) {
     const shown = (Array.isArray(products) ? products : []).slice(0, max);
     const ticketIds = await ticketsFor(item, shown, quantity);
     const carousel = buildProductCarousel(shown, {
-      liffBase: liffAppUrl,
+      liffBase,
       ticketFor: (product) => ticketIds.get(product) || null,
       max
     });
     return carousel ? [carousel] : [];
   }
 
-  async function openReservation(item, result) {
+  async function openReservation(item, result, signal) {
     const productId = result?.productId;
     if (!isPositiveInteger(productId)) return [TEXT.unsupported];
     let product;
     try {
-      product = await read.getProduct(productId);
+      product = await reads(signal).getProduct(productId);
     } catch (error) {
       fail(item, 'LINE product lookup failed', error);
       return [TEXT.unsupported];
@@ -87,7 +88,7 @@ function createCodeReplies({ read, tickets, liffAppUrl, log }) {
     const ticketIds = await ticketsFor(item, [product], clampQuantity(result.quantity));
     if (ticketIds.size === 0) return [TEXT.unsupported];
     const card = buildProductCarousel([product], {
-      liffBase: liffAppUrl,
+      liffBase,
       ticketFor: (shown) => ticketIds.get(shown) || null,
       max: 1
     });
@@ -98,30 +99,30 @@ function createCodeReplies({ read, tickets, liffAppUrl, log }) {
   // group: it is the person's private data.
   function ownReservations(item, reservations) {
     if (item.isGroup) return [TEXT.unsupported];
-    if (reservations === null) return [buildLinkButton({ liffBase: liffAppUrl })];
+    if (reservations === null) return [buildLinkButton({ liffBase })];
     if (!Array.isArray(reservations)) return [TEXT.unsupported];
-    return [buildReservationList(reservations, { liffBase: liffAppUrl })];
+    return [buildReservationList(reservations, { liffBase })];
   }
 
-  async function catalog(item) {
-    const cards = await productMessages(item, await read.listCatalog(), CATALOG_MAX);
+  async function catalog(item, signal) {
+    const cards = await productMessages(item, await reads(signal).listCatalog(), CATALOG_MAX);
     return cards.length ? [TEXT.products, ...cards] : [TEXT.noProducts];
   }
 
   // The messages for a follow or a rich-menu tap, or null for an unknown action.
-  async function forAction(item) {
+  async function forAction(item, signal) {
     try {
       switch (item.action) {
         case 'follow':
-          return [TEXT.welcome, buildLinkButton({ liffBase: liffAppUrl })];
+          return [TEXT.welcome, buildLinkButton({ liffBase })];
         case 'link':
-          return [buildLinkButton({ liffBase: liffAppUrl })];
+          return [buildLinkButton({ liffBase })];
         case 'help':
           return [TEXT.help];
         case 'catalog':
-          return await catalog(item);
+          return await catalog(item, signal);
         case 'my_reservations':
-          return ownReservations(item, await read.readOwnReservations(item.userId));
+          return ownReservations(item, await reads(signal).readOwnReservations(item.userId));
         default:
           return null;
       }
