@@ -144,7 +144,7 @@ Follows the existing route → controller → service → model layering (NetZer
 
 **Listing API** (`GET` and `PUT /api/v1/products/:id/glocal-listing`):
 
-- Body and response: `isPublished`, `isPinned`, `titleEn` (≤255), `descriptionEn` (≤5000), `priceNoteEn` (≤255), `unitEn` (≤100), `materialsEn` (≤5000). Unknown keys, including the old `category`, `unit`, `priceOnRequest`, `priceNote`, `materials` and `certifications`, are refused with the validator's existing 400 error.
+- Body and response: `isPublished`, `isPinned`, `titleEn` (≤255), `descriptionEn` (≤5000), `priceNoteEn` (≤255), `unitEn` (≤100), `materialsEn` (≤5000). Unknown keys, including the old `category`, `unit`, `priceOnRequest`, `priceNote`, `materials` and `certifications`, are dropped by the shared request validator (`validateRequest` strips unknown keys on every route), so an old client's save stores only the fields it shares with the new shape.
 - `PUT` replaces the listing as today, with one exception: **`isPinned` from a non-admin.** When omitted, the stored value is kept (false for a new listing). When sent and different from the stored value, the save is refused with 403 `FORBIDDEN` ("Only an admin can pin a product on Glocal"). The check runs in the service, inside the existing write transaction, after `assertCanEditGlocalListing`.
 - A listing no longer needs a category, so a head can publish a product with no other listing fields.
 
