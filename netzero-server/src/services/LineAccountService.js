@@ -4,7 +4,12 @@ const config = require('../config/env');
 const { withTransaction: mainTransaction } = require('../config/database');
 const User = require('../models/User');
 const LineAccountLink = require('../models/LineAccountLink');
+const LineLinkChange = require('../models/LineLinkChange');
+const AuthSession = require('../models/AuthSession');
+const ProductReservation = require('../models/ProductReservation');
+const CommunityAccessService = require('./CommunityAccessService');
 const { getSessionService } = require('./SessionService');
+const { createLineLinkService, maskAccount } = require('./LineLinkService');
 const { applicationError } = require('../errors/applicationError');
 const { CLIENT_IDS } = require('../security/clientPolicy');
 
@@ -21,6 +26,13 @@ const linkRequired = () =>
 const forbidden = () => applicationError('FORBIDDEN', 'This account cannot use LINE sign-in');
 const conflict = () =>
   applicationError('CONFLICT', 'This LINE account already has a NetZero account');
+// Marks a lost race on a stale link: the winner's account is signed in to instead.
+const RACE_LOST = 'LINE_LINK_RACE_LOST';
+const raceLost = () =>
+  Object.assign(new Error('Another request linked this LINE id first'), {
+    code: RACE_LOST
+  });
+const NO_NOTICE = Object.freeze({ connected: async () => {} });
 
 // 'none' (no link), 'stale' (inactive account or changed credentials: treated as unlinked and
 // replaced by the next link), 'admin' (current link, but admins may not use LINE) or 'live'.
@@ -42,9 +54,10 @@ function displayName(name) {
   return trimmed ? Array.from(trimmed).slice(0, MAX_NAME).join('') : DEFAULT_NAME;
 }
 
-// LINE sign-in, automatic buyer accounts and the link check used by refresh (design 6.4, 7.2).
-// Account writes run on the main pool; the LINE call is never made inside a transaction.
-// Lock order: the link row, then the user row.
+// LINE sign-in, automatic buyer accounts and the link check used by refresh (design 6.4, 7.2);
+// connect, undo, unlink and link status come from LineLinkService. Account writes run on the
+// main pool; the LINE call is never made inside a transaction.
+// Lock order: the link row, then the user rows (lower id first), then reservations.
 function createLineAccountService({
   login,
   breaker,
@@ -52,11 +65,35 @@ function createLineAccountService({
   withTransaction = mainTransaction,
   users = User,
   links = LineAccountLink,
+  reservations = ProductReservation,
+  authSessions = AuthSession,
+  changes = LineLinkChange,
+  communityAccess = CommunityAccessService,
+  notifier = NO_NOTICE,
+  logger = console,
   clock = () => Math.floor(Date.now() / 1000),
   passwordHasher = bcrypt,
   bcryptRounds = config.auth.bcryptSaltRounds
 } = {}) {
   const sessionService = () => sessions || getSessionService();
+
+  // Logs only an error code: never ids, tokens or addresses.
+  function logError(message, error) {
+    try {
+      logger.error(message, { code: typeof error?.code === 'string' ? error.code : 'UNKNOWN' });
+    } catch {
+      // A failing logger must not change the outcome.
+    }
+  }
+
+  // A failure to record breaker health must not mask the verification outcome.
+  async function record(ticket, failed) {
+    try {
+      await breaker.record(ticket, failed);
+    } catch (error) {
+      logError('LINE login breaker record failed', error);
+    }
+  }
 
   async function verify(idToken) {
     const ticket = await breaker.permit();
@@ -64,7 +101,7 @@ function createLineAccountService({
     try {
       identity = await login.verifyIdToken(idToken);
     } catch (error) {
-      await breaker.record(ticket, error?.code === 'PROVIDER_UNAVAILABLE');
+      await record(ticket, error?.code === 'PROVIDER_UNAVAILABLE');
       if (PASS_THROUGH.has(error?.code)) throw error;
       if (REFUSED.has(error?.code)) {
         throw applicationError('INVALID_GRANT', 'LINE sign-in could not be verified', {
@@ -73,7 +110,7 @@ function createLineAccountService({
       }
       throw error;
     }
-    await breaker.record(ticket, false);
+    await record(ticket, false);
     return identity;
   }
 
@@ -119,9 +156,19 @@ function createLineAccountService({
     return signInVerified(lineUserId);
   }
 
+  // A cheap read before the password hash, so a refused call does not cost a bcrypt hash.
+  async function hasCurrentLink(lineUserId) {
+    return withTransaction(async (tx) => {
+      const link = await links.findByLineUserId(lineUserId, { tx });
+      const user = link && (await users.findById(link.userId, { tx, authState: true }));
+      return ['live', 'admin'].includes(classify(link, user));
+    });
+  }
+
   async function createAutomaticAccount({ idToken }) {
     const identity = await verify(idToken);
     const { lineUserId } = identity;
+    if (await hasCurrentLink(lineUserId)) throw conflict();
     // The password is random and thrown away, so the account can never sign in with one.
     const passwordHash = await passwordHasher.hash(
       crypto.randomBytes(32).toString('hex'),
@@ -136,7 +183,9 @@ function createLineAccountService({
         const stale = seen && (await links.findByLineUserId(lineUserId, { tx, lock: true }));
         if (stale) {
           const owner = await users.lockAuthState({ userId: stale.userId, tx });
-          if (classify(stale, owner) !== 'stale') throw conflict();
+          if (classify(stale, owner) !== 'stale') {
+            throw stale.userId === seen.userId ? conflict() : raceLost();
+          }
         }
         const userId = await users.insert(
           {
@@ -166,7 +215,7 @@ function createLineAccountService({
     } catch (error) {
       // Another request linked this LINE id first; this transaction rolled back, so no account
       // was left behind. Sign in to the winner's account instead.
-      if (error?.code !== 'ER_DUP_ENTRY') throw error;
+      if (error?.code !== 'ER_DUP_ENTRY' && error?.code !== RACE_LOST) throw error;
       return signInVerified(lineUserId);
     }
   }
@@ -183,7 +232,30 @@ function createLineAccountService({
     }
   }
 
-  return Object.freeze({ resolveLinkedUser, signIn, createAutomaticAccount, checkRefresh });
+  const linking = createLineLinkService({
+    verify,
+    classify,
+    sessionService,
+    logError,
+    withTransaction,
+    users,
+    links,
+    reservations,
+    authSessions,
+    changes,
+    communityAccess,
+    notifier,
+    clock,
+    passwordHasher
+  });
+
+  return Object.freeze({
+    resolveLinkedUser,
+    signIn,
+    createAutomaticAccount,
+    checkRefresh,
+    ...linking
+  });
 }
 
-module.exports = { createLineAccountService };
+module.exports = { createLineAccountService, maskAccount };

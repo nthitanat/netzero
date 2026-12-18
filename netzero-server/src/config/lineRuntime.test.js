@@ -395,9 +395,13 @@ test('the runtime wires the LINE account service to the login breaker', async ()
   const { runtime, module } = await boot();
   expect(Object.keys(runtime.accounts).sort()).toEqual([
     'checkRefresh',
+    'connect',
     'createAutomaticAccount',
+    'readStatus',
     'resolveLinkedUser',
-    'signIn'
+    'signIn',
+    'undo',
+    'unlink'
   ]);
   expect(Object.isFrozen(runtime.accounts)).toBe(true);
   // checkLineRefresh reaches the real service: a live link on the caller's transaction is true.

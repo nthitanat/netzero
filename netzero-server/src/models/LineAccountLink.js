@@ -22,10 +22,11 @@ async function findByLineUserId(lineUserId, { tx, lock = false } = {}) {
   );
   return map(rows[0]);
 }
-async function findByUserId(userId, { tx } = {}) {
-  const [rows] = await connection(tx).execute('SELECT * FROM line_account_links WHERE user_id=?', [
-    userId
-  ]);
+async function findByUserId(userId, { tx, lock = false } = {}) {
+  const [rows] = await connection(tx).execute(
+    'SELECT * FROM line_account_links WHERE user_id=?' + (lock ? ' FOR UPDATE' : ''),
+    [userId]
+  );
   return map(rows[0]);
 }
 async function insert({ lineUserId, userId, isLineOnly, credentialGeneration, linkedAt }, { tx }) {

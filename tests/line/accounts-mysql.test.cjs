@@ -204,6 +204,34 @@ test(
       sub.diagnostic('race outcomes ' + JSON.stringify(outcomes));
     });
 
+    await t.test('concurrent account creation on a stale link yields one account', async (sub) => {
+      const outcomes = { bothSessions: 0, conflict: 0 };
+      for (let round = 0; round < 6; round += 1) {
+        const id = lineId();
+        const first = await accounts.createAutomaticAccount({ idToken: `good:${id}:First` });
+        await pool.query('UPDATE users SET isActive = FALSE WHERE id = ?', [first.user.userId]);
+        const usersBefore = await userCount();
+        const results = await Promise.allSettled([
+          accounts.createAutomaticAccount({ idToken: `good:${id}:Racer` }),
+          accounts.createAutomaticAccount({ idToken: `good:${id}:Racer` })
+        ]);
+        assert.equal(await userCount(), usersBefore + 1, 'exactly one new account, no orphan');
+        const link = await linkFor(id);
+        assert.notEqual(link.userId, first.user.userId);
+        for (const result of results) {
+          if (result.status === 'fulfilled') assert.equal(result.value.user.userId, link.userId);
+          else assert.equal(result.reason.code, 'CONFLICT');
+        }
+        if (results.every((result) => result.status === 'fulfilled')) outcomes.bothSessions += 1;
+        else outcomes.conflict += 1;
+        assert.equal(await liveLineSessions(link.userId), 1);
+      }
+      sub.diagnostic('stale race outcomes ' + JSON.stringify(outcomes));
+      // The loser signs in to the winner's account instead of failing (timing may still let a
+      // loser read the committed link first, which is a genuine conflict).
+      assert.ok(outcomes.bothSessions > 0, 'a lost stale-link race falls through to sign-in');
+    });
+
     await t.test('automatic account cannot log in with any password', async () => {
       const id = lineId();
       const created = await accounts.createAutomaticAccount({ idToken: `good:${id}:` });

@@ -1,10 +1,18 @@
+const crypto = require('node:crypto');
 const { applicationError } = require('../errors/applicationError');
-const { createLineAccountService } = require('./LineAccountService');
+const { createLineAccountService, maskAccount } = require('./LineAccountService');
+const { isProductManager } = require('./CommunityAccessService');
 
 const LINE_ID = 'U' + '0123456789abcdef'.repeat(2);
 const NOW = 1800000000;
 
-function setup({ links = [], users = [], identity = {} } = {}) {
+function setup({
+  links = [],
+  users = [],
+  identity = {},
+  sessionCreatedAt = NOW - 60,
+  reservations = []
+} = {}) {
   const events = [];
   const tx = { execute: jest.fn() };
   const linkRows = new Map(links.map((link) => [link.lineUserId, { ...link }]));
@@ -28,6 +36,10 @@ function setup({ links = [], users = [], identity = {} } = {}) {
       if (!linkRows.has(link.lineUserId)) return false;
       linkRows.set(link.lineUserId, { ...link });
       return true;
+    }),
+    remove: jest.fn(async ({ lineUserId }) => {
+      events.push('links.remove');
+      return linkRows.delete(lineUserId);
     })
   };
   const userModel = {
@@ -44,8 +56,64 @@ function setup({ links = [], users = [], identity = {} } = {}) {
       const userId = nextUserId++;
       userRows.set(userId, { ...user, userId, isActive: true, credentialGeneration: 0 });
       return userId;
+    }),
+    deactivate: jest.fn(async (userId) => {
+      events.push('users.deactivate');
+      userRows.get(userId).isActive = false;
+      return true;
+    }),
+    reactivate: jest.fn(async (userId) => {
+      events.push('users.reactivate');
+      userRows.get(userId).isActive = true;
+      return true;
     })
   };
+  const reservationRows = reservations.map((row) => ({ ...row }));
+  const reservationModel = {
+    listIdsForCustomer: jest.fn(async (customerId) => {
+      events.push('reservations.list');
+      return reservationRows
+        .filter((row) => row.customerId === customerId)
+        .map(({ reservationId, product }) => ({ reservationId, product }));
+    }),
+    moveCustomer: jest.fn(async ({ reservationIds, fromUserId, toUserId }) => {
+      events.push('reservations.move');
+      let moved = 0;
+      for (const row of reservationRows) {
+        if (row.customerId === fromUserId && reservationIds.includes(row.reservationId)) {
+          row.customerId = toUserId;
+          moved += 1;
+        }
+      }
+      return moved;
+    })
+  };
+  const authSessions = {
+    findCreatedAt: jest.fn(async () => sessionCreatedAt)
+  };
+  const changeRows = [];
+  const changes = {
+    insert: jest.fn(async (change) => {
+      events.push('changes.insert');
+      changeRows.push({ undoneAt: null, ...change });
+    }),
+    findById: jest.fn(async (id) => changeRows.find((row) => row.id === id) || null),
+    findNewestByLineUserId: jest.fn(
+      async (lineUserId) => changeRows.filter((row) => row.lineUserId === lineUserId).at(-1) || null
+    ),
+    markUndone: jest.fn(async ({ id, undoneAt }) => {
+      const row = changeRows.find((entry) => entry.id === id && entry.undoneAt === null);
+      if (!row) return false;
+      row.undoneAt = undoneAt;
+      return true;
+    })
+  };
+  const communityAccess = {
+    listHeadCommunityIds: jest.fn(async () => new Set()),
+    isProductManager
+  };
+  const notifier = { connected: jest.fn(async () => {}) };
+  const logger = { error: jest.fn(), warn: jest.fn() };
   const sessions = {
     revokeClientSessions: jest.fn(async () => {
       events.push('sessions.revoke');
@@ -82,7 +150,10 @@ function setup({ links = [], users = [], identity = {} } = {}) {
     events.push('tx.begin');
     return fn(tx);
   });
-  const passwordHasher = { hash: jest.fn(async (value, rounds) => `hash(${rounds}):${value}`) };
+  const passwordHasher = {
+    hash: jest.fn(async (value, rounds) => `hash(${rounds}):${value}`),
+    compare: jest.fn(async (value, hash) => hash === `hash:${value}`)
+  };
   const service = createLineAccountService({
     login,
     breaker,
@@ -90,6 +161,12 @@ function setup({ links = [], users = [], identity = {} } = {}) {
     withTransaction,
     users: userModel,
     links: linkModel,
+    reservations: reservationModel,
+    authSessions,
+    changes,
+    communityAccess,
+    notifier,
+    logger,
     clock: () => NOW,
     passwordHasher,
     bcryptRounds: 4
@@ -107,7 +184,15 @@ function setup({ links = [], users = [], identity = {} } = {}) {
     breaker,
     login,
     withTransaction,
-    passwordHasher
+    passwordHasher,
+    reservations: reservationModel,
+    reservationRows,
+    authSessions,
+    changes,
+    changeRows,
+    communityAccess,
+    notifier,
+    logger
   };
 }
 
@@ -292,7 +377,8 @@ describe('createAutomaticAccount', () => {
       expectedCredentialGeneration: 0,
       tx: fixture.tx
     });
-    expect(fixture.withTransaction).toHaveBeenCalledTimes(1);
+    // The live-link pre-check read, then the account transaction.
+    expect(fixture.withTransaction).toHaveBeenCalledTimes(2);
     expect(fixture.events.indexOf('login.verify')).toBeLessThan(fixture.events.indexOf('tx.begin'));
   });
 
@@ -356,7 +442,8 @@ describe('createAutomaticAccount', () => {
     expect(pair.user.userId).toBe(9);
     expect(fixture.login.verifyIdToken).toHaveBeenCalledTimes(1);
     expect(fixture.breaker.permit).toHaveBeenCalledTimes(1);
-    expect(fixture.withTransaction).toHaveBeenCalledTimes(2);
+    // Pre-check read, the rolled-back account transaction, then sign-in.
+    expect(fixture.withTransaction).toHaveBeenCalledTimes(3);
     expect(fixture.sessions.issue).toHaveBeenCalledTimes(1);
     expect(fixture.sessions.issue).toHaveBeenCalledWith({
       user: { userId: 9 },
@@ -374,7 +461,8 @@ describe('createAutomaticAccount', () => {
     await expect(
       fixture.service.createAutomaticAccount({ idToken: 'token' })
     ).rejects.toMatchObject({ code: 'ER_LOCK_WAIT_TIMEOUT' });
-    expect(fixture.withTransaction).toHaveBeenCalledTimes(1);
+    // Pre-check read and the account transaction; no sign-in fall-through.
+    expect(fixture.withTransaction).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -430,5 +518,224 @@ describe('resolveLinkedUser and checkRefresh', () => {
     await expect(fixture.service.checkRefresh({ userId: 7, tx: fixture.tx })).resolves.toBe(false);
     fixture.users.findById.mockRejectedValueOnce(new Error('connection lost'));
     await expect(fixture.service.checkRefresh({ userId: 7, tx: fixture.tx })).resolves.toBe(false);
+  });
+});
+
+describe('carried sign-in fixes', () => {
+  test('a live link is refused before the password hash is computed', async () => {
+    const fixture = setup({ links: [linkTo(7)], users: [buyer()] });
+    await expect(
+      fixture.service.createAutomaticAccount({ idToken: 'token' })
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(fixture.passwordHasher.hash).not.toHaveBeenCalled();
+  });
+
+  test('a throwing breaker record does not mask the verification outcome', async () => {
+    const recordFailure = () => Object.assign(new Error('health table gone'), { code: 'ER_X' });
+    const passed = setup({ links: [linkTo(7)], users: [buyer()] });
+    passed.breaker.record.mockRejectedValueOnce(recordFailure());
+    await expect(passed.service.signIn({ idToken: 'token' })).resolves.toMatchObject({
+      user: { userId: 7 }
+    });
+    expect(passed.logger.error).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(passed.logger.error.mock.calls)).toContain('ER_X');
+
+    const refused = setup({ links: [linkTo(7)], users: [buyer()] });
+    refused.login.verifyIdToken.mockRejectedValueOnce(applicationError('INVALID_GRANT', 'no'));
+    refused.breaker.record.mockRejectedValueOnce(recordFailure());
+    await expect(refused.service.signIn({ idToken: 'token' })).rejects.toMatchObject({
+      code: 'INVALID_GRANT'
+    });
+    expect(refused.logger.error).toHaveBeenCalledTimes(1);
+  });
+
+  test('a lost race on a stale link falls through to signIn', async () => {
+    const fixture = setup({
+      links: [linkTo(7, { credentialGeneration: 2 })],
+      users: [buyer(), buyer({ userId: 9, credentialGeneration: 0 })]
+    });
+    const winner = linkTo(9, { isLineOnly: true, credentialGeneration: 0 });
+    const stale = linkTo(7, { credentialGeneration: 2 });
+    // Plain reads still see the stale link; the locking read sees the committed winner.
+    fixture.links.findByLineUserId.mockImplementation(async (lineUserId, { lock } = {}) => ({
+      ...(lock ? winner : stale)
+    }));
+    const pair = await fixture.service.createAutomaticAccount({ idToken: 'token' });
+    expect(pair.user.userId).toBe(9);
+    expect(fixture.links.repoint).not.toHaveBeenCalled();
+    expect(fixture.login.verifyIdToken).toHaveBeenCalledTimes(1);
+    expect(fixture.sessions.issue).toHaveBeenCalledTimes(1);
+  });
+});
+
+const AUTOMATIC_ID = 20;
+const webActor = (overrides = {}) => ({
+  userId: 7,
+  role: 'user',
+  client_id: 'netzero-public',
+  sid: 'session-1',
+  credential_generation: 3,
+  ...overrides
+});
+const target = (overrides = {}) =>
+  buyer({ firstName: 'Somchai', email: 'somchai@example.com', ...overrides });
+const automaticSetup = (options = {}) =>
+  setup({
+    links: [linkTo(AUTOMATIC_ID, { isLineOnly: true, credentialGeneration: 0 })],
+    users: [target(), buyer({ userId: AUTOMATIC_ID, credentialGeneration: 0 })],
+    reservations: [
+      { reservationId: 31, customerId: AUTOMATIC_ID, product: { ownerId: 99, communityId: null } }
+    ],
+    ...options
+  });
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+describe('connect', () => {
+  const expectNothingWritten = (fixture) => {
+    expect(fixture.links.insert).not.toHaveBeenCalled();
+    expect(fixture.links.repoint).not.toHaveBeenCalled();
+    expect(fixture.reservations.moveCustomer).not.toHaveBeenCalled();
+    expect(fixture.users.deactivate).not.toHaveBeenCalled();
+    expect(fixture.changes.insert).not.toHaveBeenCalled();
+    expect(fixture.notifier.connected).not.toHaveBeenCalled();
+  };
+
+  test('connect without confirm is refused', async () => {
+    for (const confirm of [undefined, false, 'true', 1]) {
+      const fixture = automaticSetup();
+      await expect(
+        fixture.service.connect({ actor: webActor(), idToken: 'token', confirm })
+      ).rejects.toMatchObject({ code: 'VALIDATION', statusCode: 400 });
+      expect(fixture.login.verifyIdToken).not.toHaveBeenCalled();
+      expectNothingWritten(fixture);
+    }
+  });
+
+  test('connect with a session older than 10 minutes is refused', async () => {
+    for (const sessionCreatedAt of [NOW - 601, null]) {
+      const fixture = automaticSetup({ sessionCreatedAt });
+      await expect(
+        fixture.service.connect({ actor: webActor(), idToken: 'token', confirm: true })
+      ).rejects.toMatchObject({ code: 'REAUTHENTICATION_REQUIRED', statusCode: 401 });
+      expect(fixture.authSessions.findCreatedAt).toHaveBeenCalledWith({
+        sessionId: 'session-1',
+        tx: fixture.tx
+      });
+      expect(fixture.login.verifyIdToken).not.toHaveBeenCalled();
+      expectNothingWritten(fixture);
+    }
+    const fresh = automaticSetup({ sessionCreatedAt: NOW - 600 });
+    await expect(
+      fresh.service.connect({ actor: webActor(), idToken: 'token', confirm: true })
+    ).resolves.toEqual({ linkedAt: NOW, movedReservationCount: 1 });
+  });
+
+  test('connect with an ID token older than 5 minutes is refused', async () => {
+    for (const issuedAt of [NOW - 301, undefined]) {
+      const fixture = automaticSetup({ identity: { issuedAt } });
+      await expect(
+        fixture.service.connect({ actor: webActor(), idToken: 'token', confirm: true })
+      ).rejects.toMatchObject({ code: 'INVALID_GRANT', statusCode: 401 });
+      expectNothingWritten(fixture);
+    }
+    const fresh = automaticSetup({ identity: { issuedAt: NOW - 300 } });
+    await expect(
+      fresh.service.connect({ actor: webActor(), idToken: 'token', confirm: true })
+    ).resolves.toMatchObject({ linkedAt: NOW });
+  });
+
+  test('connect from a LINE session is refused', async () => {
+    for (const clientId of ['netzero-line-liff', 'glocal-web', undefined]) {
+      const fixture = automaticSetup();
+      await expect(
+        fixture.service.connect({
+          actor: webActor({ client_id: clientId }),
+          idToken: 'token',
+          confirm: true
+        })
+      ).rejects.toMatchObject({ code: 'REAUTHENTICATION_REQUIRED' });
+      expect(fixture.login.verifyIdToken).not.toHaveBeenCalled();
+      expectNothingWritten(fixture);
+    }
+  });
+
+  test('connect to an admin is refused', async () => {
+    const byToken = automaticSetup();
+    await expect(
+      byToken.service.connect({
+        actor: webActor({ role: 'admin' }),
+        idToken: 'token',
+        confirm: true
+      })
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', statusCode: 403 });
+    expect(byToken.login.verifyIdToken).not.toHaveBeenCalled();
+    expectNothingWritten(byToken);
+
+    // Promoted after the token was issued: the locked row decides.
+    const byRow = automaticSetup({
+      users: [target({ role: 'admin' }), buyer({ userId: AUTOMATIC_ID, credentialGeneration: 0 })]
+    });
+    await expect(
+      byRow.service.connect({ actor: webActor(), idToken: 'token', confirm: true })
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expectNothingWritten(byRow);
+  });
+
+  test('notice failure does not fail the connect', async () => {
+    for (const failure of ['reject', 'throw']) {
+      const fixture = automaticSetup();
+      fixture.notifier.connected.mockImplementation((notice) => {
+        fixture.events.push('notifier.connected');
+        const error = Object.assign(new Error(`push for ${notice.lineUserId}`), {
+          code: 'PROVIDER_UNAVAILABLE'
+        });
+        if (failure === 'throw') throw error;
+        return Promise.reject(error);
+      });
+      await expect(
+        fixture.service.connect({ actor: webActor(), idToken: 'token', confirm: true })
+      ).resolves.toEqual({ linkedAt: NOW, movedReservationCount: 1 });
+      await flush();
+      const [notice] = fixture.notifier.connected.mock.calls[0];
+      expect(notice).toEqual({
+        lineUserId: LINE_ID,
+        undoId: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+        maskedAccount: 'Somchai (s***@example.com)'
+      });
+      const [change] = fixture.changeRows;
+      expect(change.id).toBe(crypto.createHash('sha256').update(notice.undoId).digest('hex'));
+      expect(change).toMatchObject({
+        lineUserId: LINE_ID,
+        fromUserId: AUTOMATIC_ID,
+        toUserId: 7,
+        movedReservationIds: [31],
+        createdAt: NOW,
+        expiresAt: NOW + 604800
+      });
+      expect(fixture.events.indexOf('notifier.connected')).toBeGreaterThan(
+        fixture.events.indexOf('changes.insert')
+      );
+      expect(fixture.logger.error).toHaveBeenCalledTimes(1);
+      const logged = JSON.stringify(fixture.logger.error.mock.calls);
+      expect(logged).toContain('PROVIDER_UNAVAILABLE');
+      for (const secret of [LINE_ID, notice.undoId, 'somchai@example.com']) {
+        expect(logged).not.toContain(secret);
+      }
+    }
+  });
+
+  test('masked account never contains the full email', () => {
+    expect(maskAccount({ firstName: 'Somchai', email: 'somchai@example.com' })).toBe(
+      'Somchai (s***@example.com)'
+    );
+    for (const email of ['ab@example.com', 'x@y.co', 'long.name+tag@mail.example.org']) {
+      const masked = maskAccount({ firstName: 'Anna', email });
+      expect(masked).not.toContain(email);
+      const local = email.split('@')[0];
+      if (local.length > 1) expect(masked).not.toContain(local);
+      expect(masked).toBe(`Anna (${email[0]}***@${email.split('@')[1]})`);
+    }
+    expect(maskAccount({ firstName: '', email: 'somchai@example.com' })).toBe('s***@example.com');
+    expect(maskAccount({ firstName: 'Somchai', email: 'not-an-email' })).toBe('Somchai (***)');
   });
 });

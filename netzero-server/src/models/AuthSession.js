@@ -71,4 +71,20 @@ async function revokeForUserClient({ userId, clientId, now, tx }) {
   );
   return result.affectedRows;
 }
-module.exports = { insert, findForUpdate, revoke, advanceIdle, revokeForUser, revokeForUserClient };
+// When an unrevoked session was created (epoch seconds), or null.
+async function findCreatedAt({ sessionId, tx }) {
+  const [rows] = await connection(tx).execute(
+    'SELECT created_at FROM auth_sessions WHERE id=? AND revoked_at IS NULL',
+    [sessionId]
+  );
+  return rows[0] ? Number(rows[0].created_at) : null;
+}
+module.exports = {
+  insert,
+  findForUpdate,
+  findCreatedAt,
+  revoke,
+  advanceIdle,
+  revokeForUser,
+  revokeForUserClient
+};

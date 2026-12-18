@@ -23,7 +23,6 @@
   {"file": "netzero-server/src/models/IdentityLink.js", "rule": "format", "detail": "2ea3ee5e37906ed22cd473f36f7cb8c5b0a887d3a1adf433ce7ec9314954df0d", "wave": 4},
   {"file": "netzero-server/src/models/IdentityLink.js", "rule": "layer-dependency", "detail": "src/security/handoffProof.js", "wave": 4},
   {"file": "netzero-server/src/models/RefreshToken.js", "rule": "format", "detail": "371ee49cf15f1619690b963f0aba10a77b88a062fbcf6010be8eba2256acb3b8", "wave": 4},
-  {"file": "netzero-server/src/models/User.js", "rule": "format", "detail": "7bb17f997be8ef0278f0f6d61cbbe1fb1e5fe0eea47127eeb77095d83559c4bb", "wave": 4},
   {"file": "netzero-server/src/models/UserEvent.js", "rule": "format", "detail": "0b2c5a1aa8f8d3d21d1e1e00e485e8fee8b02a74641af81b6ced6bad177b9d86", "wave": 3},
   {"file": "netzero-server/src/models/survey/Answer.js", "rule": "format", "detail": "b12fe31f1ca91b76986e91d08eaf6e0981e8e1e68c8937a9fafbfad5f6490cf6", "wave": 5},
   {"file": "netzero-server/src/models/survey/Question.js", "rule": "format", "detail": "8777b500068f94fda2555336a7c881678f5c2c64949f666b7adaa5991099d2c1", "wave": 5},

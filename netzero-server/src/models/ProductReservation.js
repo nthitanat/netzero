@@ -197,6 +197,32 @@ async function deleteById(reservationId, { tx }) {
   return result.affectedRows > 0;
 }
 
+// The customer's reservations, locked, each with the owner and community of its product (the
+// LINE connect move checks these against the account they move to).
+async function listIdsForCustomer(customerId, { tx }) {
+  const [rows] = await tx.execute(
+    `SELECT pr.reservation_id, p.user_id AS product_owner_id, p.community_id AS product_community_id
+     FROM product_reservations pr JOIN products p ON pr.product_id = p.id
+     WHERE pr.user_id = ? ORDER BY pr.reservation_id FOR UPDATE OF pr`,
+    [customerId]
+  );
+  return rows.map((row) => ({
+    reservationId: row.reservation_id,
+    product: { ownerId: row.product_owner_id, communityId: row.product_community_id ?? null }
+  }));
+}
+
+// Moves only the listed reservations that still belong to fromUserId. Returns how many moved.
+async function moveCustomer({ reservationIds, fromUserId, toUserId }, { tx }) {
+  if (!Array.isArray(reservationIds) || reservationIds.length === 0) return 0;
+  const [result] = await tx.execute(
+    `UPDATE product_reservations SET user_id = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE user_id = ? AND reservation_id IN (${reservationIds.map(() => '?').join(', ')})`,
+    [toUserId, fromUserId, ...reservationIds]
+  );
+  return result.affectedRows;
+}
+
 async function getManagedStats({ userId }, { tx } = {}) {
   const database = tx || pool;
   const managed = CommunityMember.managedProductCondition({ alias: 'p', userId });
@@ -229,5 +255,7 @@ module.exports = {
   updateFields,
   transitionPending,
   deleteById,
+  listIdsForCustomer,
+  moveCustomer,
   getManagedStats
 };
