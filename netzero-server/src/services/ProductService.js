@@ -109,12 +109,34 @@ async function lockProductForWrite({ productId, actor }, { tx }) {
   return product;
 }
 
+// The stored values overlaid with the update must satisfy the price-on-request rule.
+function assertPriceRule({ current, updates }) {
+  if (updates.priceOnRequest === undefined && updates.price === undefined) return;
+  const merged = { ...current, ...updates };
+  const price = Number(merged.price);
+  if (merged.priceOnRequest && price !== 0) {
+    throw applicationError('VALIDATION', 'A product with price on request must have price 0');
+  }
+  if (
+    current.priceOnRequest &&
+    updates.priceOnRequest === false &&
+    merged.type !== 'willing' &&
+    !(price > 0)
+  ) {
+    throw applicationError(
+      'VALIDATION',
+      'A price above 0 is required when price on request is turned off'
+    );
+  }
+}
+
 async function updateProduct({ actor, productId, updates }, context) {
   return withProductDatabaseWork(
     {
       kind: 'write',
       async operation(tx) {
         const current = await lockProductForWrite({ productId, actor }, { tx });
+        assertPriceRule({ current, updates });
         const isChangingCommunity =
           updates.communityId !== undefined && updates.communityId !== current.communityId;
         if (isChangingCommunity && updates.communityId !== null) {

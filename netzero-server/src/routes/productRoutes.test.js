@@ -121,6 +121,134 @@ test('create refuses a negative price for willing', async () => {
   expect(ProductService.createProduct).not.toHaveBeenCalled();
 });
 
+const priceOnRequestBody = (overrides) =>
+  createBody({
+    category: 'herb',
+    price_on_request: true,
+    price: 0,
+    price_note_th: 'สอบถาม',
+    unit_th: 'กิโลกรัม',
+    materials_th: 'ขิง',
+    certifications: [' Organic Thailand '],
+    ...overrides
+  });
+
+test('create accepts the new fields and returns them', async () => {
+  ProductService.createProduct.mockResolvedValue({
+    ...product,
+    category: 'herb',
+    price: '0.00',
+    priceOnRequest: true,
+    priceNoteTh: 'สอบถาม',
+    unitTh: 'กิโลกรัม',
+    materialsTh: 'ขิง',
+    certifications: ['Organic Thailand']
+  });
+  const response = await request(app).post('/api/v1/products').send(priceOnRequestBody());
+  expect(response.status).toBe(201);
+  expect(ProductService.createProduct.mock.calls[0][0].data).toMatchObject({
+    category: 'herb',
+    priceOnRequest: true,
+    price: 0,
+    priceNoteTh: 'สอบถาม',
+    unitTh: 'กิโลกรัม',
+    materialsTh: 'ขิง',
+    certifications: ['Organic Thailand']
+  });
+  expect(response.body.data).toMatchObject({
+    category: 'herb',
+    price_on_request: true,
+    price_note_th: 'สอบถาม',
+    unit_th: 'กิโลกรัม',
+    materials_th: 'ขิง',
+    certifications: ['Organic Thailand']
+  });
+});
+
+test('a product row without the new values serializes safe defaults', async () => {
+  ProductService.getProductById.mockResolvedValue(product);
+  const response = await request(app).get('/api/v1/products/2');
+  expect(response.body.data).toMatchObject({
+    price_on_request: false,
+    price_note_th: null,
+    unit_th: null,
+    materials_th: null,
+    certifications: []
+  });
+});
+
+test('create refuses a category outside the 7 codes', async () => {
+  const response = await request(app)
+    .post('/api/v1/products')
+    .send(createBody({ category: 'ผักผลไม้' }));
+  expect(response.status).toBe(400);
+  expect(ProductService.createProduct).not.toHaveBeenCalled();
+});
+
+test('update refuses a category outside the 7 codes', async () => {
+  const response = await request(app).put('/api/v1/products/2').send({ category: 'vegetable' });
+  expect(response.status).toBe(400);
+});
+
+test('price on request needs price 0', async () => {
+  const response = await request(app)
+    .post('/api/v1/products')
+    .send(priceOnRequestBody({ price: 50 }));
+  expect(response.status).toBe(400);
+  expect(ProductService.createProduct).not.toHaveBeenCalled();
+});
+
+test('create refuses invalid certifications and over-long notes', async () => {
+  for (const overrides of [
+    { certifications: Array.from({ length: 21 }, (_, index) => `c${index}`) },
+    { certifications: ['   '] },
+    { certifications: ['x'.repeat(101)] },
+    { price_note_th: 'x'.repeat(256) },
+    { unit_th: 'x'.repeat(101) },
+    { materials_th: 'x'.repeat(5001) }
+  ]) {
+    const response = await request(app)
+      .post('/api/v1/products')
+      .send(priceOnRequestBody(overrides));
+    expect(response.status).toBe(400);
+  }
+  expect(ProductService.createProduct).not.toHaveBeenCalled();
+});
+
+test('empty Thai text is stored as null', async () => {
+  ProductService.createProduct.mockResolvedValue(product);
+  const response = await request(app)
+    .post('/api/v1/products')
+    .send(createBody({ price_note_th: '', unit_th: '  ', materials_th: null }));
+  expect(response.status).toBe(201);
+  expect(ProductService.createProduct.mock.calls[0][0].data).toMatchObject({
+    priceNoteTh: null,
+    unitTh: null,
+    materialsTh: null
+  });
+});
+
+test('an unknown category filter returns no products', async () => {
+  ProductService.listProducts.mockResolvedValue([]);
+  const response = await request(app).get(
+    '/api/v1/products?category=' + encodeURIComponent('ผักผลไม้')
+  );
+  expect(response.status).toBe(200);
+  expect(response.body.data).toEqual([]);
+  expect(ProductService.listProducts.mock.calls[0][0].filters.category).toBe('ผักผลไม้');
+});
+
+test('filter-options returns codes', async () => {
+  ProductService.listProductFilterOptions.mockResolvedValue({
+    categories: ['fruit-vegetable', 'herb'],
+    hasMoreCategories: false,
+    regions: []
+  });
+  const response = await request(app).get('/api/v1/products/filter-options');
+  expect(response.status).toBe(200);
+  expect(response.body.data.categories).toEqual(['fruit-vegetable', 'herb']);
+});
+
 test('absent product images have null URLs', async () => {
   ProductService.getProductById.mockResolvedValue({ ...product, images: [] });
   const response = await request(app).get('/api/v1/products/2');

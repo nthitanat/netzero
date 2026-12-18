@@ -112,6 +112,86 @@ test('stock cannot be reduced below assigned units', async () => {
   expect(Product.updateById).not.toHaveBeenCalled();
 });
 
+describe('price on request on update', () => {
+  const stored = (overrides) => ({
+    ...product,
+    type: 'market',
+    price: '0.00',
+    priceOnRequest: true,
+    ...overrides
+  });
+
+  test('turning price on request off needs a price above 0', async () => {
+    Product.findById.mockResolvedValue(stored());
+    await expect(
+      Service.updateProduct({ actor, productId: 2, updates: { priceOnRequest: false } })
+    ).rejects.toMatchObject({ code: 'VALIDATION', statusCode: 400 });
+    await expect(
+      Service.updateProduct({
+        actor,
+        productId: 2,
+        updates: { priceOnRequest: false, price: 0 }
+      })
+    ).rejects.toMatchObject({ code: 'VALIDATION' });
+    expect(Product.updateById).not.toHaveBeenCalled();
+  });
+
+  test('turning it off with a price above 0 is saved', async () => {
+    Product.findById.mockResolvedValue(stored());
+    await Service.updateProduct({
+      actor,
+      productId: 2,
+      updates: { priceOnRequest: false, price: 25 }
+    });
+    expect(Product.updateById).toHaveBeenCalledWith(
+      expect.objectContaining({ updates: { priceOnRequest: false, price: 25 } }),
+      { tx }
+    );
+  });
+
+  test('a free willing product may leave price on request at 0', async () => {
+    Product.findById.mockResolvedValue(stored({ type: 'willing' }));
+    await Service.updateProduct({ actor, productId: 2, updates: { priceOnRequest: false } });
+    expect(Product.updateById).toHaveBeenCalled();
+  });
+
+  test('type and price in the same request count', async () => {
+    Product.findById.mockResolvedValue(stored());
+    await Service.updateProduct({
+      actor,
+      productId: 2,
+      updates: { priceOnRequest: false, type: 'willing' }
+    });
+    expect(Product.updateById).toHaveBeenCalledTimes(1);
+  });
+
+  test('turning price on request on needs price 0 in the merged result', async () => {
+    Product.findById.mockResolvedValue(stored({ priceOnRequest: false, price: '40.00' }));
+    await expect(
+      Service.updateProduct({ actor, productId: 2, updates: { priceOnRequest: true } })
+    ).rejects.toMatchObject({ code: 'VALIDATION' });
+    await Service.updateProduct({
+      actor,
+      productId: 2,
+      updates: { priceOnRequest: true, price: 0 }
+    });
+    expect(Product.updateById).toHaveBeenCalledTimes(1);
+  });
+
+  test('a price on a price-on-request product must stay 0', async () => {
+    Product.findById.mockResolvedValue(stored());
+    await expect(
+      Service.updateProduct({ actor, productId: 2, updates: { price: 10 } })
+    ).rejects.toMatchObject({ code: 'VALIDATION' });
+  });
+
+  test('other updates keep today\'s rules', async () => {
+    Product.findById.mockResolvedValue(stored({ priceOnRequest: false, price: '40.00' }));
+    await Service.updateProduct({ actor, productId: 2, updates: { price: 0 } });
+    expect(Product.updateById).toHaveBeenCalledTimes(1);
+  });
+});
+
 test('upload by non-owner discards staged file', async () => {
   const files = [{ path: '/tmp/staged.png' }];
   await expect(

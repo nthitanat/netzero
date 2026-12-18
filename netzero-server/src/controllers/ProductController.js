@@ -33,9 +33,16 @@ function serializeProduct(product) {
     user_id: product.ownerId,
     owner: product.owner,
     community_id: product.communityId ?? null,
-    community: serializeCommunityRef(product.community)
+    community: serializeCommunityRef(product.community),
+    price_on_request: product.priceOnRequest ?? false,
+    price_note_th: product.priceNoteTh ?? null,
+    unit_th: product.unitTh ?? null,
+    materials_th: product.materialsTh ?? null,
+    certifications: product.certifications ?? []
   };
 }
+
+const NULLABLE_TEXT_FIELDS = new Set(['priceNoteTh', 'unitTh', 'materialsTh']);
 
 function mapProductInput(body) {
   const fields = {
@@ -49,12 +56,20 @@ function mapProductInput(body) {
     coordinate: 'coordinate',
     stock_quantity: 'stockQuantity',
     isRecommend: 'isRecommended',
-    community_id: 'communityId'
+    community_id: 'communityId',
+    price_on_request: 'priceOnRequest',
+    price_note_th: 'priceNoteTh',
+    unit_th: 'unitTh',
+    materials_th: 'materialsTh',
+    certifications: 'certifications'
   };
   return Object.fromEntries(
     Object.entries(fields)
       .filter(([apiName]) => body[apiName] !== undefined)
-      .map(([apiName, domainName]) => [domainName, body[apiName]])
+      .map(([apiName, domainName]) => [
+        domainName,
+        NULLABLE_TEXT_FIELDS.has(domainName) && body[apiName] === '' ? null : body[apiName]
+      ])
   );
 }
 

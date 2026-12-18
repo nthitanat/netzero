@@ -1,5 +1,10 @@
 const { pool } = require('../config/database');
 
+function parseCertifications(value) {
+  if (value === null || value === undefined) return [];
+  return typeof value === 'string' ? JSON.parse(value) : value;
+}
+
 function mapProduct(row) {
   return {
     productId: row.id,
@@ -22,6 +27,11 @@ function mapProduct(row) {
       lastName: row.lastName,
       email: row.owner_email
     },
+    priceOnRequest: Boolean(row.price_on_request),
+    priceNoteTh: row.price_note_th ?? null,
+    unitTh: row.unit_th ?? null,
+    materialsTh: row.materials_th ?? null,
+    certifications: parseCertifications(row.certifications),
     communityId: row.community_id ?? null,
     community: row.community_id
       ? {
@@ -43,7 +53,8 @@ async function findProductById(productId, { tx } = {}) {
       p.unassigned_stock_quantity, p.isRecommend, p.user_id,
       p.created_at, p.updated_at, u.firstName, u.lastName,
       u.email AS owner_email, p.community_id, c.slug AS community_slug,
-      c.name_th AS community_name_th, c.name_en AS community_name_en
+      c.name_th AS community_name_th, c.name_en AS community_name_en,
+      p.price_on_request, p.price_note_th, p.unit_th, p.materials_th, p.certifications
     FROM products p LEFT JOIN users u ON p.user_id = u.id
       LEFT JOIN communities c ON c.id = p.community_id
     WHERE p.id = ?

@@ -2,6 +2,7 @@ const Joi = require('joi');
 const config = require('../config/env');
 const { GLOCAL_CATEGORIES } = require('../utils/glocalCatalog');
 const { imageVersionQuery } = require('../utils/imageVersionQuery');
+const { PRODUCT_CATEGORIES } = require('../utils/productCategories');
 
 const MAX_PAGE_SIZE = config.pagination.maxPageSize;
 const PRODUCT_TYPES = Object.freeze(['market', 'willing', 'barter']);
@@ -55,22 +56,31 @@ const productFields = {
   title: Joi.string().trim().min(1).max(255),
   description: Joi.string().allow('', null),
   price: Joi.number().min(0),
-  category: Joi.string().trim().min(1).max(MAX_CATEGORY_LENGTH),
+  category: Joi.string().valid(...PRODUCT_CATEGORIES),
   type: Joi.string().valid(...PRODUCT_TYPES),
   address: Joi.string().allow('', null),
   coordinate: Joi.string().allow('', null),
   stock_quantity: Joi.number().integer().min(0),
   isRecommend: Joi.boolean(),
-  community_id: Joi.number().integer().positive().allow(null)
+  community_id: Joi.number().integer().positive().allow(null),
+  price_on_request: Joi.boolean(),
+  price_note_th: Joi.string().trim().max(255).allow('', null),
+  unit_th: Joi.string().trim().max(100).allow('', null),
+  materials_th: Joi.string().trim().max(5000).allow('', null),
+  certifications: Joi.array().max(20).items(Joi.string().trim().min(1).max(100))
 };
 const createProductBody = Joi.object({
   ...productFields,
   title: productFields.title.required(),
   description: productFields.description.required(),
-  price: Joi.when('type', {
-    is: 'willing',
-    then: Joi.number().min(0).required(),
-    otherwise: Joi.number().positive().required()
+  price: Joi.when('price_on_request', {
+    is: true,
+    then: Joi.number().valid(0).required(),
+    otherwise: Joi.when('type', {
+      is: 'willing',
+      then: Joi.number().min(0).required(),
+      otherwise: Joi.number().positive().required()
+    })
   }),
   category: productFields.category.required(),
   type: productFields.type.required()

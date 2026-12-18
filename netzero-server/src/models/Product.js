@@ -7,7 +7,8 @@ const PRODUCT_COLUMNS = `
   p.unassigned_stock_quantity, p.isRecommend, p.user_id,
   p.created_at, p.updated_at, u.firstName, u.lastName,
   u.email AS owner_email, p.community_id, c.slug AS community_slug,
-  c.name_th AS community_name_th, c.name_en AS community_name_en
+  c.name_th AS community_name_th, c.name_en AS community_name_en,
+  p.price_on_request, p.price_note_th, p.unit_th, p.materials_th, p.certifications
 `;
 const PRODUCT_JOINS = `FROM products p LEFT JOIN users u ON p.user_id = u.id
   LEFT JOIN communities c ON c.id = p.community_id`;
@@ -23,8 +24,19 @@ const UPDATE_COLUMNS = Object.freeze({
   stockQuantity: 'stock_quantity',
   unassignedStockQuantity: 'unassigned_stock_quantity',
   isRecommended: 'isRecommend',
-  communityId: 'community_id'
+  communityId: 'community_id',
+  priceOnRequest: 'price_on_request',
+  priceNoteTh: 'price_note_th',
+  unitTh: 'unit_th',
+  materialsTh: 'materials_th',
+  certifications: 'certifications'
 });
+
+// mysql2 returns a JSON column parsed; a driver returning text is parsed here.
+function parseCertifications(value) {
+  if (value === null || value === undefined) return [];
+  return typeof value === 'string' ? JSON.parse(value) : value;
+}
 
 function mapProduct(row) {
   return {
@@ -48,6 +60,11 @@ function mapProduct(row) {
       lastName: row.lastName,
       email: row.owner_email
     },
+    priceOnRequest: Boolean(row.price_on_request),
+    priceNoteTh: row.price_note_th ?? null,
+    unitTh: row.unit_th ?? null,
+    materialsTh: row.materials_th ?? null,
+    certifications: parseCertifications(row.certifications),
     communityId: row.community_id ?? null,
     community: row.community_id
       ? {
@@ -140,8 +157,9 @@ async function insert(product, { tx } = {}) {
     INSERT INTO products (
       project_id, title, description, price, category, type,
       address, coordinate, stock_quantity, unassigned_stock_quantity,
-      isRecommend, user_id, community_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      isRecommend, user_id, community_id, price_on_request,
+      price_note_th, unit_th, materials_th, certifications
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
     [
       product.projectId ?? null,
@@ -156,10 +174,21 @@ async function insert(product, { tx } = {}) {
       product.stockQuantity ?? 0,
       product.isRecommended ? 1 : 0,
       product.ownerId,
-      product.communityId ?? null
+      product.communityId ?? null,
+      product.priceOnRequest ? 1 : 0,
+      product.priceNoteTh ?? null,
+      product.unitTh ?? null,
+      product.materialsTh ?? null,
+      JSON.stringify(product.certifications ?? [])
     ]
   );
   return result.insertId;
+}
+
+function toColumnValue(name, value) {
+  if (name === 'isRecommended' || name === 'priceOnRequest') return value ? 1 : 0;
+  if (name === 'certifications') return JSON.stringify(value ?? []);
+  return value;
 }
 
 async function updateById({ productId, ownerId, updates }, { tx } = {}) {
@@ -167,9 +196,7 @@ async function updateById({ productId, ownerId, updates }, { tx } = {}) {
   const fields = Object.entries(updates).filter(([name]) => UPDATE_COLUMNS[name]);
   if (fields.length === 0) return false;
   const assignments = fields.map(([name]) => `${UPDATE_COLUMNS[name]} = ?`).join(', ');
-  const values = fields.map(([name, value]) =>
-    name === 'isRecommended' ? (value ? 1 : 0) : value
-  );
+  const values = fields.map(([name, value]) => toColumnValue(name, value));
   const [result] = await database.execute(
     `
     UPDATE products SET ${assignments}, updated_at = CURRENT_TIMESTAMP
