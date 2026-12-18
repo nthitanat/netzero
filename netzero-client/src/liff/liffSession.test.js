@@ -100,14 +100,28 @@ test('a rejected read re-signs in once and is sent again with the new session', 
   expect(liff.server.count(SESSION)).toBe(2);
 });
 
-test('a rejected write re-signs in once but is not resent', async () => {
+test('a write refused for sign-in renews by refresh first, without LINE sign-in, and is not resent', async () => {
   const liff = setup({ [SESSION]: sessions(pair('first', 5000), pair('second', 5000)),
-    ['POST ' + RESERVATIONS]: ({ auth }) => (auth === 'Bearer second-access' ? ok({ id: 1 }) : [401, {}]) });
+    [REFRESH]: ({ body }) => (body.refreshToken === 'first-refresh' ? ok(pair('next', 5000)) : [401, {}]),
+    ['POST ' + RESERVATIONS]: ({ auth }) => (auth === 'Bearer next-access' ? ok({ id: 1 }) : [401, {}]) });
   await liff.signInWithLine();
   await expect(liff.http.post(RESERVATIONS, { productId: 1 })).rejects.toMatchObject({ response: { status: 401 } });
   expect(liff.server.count('POST ' + RESERVATIONS)).toBe(1);
-  expect(liff.server.count(SESSION)).toBe(2);
+  expect(liff.server.count(REFRESH)).toBe(1);
+  expect(liff.server.count(SESSION)).toBe(1);
   await expect(liff.http.post(RESERVATIONS, { productId: 1 })).resolves.toMatchObject({ data: { data: { id: 1 } } });
+  expect(liff.server.count('POST ' + RESERVATIONS)).toBe(2);
+});
+
+test('a refused write falls back to one LINE sign-in only when refresh fails, and is not resent', async () => {
+  const liff = setup({ [SESSION]: sessions(pair('first', 5000), pair('second', 5000)),
+    [REFRESH]: () => [401, { code: 'REAUTHENTICATION_REQUIRED' }],
+    ['POST ' + RESERVATIONS]: ({ auth }) => (auth === 'Bearer second-access' ? ok({ id: 1 }) : [401, {}]) });
+  await liff.signInWithLine();
+  await expect(liff.http.post(RESERVATIONS, { productId: 1 })).rejects.toMatchObject({ response: { status: 401 } });
+  expect(liff.server.calls.map(call => call.key)).toEqual([SESSION, 'POST ' + RESERVATIONS, REFRESH, SESSION]);
+  await expect(liff.http.post(RESERVATIONS, { productId: 1 })).resolves.toMatchObject({ data: { data: { id: 1 } } });
+  expect(liff.server.count('POST ' + RESERVATIONS)).toBe(2);
 });
 
 test('429 AUTH_OVERLOADED is never retried and says to wait', async () => {

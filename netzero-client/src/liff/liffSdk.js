@@ -1,4 +1,5 @@
 import liff from '@line/liff';
+import { SIGN_IN_UNFINISHED } from './liffMessages';
 
 // Every use of the LIFF SDK goes through this module, so tests mock only this file.
 // Built against LINE's documented behaviour; the Task 19 phone spike may adjust login and
@@ -16,10 +17,16 @@ async function whenReady() {
   await ready;
 }
 
-// LINE login leaves the page; the promise never settles because the page reloads.
+// LINE login normally leaves the page, so the promise does not settle. Inside some LINE
+// browsers login does nothing; after LOGIN_TIMEOUT_MS the promise rejects with a typed error
+// so the page can say so instead of waiting forever.
+export const LOGIN_TIMEOUT_MS = 10000;
 function login() {
   liff.login({ redirectUri: window.location.href });
-  return new Promise(() => {});
+  return new Promise((resolve, reject) => {
+    setTimeout(() => reject(Object.assign(new Error(SIGN_IN_UNFINISHED), { code: 'LINE_SIGN_IN_UNFINISHED' })),
+      LOGIN_TIMEOUT_MS);
+  });
 }
 
 export async function idToken() {

@@ -44,20 +44,45 @@ test('a missing LIFF id refuses to start', async () => {
   });
 });
 
-test('not logged in starts LINE login and never resolves', async () => {
+test('not logged in starts LINE login and waits while the page leaves', async () => {
   await sdk.init('2000000000-abcdefgh');
   liff.isLoggedIn.mockReturnValueOnce(false);
   expect(await pending(sdk.idToken())).toBe('pending');
   expect(liff.login).toHaveBeenCalledWith({ redirectUri: window.location.href });
 });
 
-test('freshIdToken re-runs login when the token is older than the limit', async () => {
+test('idToken rejects with LINE_SIGN_IN_UNFINISHED when login does not leave the page', async () => {
+  await sdk.init('2000000000-abcdefgh');
+  jest.useFakeTimers();
+  try {
+    liff.isLoggedIn.mockReturnValue(false);
+    const outcome = sdk.idToken().then(() => 'resolved', error => error);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(liff.login).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(sdk.LOGIN_TIMEOUT_MS - 1);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    jest.advanceTimersByTime(1);
+    const error = await outcome;
+    expect(sdk.LOGIN_TIMEOUT_MS).toBe(10000);
+    expect(error).toMatchObject({ code: 'LINE_SIGN_IN_UNFINISHED',
+      message: "LINE sign-in didn't finish. Close this page and open it again from LINE." });
+  } finally { jest.useRealTimers(); }
+});
+
+test('freshIdToken re-runs login when the token is older than the limit, with the same timeout', async () => {
   await sdk.init('2000000000-abcdefgh');
   await expect(sdk.freshIdToken({ now: () => 1300 })).resolves.toBe('line-id-token');
   expect(liff.login).not.toHaveBeenCalled();
   expect(await pending(sdk.freshIdToken({ now: () => 1301 }))).toBe('pending');
   expect(liff.login).toHaveBeenCalledTimes(1);
   expect(await pending(sdk.freshIdToken({ maxAgeSeconds: 60, now: () => 1061 }))).toBe('pending');
+  jest.useFakeTimers();
+  try {
+    const outcome = sdk.freshIdToken({ now: () => 9999 }).then(() => 'resolved', error => error);
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    jest.advanceTimersByTime(sdk.LOGIN_TIMEOUT_MS);
+    await expect(outcome).resolves.toMatchObject({ code: 'LINE_SIGN_IN_UNFINISHED' });
+  } finally { jest.useRealTimers(); }
 });
 
 test('messages and close go through the SDK', async () => {

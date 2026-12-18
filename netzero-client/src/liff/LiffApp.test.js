@@ -4,7 +4,8 @@ import LiffApp from './LiffApp';
 import * as liffSdk from './liffSdk';
 import { signInWithLine, TOO_MANY_ATTEMPTS } from './liffSession';
 
-jest.mock('./liffSdk', () => ({ init: jest.fn(() => Promise.resolve()) }));
+jest.mock('./liffSdk', () => ({ init: jest.fn(() => Promise.resolve()), idToken: jest.fn() }));
+jest.mock('./liffApi', () => ({ liffApi: { checkTicket: jest.fn() } }));
 jest.mock('./liffSession', () => ({
   signInWithLine: jest.fn(),
   TOO_MANY_ATTEMPTS: 'Too many attempts. Please try again in a few minutes.'
@@ -15,6 +16,17 @@ beforeEach(() => {
   window.history.pushState({}, '', '/liff/');
 });
 afterAll(() => window.history.pushState({}, '', '/'));
+
+test('the reserve route checks the order ticket before any LINE sign-in', async () => {
+  const { liffApi } = require('./liffApi');
+  liffSdk.idToken.mockResolvedValue('line-id-token');
+  liffApi.checkTicket.mockRejectedValue({ response: { status: 410, data: { code: 'ORDER_TICKET_EXPIRED' } } });
+  window.history.pushState({}, '', '/liff/#/liff/reserve?ticket=' + 'a'.repeat(43));
+  render(<LiffApp />);
+  expect(await screen.findByText('This order form has expired. Ask the bot again.')).toBeInTheDocument();
+  expect(liffApi.checkTicket).toHaveBeenCalledWith('a'.repeat(43), 'line-id-token');
+  expect(signInWithLine).not.toHaveBeenCalled();
+});
 
 test('refuses to start outside /liff/', async () => {
   window.history.pushState({}, '', '/');

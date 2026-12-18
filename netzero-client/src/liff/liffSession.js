@@ -5,11 +5,12 @@ import { attachSessionTransport } from '../api/sessionTransport';
 import { createLineApi } from '../api/line';
 import { AUTH_LOGOUT, AUTH_REFRESH } from '../api/endpoints';
 import * as liffSdk from './liffSdk';
+import { TOO_MANY_ATTEMPTS } from './liffMessages';
 
 // The LIFF pages keep their own session in memory only. It never touches the website's
 // IndexedDB session, its cross-tab signal or its refresh lock (design 6.1, 7.4, 7.10).
 export const LIFF_REFRESH_LOCK = 'netzero:liff-refresh';
-export const TOO_MANY_ATTEMPTS = 'Too many attempts. Please try again in a few minutes.';
+export { TOO_MANY_ATTEMPTS };
 const SIGN_IN_FAILED = 'LINE sign-in failed. Please close this page and open it again from LINE.';
 
 function createPageLocks() {
@@ -136,14 +137,16 @@ export function createLiffSession({ sdk = liffSdk, baseURL = process.env.REACT_A
     }
     return config;
   });
-  // A write the server refused for sign-in stays failed (the transport never resends it),
-  // but the page signs in with LINE again so the next press works.
+  // A write the server refused for sign-in stays failed (the transport never resends it).
+  // The page renews the session so the next press works: refresh first, and only when that
+  // fails, the one automatic LINE sign-in (R-12 order; renewSession above falls back).
   http.interceptors.response.use(response => response, async error => {
     const used = error?.config?.authSession;
     if (asksForSignIn(error) && used) {
       const active = await coordinator.current();
       if (active.pair && active.generation === used.generation) {
-        await recover(used.generation, error).catch(() => {});
+        await transportCoordinator.renewSession({ force: true, expected: { ...active, version: used.version } })
+          .catch(() => {});
       }
     }
     throw error;
