@@ -9,6 +9,9 @@ const { createProviderBreaker } = require('../services/ProviderBreaker');
 const { createLineAccountService } = require('../services/LineAccountService');
 const { createLineOrderTicketService } = require('../services/LineOrderTicketService');
 const { createLineEventService } = require('../services/LineEventService');
+const { createAssistantReadService } = require('../services/AssistantReadService');
+const { createAssistantService } = require('../services/AssistantService');
+const { createOpenAiAssistantClient } = require('../adapters/openAiAssistantClient');
 const { hashLineId } = require('../security/logIdentifiers');
 const { createLineSignatureVerifier } = require('../security/lineSignature');
 const { applicationError, authenticationError: fail } = require('../errors/applicationError');
@@ -152,15 +155,38 @@ async function verifyLineReadiness(database) {
   }
 }
 
+// Hosts whose links may stay in an assistant reply (design 6.5): the https origins in
+// CORS_ORIGIN (the NetZero and Glocal sites), the public API host (NETZERO_PUBLIC_API_BASE_URL),
+// the LIFF app host (NETZERO_LIFF_APP_URL) and LINE's LIFF host. Every other link is removed.
+function assistantAllowedHosts({ corsOrigins = [], publicApiBase, liffAppUrl } = {}) {
+  const hosts = new Set(['liff.line.me']);
+  for (const value of [
+    ...(Array.isArray(corsOrigins) ? corsOrigins : []),
+    publicApiBase,
+    liffAppUrl
+  ]) {
+    try {
+      const url = new URL(value);
+      if (url.protocol === 'https:' && !url.username && !url.password) {
+        hosts.add(url.hostname.toLowerCase());
+      }
+    } catch {
+      // Not a URL: contributes no host.
+    }
+  }
+  return [...hosts];
+}
+
 // Builds the feature's services, synchronously, to be added to the runtime: accounts (Tasks 7-9),
-// tickets (Task 11) and events (Task 15); later tasks add assistant (Task 16) and a
-// real cleanup (Task 18). `secrets` holds channelSecret, channelAccessToken, loginChannelId,
-// openAiKey and logHashKey. Account writes use the main pool (they are sign-in writes, like
-// AuthService); tickets are created on the assistant pool and spent inside the reservation's
-// main-pool transaction. Tickets verify ID tokens through the account service's breaker.
-// Webhook events (Task 15) run on the assistant pool. Task 16 passes `assistant` and `read` to
-// the event service; without them every message gets the busy reply and nothing crashes.
-function buildServices(runtime /* , secrets */) {
+// tickets (Task 11), events (Task 15) and the assistant with its read service (Task 16); Task 18
+// adds a real cleanup. `secrets` holds channelSecret, channelAccessToken, loginChannelId,
+// openAiKey and logHashKey; the OpenAI key goes only to the adapter's constructor. Account writes
+// use the main pool (they are sign-in writes, like AuthService); tickets are created on the
+// assistant pool and spent inside the reservation's main-pool transaction. Tickets verify ID
+// tokens through the account service's breaker. Webhook events (Task 15) run on the assistant
+// pool; the read service uses the existing module services on the main pool. The event service
+// already runs each AI turn under the openai breaker and the admission cap.
+function buildServices(runtime, secrets, { fetchImpl } = {}) {
   const accounts = createLineAccountService({
     login: runtime.login,
     breaker: runtime.breakers['line-login']
@@ -169,10 +195,26 @@ function buildServices(runtime /* , secrets */) {
     withTransaction: runtime.withTransaction,
     login: { verifyIdToken: accounts.verifyIdToken }
   });
+  const read = createAssistantReadService({ accounts });
+  const assistant = createAssistantService({
+    client: createOpenAiAssistantClient({
+      apiKey: secrets.openAiKey,
+      model: runtime.settings.assistantModel,
+      ...(fetchImpl ? { fetchImpl } : {})
+    }),
+    read,
+    allowedHosts: assistantAllowedHosts({
+      corsOrigins: config.cors?.origin,
+      publicApiBase: config.publicApiBase,
+      liffAppUrl: runtime.settings.liffAppUrl
+    })
+  });
   const events = createLineEventService({
     pool: runtime.pool,
     withTransaction: runtime.withTransaction,
     messaging: runtime.messaging,
+    assistant,
+    read,
     tickets,
     accounts,
     breakers: runtime.breakers,
@@ -180,7 +222,7 @@ function buildServices(runtime /* , secrets */) {
     config: runtime.settings,
     hashId: runtime.hashId
   });
-  return { accounts, tickets, events };
+  return { accounts, tickets, read, assistant, events };
 }
 
 // A thenable would add nothing to the frozen runtime, so refuse it and disable the feature.
@@ -239,7 +281,9 @@ async function createRuntime({ env, database, createPool, fetchImpl, build }, st
     verifySignature: createLineSignatureVerifier(secrets.channelSecret),
     cleanup: async () => 0
   };
-  return Object.freeze(Object.assign(runtime, readServices(build(runtime, secrets))));
+  return Object.freeze(
+    Object.assign(runtime, readServices(build(runtime, secrets, adapterOptions)))
+  );
 }
 
 let current = null;
@@ -307,5 +351,6 @@ module.exports = {
   requireLineRuntime,
   getLineWebhookVerifier,
   checkLineRefresh,
-  verifyLineReadiness
+  verifyLineReadiness,
+  assistantAllowedHosts
 };

@@ -19,6 +19,7 @@
   "author": "NetZero Team",
   "license": "MIT",
   "dependencies": {
+    "@openai/agents": "^0.3.3",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "dotenv": "^16.3.1",
@@ -32,6 +33,7 @@
     "multer": "2.5.0",
     "mysql2": "^3.6.3",
     "oauth4webapi": "3.8.8",
+    "openai": "^6",
     "sharp": "0.33.5"
   },
   "devDependencies": {

@@ -587,7 +587,7 @@ test('the webhook verifier checks signatures with the channel secret and is null
   expect(Object.keys(verify)).toEqual([]);
 });
 
-test('the runtime wires the event service to the assistant pool, busy until the AI exists', async () => {
+test('the runtime wires the event service to the assistant pool and the assistant', async () => {
   const { runtime, pool, fetchImpl } = await boot();
   expect(Object.keys(runtime.events).sort()).toEqual([
     'accept',
@@ -595,14 +595,43 @@ test('the runtime wires the event service to the assistant pool, busy until the 
     'isAddressed',
     'runInBackground'
   ]);
+  expect(Object.keys(runtime.assistant)).toEqual(['runTurn']);
+  expect(Object.keys(runtime.read).sort()).toEqual([
+    'getProduct',
+    'listCatalog',
+    'readOwnName',
+    'readOwnReservations',
+    'searchProducts'
+  ]);
   expect(Object.isFrozen(runtime.events)).toBe(true);
   expect(runtime.events.accept([])).toBeUndefined();
   expect(pool.getConnection).not.toHaveBeenCalled();
-  fetchImpl.mockResolvedValue(
-    new Response(JSON.stringify({ sentMessages: [{ id: '1', quoteToken: 'q' }] }), {
+  const json = (body) =>
+    new Response(JSON.stringify(body), {
       status: 200,
       headers: { 'Content-Type': 'application/json' }
-    })
+    });
+  // A fake OpenAI answer: no request leaves the process.
+  fetchImpl.mockImplementation(async (url) =>
+    String(url).startsWith('https://api.openai.com/')
+      ? json({
+          id: 'resp_1',
+          object: 'response',
+          created_at: 0,
+          status: 'completed',
+          model: 'gpt-4.1-mini',
+          output: [
+            {
+              type: 'message',
+              id: 'msg_1',
+              status: 'completed',
+              role: 'assistant',
+              content: [{ type: 'output_text', text: 'Hello from the assistant', annotations: [] }]
+            }
+          ],
+          usage: { input_tokens: 10, output_tokens: 4, total_tokens: 14 }
+        })
+      : json({ sentMessages: [{ id: '1', quoteToken: 'q' }] })
   );
   const event = {
     type: 'message',
@@ -617,10 +646,27 @@ test('the runtime wires the event service to the assistant pool, busy until the 
   await runtime.events.idle();
   const sql = pool.connection.execute.mock.calls.map(([statement]) => statement);
   expect(sql.some((statement) => statement.includes('INSERT INTO line_webhook_events'))).toBe(true);
-  const [url, init] = fetchImpl.mock.calls.at(-1);
+  const openAi = fetchImpl.mock.calls.find(([url]) => String(url).includes('api.openai.com'));
+  expect(new Headers(openAi[1].headers).get('authorization')).toBe(
+    'Bearer ' + SECRETS.openAiKeyFile
+  );
+  const [url, init] = fetchImpl.mock.calls.find(([u]) => String(u).includes('/message/reply'));
   expect(url).toBe('https://api.line.me/v2/bot/message/reply');
   expect(JSON.parse(init.body).messages[0]).toEqual({
     type: 'text',
-    text: 'The assistant is busy right now. Please try again.'
+    text: 'Hello from the assistant'
   });
+  for (const value of Object.values(process.env)) expectNoSecretIn(String(value));
+});
+
+test('assistant replies may keep links only to https NetZero, Glocal and LIFF hosts', () => {
+  const { assistantAllowedHosts } = load();
+  expect(
+    assistantAllowedHosts({
+      corsOrigins: ['http://localhost:3001', 'https://engagement.chula.ac.th', 'not a url'],
+      publicApiBase: 'https://engagement.chula.ac.th/netzero-api/api/v1',
+      liffAppUrl: 'https://Engagement.Example.test/netzero/liff/'
+    }).sort()
+  ).toEqual(['engagement.chula.ac.th', 'engagement.example.test', 'liff.line.me']);
+  expect(assistantAllowedHosts()).toEqual(['liff.line.me']);
 });
