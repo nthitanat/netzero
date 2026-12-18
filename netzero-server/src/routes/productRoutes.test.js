@@ -80,6 +80,47 @@ test('create maps legacy fields into service input and response', async () => {
   );
 });
 
+const createBody = (overrides) => ({
+  title: 'Item',
+  description: 'Description',
+  price: 10,
+  category: 'other',
+  type: 'market',
+  ...overrides
+});
+
+test('create accepts a free willing product at price 0', async () => {
+  ProductService.createProduct.mockResolvedValue({ ...product, type: 'willing', price: '0.00' });
+  const response = await request(app)
+    .post('/api/v1/products')
+    .send(createBody({ type: 'willing', price: 0 }));
+  expect(response.status).toBe(201);
+  expect(ProductService.createProduct).toHaveBeenCalledWith(
+    expect.objectContaining({
+      data: expect.objectContaining({ type: 'willing', price: 0 })
+    }),
+    undefined
+  );
+});
+
+test('create refuses price 0 for market and barter', async () => {
+  for (const type of ['market', 'barter']) {
+    const response = await request(app)
+      .post('/api/v1/products')
+      .send(createBody({ type, price: 0 }));
+    expect(response.status).toBe(400);
+  }
+  expect(ProductService.createProduct).not.toHaveBeenCalled();
+});
+
+test('create refuses a negative price for willing', async () => {
+  const response = await request(app)
+    .post('/api/v1/products')
+    .send(createBody({ type: 'willing', price: -1 }));
+  expect(response.status).toBe(400);
+  expect(ProductService.createProduct).not.toHaveBeenCalled();
+});
+
 test('absent product images have null URLs', async () => {
   ProductService.getProductById.mockResolvedValue({ ...product, images: [] });
   const response = await request(app).get('/api/v1/products/2');
