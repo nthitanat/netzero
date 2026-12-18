@@ -586,3 +586,41 @@ test('the webhook verifier checks signatures with the channel secret and is null
   expect(verify(body, sign(SECRETS.logHashKeyFile))).toBe(false);
   expect(Object.keys(verify)).toEqual([]);
 });
+
+test('the runtime wires the event service to the assistant pool, busy until the AI exists', async () => {
+  const { runtime, pool, fetchImpl } = await boot();
+  expect(Object.keys(runtime.events).sort()).toEqual([
+    'accept',
+    'idle',
+    'isAddressed',
+    'runInBackground'
+  ]);
+  expect(Object.isFrozen(runtime.events)).toBe(true);
+  expect(runtime.events.accept([])).toBeUndefined();
+  expect(pool.getConnection).not.toHaveBeenCalled();
+  fetchImpl.mockResolvedValue(
+    new Response(JSON.stringify({ sentMessages: [{ id: '1', quoteToken: 'q' }] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' }
+    })
+  );
+  const event = {
+    type: 'message',
+    mode: 'active',
+    webhookEventId: '01JTESTEVENT0000000000000A',
+    timestamp: Date.now(),
+    replyToken: 'reply-token',
+    source: { type: 'user', userId: 'U' + 'a'.repeat(32) },
+    message: { id: '1', type: 'text', text: 'hello' }
+  };
+  expect(runtime.events.accept([event])).toBeUndefined();
+  await runtime.events.idle();
+  const sql = pool.connection.execute.mock.calls.map(([statement]) => statement);
+  expect(sql.some((statement) => statement.includes('INSERT INTO line_webhook_events'))).toBe(true);
+  const [url, init] = fetchImpl.mock.calls.at(-1);
+  expect(url).toBe('https://api.line.me/v2/bot/message/reply');
+  expect(JSON.parse(init.body).messages[0]).toEqual({
+    type: 'text',
+    text: 'The assistant is busy right now. Please try again.'
+  });
+});

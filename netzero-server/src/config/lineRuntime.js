@@ -8,6 +8,7 @@ const { createLineMessagingClient } = require('../adapters/lineMessagingClient')
 const { createProviderBreaker } = require('../services/ProviderBreaker');
 const { createLineAccountService } = require('../services/LineAccountService');
 const { createLineOrderTicketService } = require('../services/LineOrderTicketService');
+const { createLineEventService } = require('../services/LineEventService');
 const { hashLineId } = require('../security/logIdentifiers');
 const { createLineSignatureVerifier } = require('../security/lineSignature');
 const { applicationError, authenticationError: fail } = require('../errors/applicationError');
@@ -151,24 +152,35 @@ async function verifyLineReadiness(database) {
   }
 }
 
-// Builds the feature's services, synchronously, to be added to the runtime: accounts (Tasks 7-9)
-// and tickets (Task 11); later tasks add events (Tasks 15 and 17), assistant (Task 16), and a
+// Builds the feature's services, synchronously, to be added to the runtime: accounts (Tasks 7-9),
+// tickets (Task 11) and events (Task 15); later tasks add assistant (Task 16) and a
 // real cleanup (Task 18). `secrets` holds channelSecret, channelAccessToken, loginChannelId,
 // openAiKey and logHashKey. Account writes use the main pool (they are sign-in writes, like
 // AuthService); tickets are created on the assistant pool and spent inside the reservation's
 // main-pool transaction. Tickets verify ID tokens through the account service's breaker.
+// Webhook events (Task 15) run on the assistant pool. Task 16 passes `assistant` and `read` to
+// the event service; without them every message gets the busy reply and nothing crashes.
 function buildServices(runtime /* , secrets */) {
   const accounts = createLineAccountService({
     login: runtime.login,
     breaker: runtime.breakers['line-login']
   });
-  return {
+  const tickets = createLineOrderTicketService({
+    withTransaction: runtime.withTransaction,
+    login: { verifyIdToken: accounts.verifyIdToken }
+  });
+  const events = createLineEventService({
+    pool: runtime.pool,
+    withTransaction: runtime.withTransaction,
+    messaging: runtime.messaging,
+    tickets,
     accounts,
-    tickets: createLineOrderTicketService({
-      withTransaction: runtime.withTransaction,
-      login: { verifyIdToken: accounts.verifyIdToken }
-    })
-  };
+    breakers: runtime.breakers,
+    admission: runtime.admission,
+    config: runtime.settings,
+    hashId: runtime.hashId
+  });
+  return { accounts, tickets, events };
 }
 
 // A thenable would add nothing to the frozen runtime, so refuse it and disable the feature.
