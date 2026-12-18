@@ -1,12 +1,12 @@
 # LINE product assistant, Phase 1
 
 **Date** 2026-12-18 Asia/Bangkok
-**Status** Built on branch `line-assistant`, checked on a real phone (Task 19) and merged to NetZero `main`. Not pushed, not in production (Task 25 is not started). The feature is off by default (`LINE_ASSISTANT_ENABLED=false`).
+**Status** Built on branch `line-assistant`, checked on a real phone (Task 19) and merged to NetZero `main` at `15486c2` (fast-forward). Not pushed, not in production (Task 25 is not started). The feature is off by default (`LINE_ASSISTANT_ENABLED=false`).
 
 **Plan and design**
 - [Design](../../implementation-plans/2026-12-17-line-and-web-product-assistant-design.md), approved 2026-12-18.
 - [Phase 1 plan](../../implementation-plans/2026-12-18-line-assistant-phase1-implementation.md): Tasks 1–18 and 20–24 built; Task 19 (phone checks) passed, see [Phone checks](#phone-checks-task-19); Task 25 (go-live) open.
-- Run ledger and per-task reports: `.superpowers/sdd/2026-12-18-line-assistant-phase1-implementation/` on the branch (temporary execution files).
+- Run ledger and per-task reports: `.superpowers/sdd/2026-12-18-line-assistant-phase1-implementation/` in the NetZero checkout (ignored local execution files, not in git).
 
 This is the one record for the server and the client. The client index links here.
 
