@@ -3,10 +3,11 @@ const assert = require('node:assert/strict');
 const { generateKeyPairSync } = require('node:crypto');
 const { createDisposableDatabase } = require('./mysqlFixture.cjs');
 const security = require('../../netzero-server/src/security/jwtProfile');
+// Deliberately no line_account_links table: password login and password change must work before the LINE upgrade is applied.
 let database, profiles, service, clock = 1800000000;
 before(async () => {
   database = await createDisposableDatabase();
-  for (const file of ['01-users.sql', '18-auth_sessions.sql', '19-refresh_tokens.sql', '45-line_account_links.sql']) {
+  for (const file of ['01-users.sql', '18-auth_sessions.sql', '19-refresh_tokens.sql']) {
     await database.apply('netzero-server/sql/seed/create/' + file);
   }
   await database.pool.execute("INSERT INTO users (id,email,password,firstName,lastName,role) VALUES (7,'buyer@example.test','test-only-hash','Test','Buyer','user')");

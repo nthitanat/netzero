@@ -52,10 +52,17 @@ async function remove({ lineUserId }, { tx }) {
   return result.affectedRows === 1;
 }
 async function isLineOnlyUser(userId, { tx } = {}) {
-  const [rows] = await connection(tx).execute(
-    'SELECT is_line_only FROM line_account_links WHERE user_id=?',
-    [userId]
-  );
+  let rows;
+  try {
+    [rows] = await connection(tx).execute(
+      'SELECT is_line_only FROM line_account_links WHERE user_id=?',
+      [userId]
+    );
+  } catch (error) {
+    // Without the table (upgrade not applied yet) no line-only account can exist, so password sign-in stays open.
+    if (error?.code === 'ER_NO_SUCH_TABLE' && error?.errno === 1146) return false;
+    throw error;
+  }
   return Number(rows[0]?.is_line_only) === 1;
 }
 module.exports = { findByLineUserId, findByUserId, insert, repoint, remove, isLineOnlyUser };

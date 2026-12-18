@@ -131,6 +131,20 @@ test('local handoff login refuses a line-only account exactly like a wrong passw
   assert.equal(await countGrants(), before);
 });
 
+test('local sign-in still works before the LINE link table exists', async () => {
+  const { prepare } = request('login');
+  const { preparationId } = await local.prepareLocalHandoff(prepare);
+  const form = await local.start({ preparationId, mode: 'local' });
+  await fixture.pool.query('DROP TABLE line_account_links');
+  try {
+    const result = await local.authenticateLocalInteraction({ ...form, browserProof: form.cookie,
+      credentials: { email: credentials.email, password: credentials.password }, mode: 'login' });
+    assert.match(result.location, /^https:\/\/glocal\.example\.test\//);
+  } finally {
+    await fixture.apply('netzero-server/sql/seed/create/45-line_account_links.sql');
+  }
+});
+
 async function prepareBrowser(app, mode) {
   const { binding, prepare, codeVerifier } = request(mode);
   const { clientProof, ...body } = prepare;
