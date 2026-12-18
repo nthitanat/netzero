@@ -16,6 +16,7 @@ const {
   createDailyCounter,
   untilAborted,
   sleep,
+  createSemaphore,
   createBackgroundRunner
 } = require('./LineEventRunner');
 
@@ -32,6 +33,14 @@ const TURN_CHARS = 2000;
 const NAME_CHARS = 40;
 const LOADING_SECONDS = 20;
 const TEN_MINUTES_MS = 10 * 60 * 1000;
+// Concurrent database operations of this pipeline (event ids, bot ids, turns, breaker rows,
+// tickets). The assistant pool holds 2 connections plus a queue of 16 (18 in all); 12 leaves 6
+// for the pool's other users (LIFF ticket checks and the line-login breaker), so a webhook burst
+// waits here instead of overrunning the pool's queue.
+const DATABASE_SLOTS = 12;
+const DATABASE_BUSY = new Set(['SERVICE_BUSY', 'DATABASE_TIMEOUT']);
+const BUSY_REPLIED_MAX = 1000;
+const BUSY_REPLIED_MS = 10 * 60 * 1000; // longer than the 300 s event age limit
 const DEFAULT_MODELS = Object.freeze({
   events: LineWebhookEvent,
   botMessages: LineBotMessage,
@@ -52,7 +61,8 @@ function createLineEventService({
   config,
   logger = console,
   hashId,
-  models = DEFAULT_MODELS
+  models = DEFAULT_MODELS,
+  databaseSlots = DATABASE_SLOTS
 }) {
   const { replyDeadlineMs, assistantDailyLimit, liffAppUrl } = config;
   const limits = quotas || {
@@ -64,14 +74,34 @@ function createLineEventService({
   const queues = new Map();
   const log = createSafeLog(logger);
   const recordSafely = createRecorder(log);
+  // Every database call of the pipeline takes a slot first, including the breakers' and the
+  // ticket service's own transactions.
+  const database = createSemaphore(databaseSlots);
+  const onDatabase = (operation, signal) => database.run(operation, { signal });
+  const inTransaction = (work, signal) => onDatabase(() => withTransaction(work), signal);
+  const limitedBreakers = Object.fromEntries(
+    Object.entries(breakers || {}).map(([name, breaker]) => [
+      name,
+      {
+        permit: () => onDatabase(() => breaker.permit()),
+        record: (ticket, failed) => onDatabase(() => breaker.record(ticket, failed))
+      }
+    ])
+  );
+  const limitedTickets = {
+    createTicket: (input) => onDatabase(() => tickets.createTicket(input))
+  };
+  // Events that already got a busy reply because the database was busy at dedupe: a later
+  // redelivery of the same id is dropped, so nobody is answered twice.
+  const busyReplied = new Map();
   const runner = createBackgroundRunner({ clock, log, deadlineMs: replyDeadlineMs });
   const { runInBackground } = runner;
   const { send, sendBusy, render } = createLineReplies({
     messaging,
-    breakers,
-    tickets,
+    breakers: limitedBreakers,
+    tickets: limitedTickets,
     read,
-    withTransaction,
+    withTransaction: (work) => inTransaction(work),
     models,
     clock,
     liffAppUrl,
@@ -144,16 +174,24 @@ function createLineEventService({
   }
 
   async function handle(item, signal) {
-    if (signal.aborted) return;
+    if (signal.aborted || busyReplied.has(item.eventId)) return;
     if (!item.addressed) {
-      const known = await withTransaction((tx) =>
-        models.botMessages.findExisting([item.quotedMessageId], { tx })
+      // While this fails nobody knows whether the bot was addressed, so nothing is sent.
+      const known = await inTransaction(
+        (tx) => models.botMessages.findExisting([item.quotedMessageId], { tx }),
+        signal
       );
       if (!isAddressed(item.event, { botMessageIds: known })) return;
     }
-    const fresh = await withTransaction((tx) =>
-      models.events.insertIfNew(item.eventId, { tx, receivedAt: seconds(clock.now()) })
-    );
+    let fresh;
+    try {
+      fresh = await inTransaction(
+        (tx) => models.events.insertIfNew(item.eventId, { tx, receivedAt: seconds(clock.now()) }),
+        signal
+      );
+    } catch (error) {
+      return sendDatabaseBusy(item, signal, error, { atDedupe: true });
+    }
     if (!fresh) return;
     if (item.messageType !== 'text') {
       if (!item.isGroup) await send(item, signal, [TEXT.textOnly]);
@@ -166,6 +204,25 @@ function createLineEventService({
     }
     if (clock.now() >= item.cutoffAt) return void (await sendBusy(item, signal));
     await answer(item, signal);
+  }
+
+  // A busy database (pool queue full or timed out) gets the fixed busy reply once, with the
+  // reply token; any other failure is rethrown to the background runner's log.
+  async function sendDatabaseBusy(item, signal, error, { atDedupe = false } = {}) {
+    if (!DATABASE_BUSY.has(error?.code)) throw error;
+    // The id was not recorded, so remember it here: a redelivery would otherwise run again.
+    if (atDedupe) rememberBusyReply(item.eventId);
+    log('warn', 'LINE database busy', { correlationId: item.correlationId, code: error.code });
+    await sendBusy(item, signal);
+  }
+
+  function rememberBusyReply(eventId) {
+    const now = clock.now();
+    for (const [id, at] of busyReplied) {
+      if (at > now - BUSY_REPLIED_MS && busyReplied.size < BUSY_REPLIED_MAX) break;
+      busyReplied.delete(id);
+    }
+    busyReplied.set(eventId, now);
   }
 
   function takeQuota(item) {
@@ -185,7 +242,12 @@ function createLineEventService({
 
   async function answer(item, signal) {
     const text = capText(item.text, TURN_CHARS);
-    const history = await loadHistory(item.key);
+    let history;
+    try {
+      history = await loadHistory(item.key, signal);
+    } catch (error) {
+      return sendDatabaseBusy(item, signal, error);
+    }
     const sender = { lineUserId: item.userId, isGroup: item.isGroup };
     if (!item.isGroup) {
       startLoading(item);
@@ -202,10 +264,11 @@ function createLineEventService({
     if (await send(item, signal, messages)) await saveTurns(item, text, result);
   }
 
-  async function loadHistory(key) {
+  async function loadHistory(key, signal) {
     const since = seconds(clock.now()) - HISTORY_WINDOW_S;
-    const rows = await withTransaction((tx) =>
-      models.conversations.listRecent(key, { since, limit: HISTORY_TURNS }, { tx })
+    const rows = await inTransaction(
+      (tx) => models.conversations.listRecent(key, { since, limit: HISTORY_TURNS }, { tx }),
+      signal
     );
     return (Array.isArray(rows) ? rows : [])
       .slice(-HISTORY_TURNS)
@@ -256,7 +319,7 @@ function createLineEventService({
               admitted = true;
               let ticket;
               try {
-                ticket = await breakers.openai.permit();
+                ticket = await limitedBreakers.openai.permit();
               } catch (error) {
                 breakerOpen = true;
                 throw error;
@@ -296,7 +359,7 @@ function createLineEventService({
   function observeRun(item, run, ticket, aiSignal) {
     run.then(
       () => {
-        recordSafely(breakers.openai, ticket, null);
+        recordSafely(limitedBreakers.openai, ticket, null);
         if (aiSignal.aborted) {
           log('warn', 'LINE late result dropped', {
             correlationId: item.correlationId,
@@ -304,7 +367,7 @@ function createLineEventService({
           });
         }
       },
-      (error) => recordSafely(breakers.openai, ticket, error)
+      (error) => recordSafely(limitedBreakers.openai, ticket, error)
     );
   }
 
@@ -326,7 +389,7 @@ function createLineEventService({
       { role: 'assistant', content: capText(reply, TURN_CHARS) }
     ].map((turn) => ({ ...turn, conversationKey: item.key, createdAt }));
     try {
-      await withTransaction((tx) => models.conversations.insertTurns(turns, { tx }));
+      await inTransaction((tx) => models.conversations.insertTurns(turns, { tx }));
     } catch (error) {
       log('warn', 'LINE history save failed', {
         correlationId: item.correlationId,

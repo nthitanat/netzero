@@ -597,3 +597,131 @@ test("a private chat's first turn shows loading and passes the person's name", a
   });
   expect(assistant.runTurn.mock.calls[0][0].signal).toBeInstanceOf(AbortSignal);
 });
+
+// A pool with 2 connections and a queue of 16: an 19th outstanding transaction is refused.
+function boundedDatabase(capacity = 18) {
+  const state = { outstanding: 0, peak: 0, refused: 0 };
+  const withTransaction = jest.fn(async (fn) => {
+    if (state.outstanding >= capacity) {
+      state.refused += 1;
+      throw applicationError('SERVICE_BUSY', 'Database is temporarily busy');
+    }
+    state.outstanding += 1;
+    state.peak = Math.max(state.peak, state.outstanding);
+    try {
+      await new Promise((resolve) => setImmediate(resolve));
+      return await fn('tx');
+    } finally {
+      state.outstanding -= 1;
+    }
+  });
+  const onDatabase = (fn) => withTransaction(() => fn());
+  const breaker = () => ({
+    permit: jest.fn(() => onDatabase(async () => ({ epoch: 0 }))),
+    record: jest.fn(() => onDatabase(async () => {}))
+  });
+  return {
+    state,
+    withTransaction,
+    breakers: { openai: breaker(), 'line-messaging': breaker() },
+    tickets: {
+      createTicket: jest.fn(({ productId }) =>
+        onDatabase(async () => ({ ticketId: 'T'.repeat(42) + productId }))
+      )
+    }
+  };
+}
+
+test('a burst of 20 senders never overruns the pool and everyone gets one reply', async () => {
+  const rejections = [];
+  const onRejection = (reason) => rejections.push(reason);
+  process.on('unhandledRejection', onRejection);
+  try {
+    const database = boundedDatabase();
+    const { service, messaging, assistant, read } = setup({
+      withTransaction: database.withTransaction,
+      breakers: database.breakers,
+      tickets: database.tickets,
+      admission: createProviderAdmission(20)
+    });
+    read.listCatalog.mockResolvedValue(
+      Array.from({ length: 10 }, (_, i) => ({ productId: i + 1, name: 'P' + i, price: 1 }))
+    );
+    // Half the turns fail at the provider, so their busy replies create catalog tickets too.
+    assistant.runTurn.mockImplementation(async ({ sender }) => {
+      if (sender.lineUserId.endsWith('1')) throw applicationError('PROVIDER_UNAVAILABLE', 'down');
+      return { kind: 'text', text: 'hi' };
+    });
+    const users = Array.from({ length: 20 }, (_, i) => 'U' + String(i).padStart(32, '0'));
+    service.accept(users.map((user) => textEvent({ user })));
+    await service.idle();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const repliesPerUser = new Map();
+    for (const [{ replyToken }] of messaging.reply.mock.calls) {
+      repliesPerUser.set(replyToken, (repliesPerUser.get(replyToken) || 0) + 1);
+    }
+    expect(repliesPerUser.size).toBe(20);
+    expect([...repliesPerUser.values()].every((n) => n === 1)).toBe(true);
+    expect(database.state.refused).toBe(0);
+    expect(database.state.peak).toBeLessThanOrEqual(12);
+    expect(rejections).toEqual([]);
+  } finally {
+    process.off('unhandledRejection', onRejection);
+  }
+});
+
+test('the database semaphore never exceeds its limit and gives up at the signal', async () => {
+  const { createSemaphore } = require('./LineEventRunner');
+  const semaphore = createSemaphore(3);
+  let running = 0;
+  let peak = 0;
+  const work = () =>
+    semaphore.run(async () => {
+      running += 1;
+      peak = Math.max(peak, running);
+      await new Promise((resolve) => setImmediate(resolve));
+      running -= 1;
+      return 'ok';
+    });
+  const results = await Promise.all(Array.from({ length: 30 }, work));
+  expect(results.every((value) => value === 'ok')).toBe(true);
+  expect(peak).toBe(3);
+  expect(semaphore.active()).toBe(0);
+
+  const hold = deferred();
+  const held = [1, 2, 3].map(() => semaphore.run(() => hold.promise));
+  const controller = new AbortController();
+  const waiting = semaphore.run(async () => 'never', { signal: controller.signal });
+  controller.abort(Object.assign(new Error('late'), { code: 'LINE_DEADLINE' }));
+  await expect(waiting).rejects.toMatchObject({ code: 'LINE_DEADLINE' });
+  hold.resolve('done');
+  await Promise.all(held);
+  expect(semaphore.active()).toBe(0);
+  expect(semaphore.waiting()).toBe(0);
+});
+
+test('a busy database at dedupe gives one busy reply, and a redelivery adds none', async () => {
+  const { service, messaging, store, assistant } = setup();
+  store.models.events.insertIfNew.mockRejectedValueOnce(
+    applicationError('SERVICE_BUSY', 'Database is temporarily busy')
+  );
+  const event = textEvent();
+  service.accept([event]);
+  await service.idle();
+  expect(replyTexts(messaging)).toEqual([['The assistant is busy right now. Please try again.']]);
+  service.accept([{ ...event, deliveryContext: { isRedelivery: true } }]);
+  await service.idle();
+  expect(messaging.reply).toHaveBeenCalledTimes(1);
+  expect(assistant.runTurn).not.toHaveBeenCalled();
+});
+
+test('a busy database while loading history gives the busy reply', async () => {
+  const { service, messaging, store, assistant } = setup();
+  store.models.conversations.listRecent.mockRejectedValueOnce(
+    applicationError('DATABASE_TIMEOUT', 'Database operation timed out')
+  );
+  service.accept([textEvent()]);
+  await service.idle();
+  expect(replyTexts(messaging)).toEqual([['The assistant is busy right now. Please try again.']]);
+  expect(assistant.runTurn).not.toHaveBeenCalled();
+});

@@ -91,6 +91,50 @@ function sleep(clock, ms, signal) {
   });
 }
 
+// At most `limit` operations run at once; the rest wait in order. A waiter whose signal aborts
+// leaves the queue and rejects with the signal's reason, so no event waits past its deadline.
+function createSemaphore(limit) {
+  if (!Number.isSafeInteger(limit) || limit < 1)
+    throw new TypeError('Semaphore limit must be positive');
+  let active = 0;
+  const waiters = [];
+  function release() {
+    const next = waiters.shift();
+    if (next)
+      next(); // the slot passes straight to the next waiter
+    else active -= 1;
+  }
+  function acquire(signal) {
+    if (active < limit) {
+      active += 1;
+      return Promise.resolve();
+    }
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) return reject(signal.reason);
+      const onAbort = () => {
+        const index = waiters.indexOf(grant);
+        if (index >= 0) waiters.splice(index, 1);
+        reject(signal.reason);
+      };
+      function grant() {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      }
+      waiters.push(grant);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+  async function run(operation, { signal } = {}) {
+    await acquire(signal);
+    try {
+      return await operation();
+    } finally {
+      release();
+    }
+  }
+  return { run, active: () => active, waiting: () => waiters.length };
+}
+
 // Every background task runs through runInBackground: it catches everything, logs once with the
 // correlation id and code only, never rethrows, and has its own AbortController that aborts at
 // its deadline (never the finished request's signal).
@@ -130,5 +174,6 @@ module.exports = {
   createDailyCounter,
   untilAborted,
   sleep,
+  createSemaphore,
   createBackgroundRunner
 };
