@@ -79,10 +79,7 @@ function mapCatalogRow(row) {
 }
 
 // Only published listings, of products with no community or an active one (P11).
-async function findPublished(
-  { communitySlug, category, isFeatured, limit, offset },
-  { tx } = {}
-) {
+async function findPublished({ communitySlug, category, isFeatured, limit, offset }, { tx } = {}) {
   const database = tx || pool;
   let filters = '';
   const values = [];

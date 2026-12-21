@@ -396,6 +396,25 @@ test(
       }
     );
 
+    await t.test('price-on-request product is refused and the ticket stays unused', async () => {
+      const buyer = await seedBuyer();
+      const productId = await seedProduct(sellerId, { price: 0 });
+      const { ticketId } = await tickets.createTicket({
+        lineUserId: buyer.lineUserId,
+        productId,
+        quantity: 1
+      });
+      await pool.query('UPDATE products SET price_on_request = 1 WHERE id = ?', [productId]);
+      await assert.rejects(
+        reserve(buyer.actor, productId, ticketId, { reservedUnitPrice: 0 }),
+        (error) =>
+          error.code === 'CONFLICT' &&
+          error.message === "This product's price is on request; contact the seller"
+      );
+      assert.deepEqual(await reservationsOf(buyer.userId), []);
+      assert.equal((await ticketRow(ticketId)).used_at, null);
+    });
+
     await t.test('sixth pending reservation is refused', async () => {
       const buyer = await seedBuyer();
       await seedPending(buyer.userId, market, 5);
