@@ -16,4 +16,18 @@ function serializeUser(user) {
   };
 }
 
-module.exports = { serializeUser };
+// The session pair every sign-in (password or LINE) answers with.
+function serializeSession(result) {
+  return {
+    token: result.token,
+    accessToken: result.accessToken,
+    refreshToken: result.refreshToken,
+    accessTokenExpiresAt: result.accessTokenExpiresAt,
+    refreshTokenExpiresAt: result.refreshTokenExpiresAt,
+    sessionId: result.sessionId,
+    tokenType: result.tokenType,
+    user: serializeUser(result.user)
+  };
+}
+
+module.exports = { serializeUser, serializeSession };

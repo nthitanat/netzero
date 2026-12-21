@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { generateKeyPairSync } = require('node:crypto');
 const { createDisposableDatabase } = require('./mysqlFixture.cjs');
 const security = require('../../netzero-server/src/security/jwtProfile');
+// Deliberately no line_account_links table: password login and password change must work before the LINE upgrade is applied.
 let database, profiles, service, clock = 1800000000;
 before(async () => {
   database = await createDisposableDatabase();

@@ -4,6 +4,7 @@ import styles from './Profile.module.scss';
 import { FloatingNavBar, OrganicDecoration } from '../../components/common';
 import { UserModal } from '../../components/auth';
 import { useAuth } from '../../contexts/AuthContext';
+import LineSection from './LineSection';
 import { getRoleDisplayName, isProfileComplete } from '../../utils/userFormatting';
 
 export default function Profile() {
@@ -245,6 +246,8 @@ export default function Profile() {
                             </div>
                         </div>
                     </div>
+
+                    {isOwnProfile && <LineSection />}
                 </div>
             </div>
 

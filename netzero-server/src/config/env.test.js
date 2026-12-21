@@ -2,7 +2,19 @@ const KEYS = [
   'IMAGE_RETIREMENT_ENABLED',
   'PRODUCT_IMAGE_RETIREMENT_ENABLED',
   'IMAGE_METADATA_UPLOADS_ENABLED',
-  'COMMUNITY_IMAGE_UPLOADS_ENABLED'
+  'COMMUNITY_IMAGE_UPLOADS_ENABLED',
+  'LINE_ASSISTANT_ENABLED',
+  'LINE_LIFF_ID',
+  'NETZERO_LIFF_APP_URL',
+  'LINE_CHANNEL_SECRET_FILE',
+  'LINE_CHANNEL_ACCESS_TOKEN_FILE',
+  'LINE_LOGIN_CHANNEL_ID_FILE',
+  'OPENAI_API_KEY_FILE',
+  'LINE_LOG_HASH_KEY_FILE',
+  'ASSISTANT_MODEL',
+  'ASSISTANT_DAILY_LIMIT',
+  'ASSISTANT_MAX_ACTIVE',
+  'LINE_REPLY_DEADLINE_MS'
 ];
 
 function load(env) {
@@ -69,4 +81,53 @@ test('community uploads follow IMAGE_METADATA_UPLOADS_ENABLED unless their own s
 test('community retirement follows IMAGE_RETIREMENT_ENABLED', () => {
   expect(load({}).communityImages.retirementEnabled).toBe(false);
   expect(load({ IMAGE_RETIREMENT_ENABLED: 'true' }).communityImages.retirementEnabled).toBe(true);
+});
+
+test('LINE settings default to off with the documented limits', () => {
+  expect(load({}).line).toEqual({
+    enabled: false,
+    liffId: '',
+    liffAppUrl: '',
+    channelSecretFile: '',
+    channelAccessTokenFile: '',
+    loginChannelIdFile: '',
+    openAiKeyFile: '',
+    logHashKeyFile: '',
+    assistantModel: '',
+    assistantDailyLimit: 2000,
+    assistantMaxActive: 8,
+    replyDeadlineMs: 25000
+  });
+});
+
+test('LINE settings read the switch strictly and treat empty values as unset', () => {
+  expect(load({ LINE_ASSISTANT_ENABLED: 'true' }).line.enabled).toBe(true);
+  expect(load({ LINE_ASSISTANT_ENABLED: 'false' }).line.enabled).toBe(false);
+  expect(load({ LINE_ASSISTANT_ENABLED: '' }).line.enabled).toBe(false);
+  for (const value of ['TRUE', '1', 'yes', ' true']) {
+    expect(load({ LINE_ASSISTANT_ENABLED: value }).line.enabled).toBeNull();
+  }
+  const line = load({
+    LINE_LIFF_ID: '1650000000-AbCdEfGh',
+    NETZERO_LIFF_APP_URL: 'https://example.test/netzero/liff/',
+    LINE_CHANNEL_SECRET_FILE: '/run/secrets/line-channel-secret',
+    LINE_CHANNEL_ACCESS_TOKEN_FILE: '/run/secrets/line-channel-access-token',
+    LINE_LOGIN_CHANNEL_ID_FILE: '/run/secrets/line-login-channel-id',
+    OPENAI_API_KEY_FILE: '/run/secrets/openai-api-key',
+    LINE_LOG_HASH_KEY_FILE: '/run/secrets/line-log-hash-key',
+    ASSISTANT_MODEL: 'gpt-4.1-mini',
+    ASSISTANT_DAILY_LIMIT: '50',
+    ASSISTANT_MAX_ACTIVE: '',
+    LINE_REPLY_DEADLINE_MS: '20000'
+  }).line;
+  expect(line).toMatchObject({
+    liffId: '1650000000-AbCdEfGh',
+    liffAppUrl: 'https://example.test/netzero/liff/',
+    channelSecretFile: '/run/secrets/line-channel-secret',
+    openAiKeyFile: '/run/secrets/openai-api-key',
+    assistantModel: 'gpt-4.1-mini',
+    assistantDailyLimit: 50,
+    assistantMaxActive: 8,
+    replyDeadlineMs: 20000
+  });
 });

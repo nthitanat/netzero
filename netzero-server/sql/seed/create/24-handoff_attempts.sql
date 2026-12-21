@@ -11,7 +11,7 @@ CREATE TABLE handoff_attempts (
   nonce VARBINARY(43) NOT NULL,
   challenge VARBINARY(43) NOT NULL,
   mode ENUM('login','register','asem') NOT NULL,
-  return_target ENUM('home','netzero-market') NOT NULL,
+  return_target ENUM('home','netzero-market','liff-link') NOT NULL,
   operation_id VARBINARY(43) NOT NULL,
   input_revision INT UNSIGNED NOT NULL DEFAULT 1,
   status ENUM('prepared','started','completed') NOT NULL,

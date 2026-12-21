@@ -62,3 +62,11 @@ test('rejects weak or symmetric verification material at configuration time', ()
   expect(() => api().createJwtProfile({ issuer: 'urn:netzero:test', audience: 'netzero-api', tokenUse: 'access',
     verificationKeys: { weak: weak.publicKey } })).toThrow();
 });
+test('default profile accepts netzero-line-liff tokens', () => {
+  const defaults = api().createJwtProfile({ issuer: 'urn:netzero:test', audience: 'netzero-api', tokenUse: 'access',
+    verificationKeys: { 'access-1': keys.publicKey }, signingKey: { kid: 'access-1', key: keys.privateKey } });
+  const token = signed({ ...claims(), client_id: 'netzero-line-liff' });
+  expect(api().verifyAccessToken({ token, profile: defaults, nowSeconds })).toMatchObject({ client_id: 'netzero-line-liff' });
+  expect(() => api().verifyAccessToken({ token: signed({ ...claims(), client_id: 'netzero-other' }), profile: defaults, nowSeconds }))
+    .toThrow();
+});

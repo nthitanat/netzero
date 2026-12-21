@@ -4,6 +4,8 @@ const ReservationStock = require('../models/ReservationStock');
 const { withTransaction } = require('../config/database');
 const Event = require('../models/Event');
 const { applicationError } = require('../errors/applicationError');
+const { getClientPolicy } = require('../security/clientPolicy');
+const { requireLineRuntime } = require('../config/lineRuntime');
 const {
   canManageProduct,
   assertCanManageEvent,
@@ -19,6 +21,8 @@ const STATUS = Object.freeze({
   CONFIRMED: 'confirmed',
   CANCELLED: 'cancelled'
 });
+// Pending reservations one buyer-only (LINE) account may hold (design S8).
+const BUYER_ONLY_PENDING_LIMIT = 5;
 
 function actorId(actor) {
   return actor.userId ?? actor.id;
@@ -120,10 +124,39 @@ async function getReservationById({ actor, reservationId }) {
   return reservation;
 }
 
+const isBuyerOnly = (actor) => getClientPolicy(actor.client_id)?.isBuyerOnly === true;
+
+// Buyer-only (LINE) sessions spend their order ticket first (design 6.10). The ticket and link
+// row locks come before any plain read in the transaction, so the pending count below reads
+// after a racing reservation by the same person has committed.
+async function spendOrderTicket({ actor, data, tx }) {
+  await requireLineRuntime().tickets.consumeWithinTransaction({
+    ticketId: data.orderTicketId,
+    userId: actorId(actor),
+    productId: data.productId,
+    tx
+  });
+  const pending = await Reservation.countPendingForCustomer(actorId(actor), { tx });
+  if (pending >= BUYER_ONLY_PENDING_LIMIT) {
+    throw applicationError(
+      'CONFLICT',
+      'You have 5 pending reservations. Cancel one or wait for the seller.'
+    );
+  }
+}
+
 async function createReservation({ actor, data }, context) {
+  const buyerOnly = isBuyerOnly(actor);
+  if (buyerOnly && !data.orderTicketId) {
+    throw applicationError('VALIDATION', 'An order form is required');
+  }
   return withTransaction(async (tx) => {
+    if (buyerOnly) await spendOrderTicket({ actor, data, tx });
     const product = await ReservationStock.findProductById(data.productId, { tx });
     if (!product) throw applicationError('NOT_FOUND', 'Product not found');
+    if (buyerOnly && product.type !== 'market') {
+      throw applicationError('VALIDATION', 'Only market products can be reserved from LINE');
+    }
     if (product.priceOnRequest) {
       throw applicationError('CONFLICT', "This product's price is on request; contact the seller");
     }
@@ -132,7 +165,8 @@ async function createReservation({ actor, data }, context) {
       throw applicationError('VALIDATION', 'Cannot reserve your own product');
     }
     const usesListedPrice =
-      product.type === 'market' || actor.client_id === 'glocal-netzero-session';
+      product.type === 'market' || getClientPolicy(actor.client_id)?.usesListedPrice === true;
+    // Buyer-only sessions reserve market products only, so they always get this check too.
     if (usesListedPrice && Number(product.price) !== Number(data.reservedUnitPrice)) {
       throw applicationError(
         'CONFLICT',
@@ -196,6 +230,10 @@ async function confirmWithinTransaction({ actor, reservation, tx }) {
 }
 
 async function cancelWithinTransaction({ actor, reservation, tx }) {
+  // A buyer-only (LINE) session cancels only its own reservations, never as a seller.
+  if (isBuyerOnly(actor) && reservation.customerId !== actorId(actor)) {
+    throw applicationError('FORBIDDEN', 'Access denied');
+  }
   await assertCanAccess(actor, reservation, { tx, lock: 'share' });
   if (reservation.status !== STATUS.PENDING) {
     throw applicationError('CONFLICT', 'Only pending reservations can be cancelled');

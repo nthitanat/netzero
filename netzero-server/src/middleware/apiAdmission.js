@@ -1,5 +1,6 @@
 const { parseClientProof } = require('./authTransport');
 const { verifyAccessToken } = require('../security/jwtProfile');
+const { CLIENT_IDS } = require('../security/clientPolicy');
 const { getAuthProfiles } = require('../config/authProfiles');
 const { isCommunitySlug } = require('../utils/glocalCatalog');
 const { isCoursePublicId } = require('../utils/courseCatalog');
@@ -16,7 +17,7 @@ const IMAGE_PATHS = [
   /^\/communities\/[1-9]\d{0,14}\/members\/[1-9]\d{0,14}\/photo$/
 ];
 
-const GLOCAL_SESSION_CLIENT_ID = 'glocal-netzero-session';
+const GLOCAL_SESSION_CLIENT_ID = CLIENT_IDS.GLOCAL;
 const MAX_AUTHORIZATION_LENGTH = 16384;
 
 function verifyGlocalAccess(token) {
@@ -90,6 +91,7 @@ function createApiAdmission({
     return false;
   }
 
+  const webhook = base + '/line/webhook';
   const exchange = new Set([
     base + '/auth/local-handoff/prepare',
     base + '/auth/sso/complete',
@@ -98,6 +100,9 @@ function createApiAdmission({
   ]);
   return (req, res, next) => {
     if (req.path === '/health' && (req.method === 'GET' || req.method === 'HEAD')) return next();
+    // LINE's servers send every delivery from a few addresses: the webhook has its own budget,
+    // spent after its signature check (design 6.6).
+    if (req.method === 'POST' && req.path === webhook) return next();
     const clients = runtime()?.clients;
     if (
       clients &&

@@ -22,7 +22,9 @@ npm ci --prefix netzero-client --no-audit --no-fund
 npm test --prefix netzero-client -- --watchAll=false --runInBand
 
 # CRA treats existing lint warnings as fatal with CI=true. Tests still run in CI mode.
-CI=false NODE_ENV=production REACT_APP_API_BASE_URL=https://netzero-api.example.invalid/ \
+# The LIFF policy allows no inline script, so the runtime chunk is a file (design 7.4).
+CI=false NODE_ENV=production INLINE_RUNTIME_CHUNK=false REACT_APP_API_BASE_URL=https://netzero-api.example.invalid/ \
   REACT_APP_CHAT_API_BASE_URL=https://netzero-chat.example.invalid/api/v1 \
   REACT_APP_USE_REAL_TREE_API=false REACT_APP_NETZERO_ASEM_LOGIN_ENABLED=true \
   npm run build --prefix netzero-client
+node tests/architecture/checkNoInlineScripts.cjs netzero-client/build/index.html

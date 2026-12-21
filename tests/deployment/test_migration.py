@@ -30,8 +30,10 @@ if name=='npm' and args[0]=='run':
  assert os.environ['REACT_APP_NETZERO_ASEM_LOGIN_ENABLED']==os.environ.get('EXPECT_ASEM_LOGIN_ENABLED','false')
  assert not os.environ.get('REACT_APP_SECRET_LEAK')
  assert not os.environ.get('PUBLIC_URL')
+ assert os.environ.get('INLINE_RUNTIME_CHUNK')=='false', 'the LIFF policy needs a build without the inline runtime'
  path=pathlib.Path(os.environ['BUILD_PATH']); path.mkdir(parents=True)
- (path/'index.html').write_text('new-'+target)
+ inline='<script>!function(){}()</script>' if os.environ.get('INLINE_BUILD')==target else ''
+ (path/'index.html').write_text(inline+'new-'+target)
  asset=path/'static/js/main.js'; asset.parent.mkdir(parents=True)
  asset.write_text('new-'+target)
 if name=='curl':
@@ -68,6 +70,10 @@ class DeploymentTests(unittest.TestCase):
         app.mkdir()
         for name in ('package.json', 'package-lock.json'):
             (app / name).write_text('{}')
+        # The publish step runs the checkout's own inline-script check (design 7.4).
+        checks = self.source / 'tests/architecture'
+        checks.mkdir(parents=True)
+        shutil.copy2(ROOT / 'tests/architecture/checkNoInlineScripts.cjs', checks / 'checkNoInlineScripts.cjs')
         # The source fixture deliberately contains no glocal-client directory.
         (self.source / 'docker-compose.prod.yml').write_text('services: {}\n')
         self.git('init', '-b', 'main', cwd=self.source)
@@ -192,6 +198,25 @@ class DeploymentTests(unittest.TestCase):
         result = self.run_deploy(FAIL_SWAP='netzero')
         self.assertNotEqual(result.returncode, 0)
         self.assert_old()
+
+    def test_inline_script_build_is_never_published(self):
+        result = self.run_deploy('netzero', 'skip', INLINE_BUILD='netzero')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('inline script', result.stderr)
+        self.assert_old()
+        self.assertFalse(list((self.web / '.netzero-releases').glob('*/netzero')))
+
+    def test_publish_checks_the_staged_page_before_the_swap(self):
+        script = (ROOT / 'scripts/deploy-on-host.sh').read_text()
+        check = script.index('checkNoInlineScripts.cjs')
+        self.assertLess(script.index('remote_sudo cp -R -- "$build_dir/$target" "$stage_dir/$target"'), check)
+        self.assertLess(check, script.index('remote_sudo mv -- "$stage_dir/$target" "$WEB_ROOT/$target"'))
+        self.assertIn('"$stage_dir/$target/index.html"', script[check:check + 200])
+
+    def test_client_settings_build_without_the_inline_runtime(self):
+        result = subprocess.run(['bash', '-c', 'set -e; source "$1"; INLINE_RUNTIME_CHUNK=true; export_client_settings netzero; printf %s "$INLINE_RUNTIME_CHUNK"; env | grep -c ^INLINE_RUNTIME_CHUNK=false', 'test', str(ROOT / 'scripts/deploy-targets.sh')], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, 'false1\n')
 
     def test_previous_build_retained_on_success(self):
         result = self.run_deploy()

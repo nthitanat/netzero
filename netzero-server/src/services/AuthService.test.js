@@ -1,7 +1,7 @@
 const bcrypt = require('bcryptjs');
 let passwordHash;
 beforeAll(async () => { passwordHash = await bcrypt.hash('correct-password', 4); });
-function fixture() {
+function fixture({ lineOnly = false } = {}) {
   let transactionActive = false;
   const user = { userId: 7, email: 'buyer@example.test', role: 'user', isActive: true,
     passwordHash, credentialGeneration: 0 };
@@ -13,12 +13,15 @@ function fixture() {
     return { token: 'access', accessToken: 'access', refreshToken: 'refresh', user: { userId: 7, role: 'user' }, clientId };
   }) };
   const withTransaction = async operation => { transactionActive = true; try { return await operation({ marker: 'tx' }); } finally { transactionActive = false; } };
-  const service = require('./AuthService').createAuthService({ users, sessions, withTransaction, isEnabled: () => true,
-    bcryptSaltRounds: 4, passwordHasher: { compare: bcrypt.compare, hash: async (...args) => {
+  const links = { isLineOnlyUser: jest.fn().mockResolvedValue(lineOnly) };
+  const compare = jest.fn(bcrypt.compare);
+  const service = require('./AuthService').createAuthService({ users, sessions, withTransaction, links,
+    isEnabled: () => true,
+    bcryptSaltRounds: 4, passwordHasher: { compare, hash: async (...args) => {
       if (transactionActive) throw new Error('password hash held a database transaction');
       return bcrypt.hash(...args);
     } } });
-  return { service, users, sessions };
+  return { service, users, sessions, links, compare };
 }
 test('registration hashes outside locks and issues only a public buyer session in the same transaction', async () => {
   const { service, users, sessions } = fixture();
@@ -37,4 +40,20 @@ test('successful password proof carries its observed generation into locked issu
   const { service, sessions } = fixture();
   await service.login({ email: 'buyer@example.test', password: 'correct-password' });
   expect(sessions.issue.mock.calls[0][0].expectedCredentialGeneration).toBe(0);
+});
+test('login with a line-only account\'s email fails as invalid credentials', async () => {
+  const wrong = fixture();
+  const wrongFailure = await wrong.service.login({ email: 'buyer@example.test', password: 'wrong' }).catch(error => error);
+  const { service, sessions, links, compare } = fixture({ lineOnly: true });
+  const failure = await service.login({ email: 'buyer@example.test', password: 'correct-password' }).catch(error => error);
+  expect(failure).toMatchObject({ code: 'UNAUTHORIZED', message: wrongFailure.message });
+  expect(compare).toHaveBeenCalledTimes(1);
+  expect(links.isLineOnlyUser).toHaveBeenCalledWith(7, { tx: { marker: 'tx' } });
+  expect(sessions.issue).not.toHaveBeenCalled();
+});
+test('an ordinary account still signs in after the line-only check', async () => {
+  const { service, sessions, links } = fixture();
+  await service.login({ email: 'buyer@example.test', password: 'correct-password' });
+  expect(links.isLineOnlyUser).toHaveBeenCalledTimes(1);
+  expect(sessions.issue).toHaveBeenCalledTimes(1);
 });

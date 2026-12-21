@@ -1,0 +1,1 @@
+-- No preset assistant_conversations: rows are created by the LINE assistant.

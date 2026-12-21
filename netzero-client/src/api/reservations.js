@@ -1,11 +1,12 @@
 import axiosInstance from './client.js';
 import { ApiResponse, ApiError, API_ERROR_TYPES, apiCache } from './types.js';
 import { fetchAllPages } from './paging.js';
+import { RESERVATIONS, RESERVATIONS_MY, reservationCancel } from './endpoints.js';
 
 // Product Reservations API Service
 class ReservationsService {
   constructor() {
-    this.baseUrl = '/api/v1/reservations';
+    this.baseUrl = RESERVATIONS;
     this.cacheTimeout = 300000; // 5 minutes
   }
 
@@ -105,7 +106,7 @@ class ReservationsService {
       const params = {};
       if (status) params.status = status;
 
-      const response = await axiosInstance.get(`${this.baseUrl}/my`, { params });
+      const response = await axiosInstance.get(RESERVATIONS_MY, { params });
 
       const apiResponse = new ApiResponse(
         response.data.data,
@@ -194,7 +195,7 @@ class ReservationsService {
   // Create a new reservation
   async createReservation(reservationData) {
     try {
-      const response = await axiosInstance.post(this.baseUrl, reservationData);
+      const response = await axiosInstance.post(RESERVATIONS, reservationData);
 
       const apiResponse = new ApiResponse(
         response.data.data,
@@ -309,7 +310,7 @@ class ReservationsService {
   // Cancel a reservation
   async cancelReservation(reservationId) {
     try {
-      const response = await axiosInstance.post(`${this.baseUrl}/${reservationId}/cancel`);
+      const response = await axiosInstance.post(reservationCancel(reservationId));
 
       const apiResponse = new ApiResponse(
         response.data.data,

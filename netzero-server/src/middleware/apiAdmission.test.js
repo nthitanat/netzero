@@ -200,3 +200,26 @@ describe('Glocal-session budget', () => {
     expect(admissionFor('GET', base + '/glocal/products', glocal())).toBe('glocal');
   });
 });
+
+test('webhook bursts are not limited by the general per-IP budget', () => {
+  // LINE's servers send every delivery from a few addresses; the webhook has its own budget.
+  for (let i = 0; i < 500; i += 1) {
+    expect(admissionFor('POST', base + '/line/webhook')).toBeUndefined();
+  }
+  // Even a Glocal-looking token does not move the webhook onto another budget.
+  const verifyAccess = jest.fn(() => glocalPayload);
+  const headers = { authorization: 'Bearer token' };
+  expect(
+    admissionFor('POST', base + '/line/webhook', { runtime: withClients, verifyAccess, headers })
+  ).toBeUndefined();
+  // Only POST to exactly the webhook path is exempt.
+  for (const [method, path] of [
+    ['GET', base + '/line/webhook'],
+    ['PUT', base + '/line/webhook'],
+    ['POST', base + '/line/webhook/extra'],
+    ['POST', base + '/line/me/contact'],
+    ['POST', '/line/webhook']
+  ]) {
+    expect(admissionFor(method, path)).toBe('api');
+  }
+});

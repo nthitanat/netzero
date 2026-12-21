@@ -19,6 +19,9 @@ const { corsOptions, securityHeaders } = require('./src/middleware');
 // Import routes
 const eventRoutes = require('./src/routes/eventRoutes');
 const connectionRoutes = require('./src/routes/connectionRoutes');
+const lineAuthRoutes = require('./src/routes/lineAuthRoutes');
+const lineRoutes = require('./src/routes/lineRoutes');
+const lineWebhookRoutes = require('./src/routes/lineWebhookRoutes');
 const authRoutes = require('./src/routes/authRoutes');
 const userRoutes = require('./src/routes/userRoutes');
 const userEventRoutes = require('./src/routes/userEventRoutes');
@@ -85,9 +88,20 @@ app.use(
   })
 );
 
+// The LINE webhook reads its own raw body (64 KB) to check the signature, so it mounts before
+// the JSON parser.
+app.use(`${apiPrefix}/${apiVersion}/line/webhook`, lineWebhookRoutes);
+
 // Body parsing middleware
 app.use(express.json({ limit: config.bodyLimit }));
 app.use(express.urlencoded({ extended: true, limit: config.bodyLimit }));
+
+// Verified buyer-only (LINE) sessions are limited to the routes their client policy lists
+app.use(
+  require('./src/middleware/clientScope').createClientScope({
+    base: `${apiPrefix}/${apiVersion}`
+  })
+);
 
 // System routes
 app.use('/', systemRoutes);
@@ -95,6 +109,8 @@ app.use('/', systemRoutes);
 // API Routes
 app.use(`${apiPrefix}/${apiVersion}/events`, eventRoutes);
 app.use(`${apiPrefix}/${apiVersion}/connection`, connectionRoutes);
+// LINE sign-in mounts before the general auth router; the webhook mounts before body parsing.
+app.use(`${apiPrefix}/${apiVersion}/auth/line`, lineAuthRoutes);
 app.use(`${apiPrefix}/${apiVersion}/auth`, authRoutes);
 app.use(`${apiPrefix}/${apiVersion}/users`, userRoutes);
 app.use(`${apiPrefix}/${apiVersion}/user-events`, userEventRoutes);
@@ -104,6 +120,7 @@ app.use(`${apiPrefix}/${apiVersion}/products`, productRoutes);
 app.use(`${apiPrefix}/${apiVersion}/communities`, communityProfileRoutes);
 app.use(`${apiPrefix}/${apiVersion}/communities`, communityRoutes);
 app.use(`${apiPrefix}/${apiVersion}/reservations`, reservationRoutes);
+app.use(`${apiPrefix}/${apiVersion}/line`, lineRoutes);
 app.use(`${apiPrefix}/${apiVersion}/chatapps`, chatAppRoutes);
 app.use(`${apiPrefix}/${apiVersion}/surveys`, surveyRoutes);
 app.use(`${apiPrefix}/${apiVersion}/glocal/products`, glocalProductRoutes);
@@ -154,7 +171,13 @@ async function startServer() {
   });
   const federation = getFederationRuntime();
   if (federation) await federation.verify();
-  if (federation || profiles.localRefreshEnabled) {
+  // A broken LINE setup turns off only the LINE feature: this resolves to null and never throws.
+  const line = await require('./src/config/lineRuntime').initLineRuntime({
+    env: config,
+    database: require('./src/config/database').pool,
+    logger: console
+  });
+  if (federation || profiles.localRefreshEnabled || line) {
     const cleanup = setInterval(async () => {
       try {
         const local = profiles.localRefreshEnabled
@@ -166,6 +189,12 @@ async function startServer() {
         if (removed) console.log('Expired sign-in records cleaned:', removed);
       } catch {
         console.warn('Sign-in cleanup deferred');
+      }
+      try {
+        const removed = line ? await line.cleanup() : 0;
+        if (removed) console.log('Expired LINE records cleaned:', removed);
+      } catch {
+        console.warn('LINE cleanup deferred');
       }
     }, 60000);
     cleanup.unref();
