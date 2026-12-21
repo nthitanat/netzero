@@ -159,6 +159,27 @@ describe('AssistantReadService', () => {
     await expect(make(missing).getProduct(4)).resolves.toBeNull();
   });
 
+  test('a price-on-request product is a card with no price, in search and in details', async () => {
+    const onRequest = row({ price: '0.00', priceOnRequest: true });
+    const deps = fakes({
+      products: {
+        searchProducts: jest.fn(async () => [
+          onRequest,
+          row({ productId: 5, priceOnRequest: false })
+        ]),
+        getProductById: jest.fn(async () => onRequest)
+      }
+    });
+    const [requested, priced] = await make(deps).searchProducts('rice');
+    expect(requested).toMatchObject({ productId: 4, priceOnRequest: true, price: null });
+    expect(priced.price).toBe(120);
+    expect(priced).not.toHaveProperty('priceOnRequest');
+    await expect(make(deps).getProduct(4)).resolves.toMatchObject({
+      priceOnRequest: true,
+      price: null
+    });
+  });
+
   test('getProduct refuses a bad id without reading', async () => {
     const deps = fakes();
     for (const id of [0, -1, 1.5, '4', null, Number.MAX_SAFE_INTEGER + 1]) {

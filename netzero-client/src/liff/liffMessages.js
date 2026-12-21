@@ -5,6 +5,9 @@ export const SIGN_IN_UNFINISHED = "LINE sign-in didn't finish. Close this page a
 export const TICKET_NOT_YOURS = 'This order form was made for someone else. Tag the bot to get your own.';
 export const TICKET_EXPIRED = 'This order form has expired. Ask the bot again.';
 export const PRICE_CHANGED = 'The product price changed. Reload the product before reserving.';
+// The server's 409 when a product turned price-on-request after the form opened.
+export const PRICE_ON_REQUEST_REFUSED = "This product's price is on request; contact the seller";
+export const PRICE_ON_REQUEST = "This product's price is on request. Please contact the seller.";
 export const UNKNOWN_RESERVATION =
   "We couldn't confirm your reservation. Check My reservations before you try again.";
 export const UNKNOWN_CANCEL = "We couldn't confirm the cancellation. Reload to check.";

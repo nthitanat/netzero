@@ -59,9 +59,10 @@ function productBubble(product, { liffBase, ticketFor }) {
   const unit = product.unit ? ` / ${capText(String(product.unit), NAME_MAX)}` : '';
   const stock = Number(product.stockQuantity ?? product.stock ?? 0);
   const community = capText(communityName(product), NAME_MAX);
+  const onRequest = product.priceOnRequest === true;
   const body = [
     textBlock(name, { weight: 'bold', size: 'md' }),
-    textBlock(`฿${product.price}${unit}`, { size: 'sm' }),
+    textBlock(onRequest ? 'Price on request' : `฿${product.price}${unit}`, { size: 'sm' }),
     textBlock(stock > 0 ? `In stock: ${stock}` : 'Out of stock', { size: 'sm', color: '#666666' })
   ];
   if (community) body.push(textBlock(community, { size: 'xs', color: '#666666' }));
@@ -79,7 +80,8 @@ function productBubble(product, { liffBase, ticketFor }) {
   }
   bubble.body = { type: 'box', layout: 'vertical', contents: body };
 
-  const ticketId = ticketFor(product);
+  // A price-on-request product is never reserved, so it gets no button.
+  const ticketId = onRequest ? null : ticketFor(product);
   if (ticketId) {
     const uri = liffUri(liffBase, `reserve?ticket=${encodeURIComponent(ticketId)}`);
     bubble.footer = footerWith(uriButton('Reserve', uri));

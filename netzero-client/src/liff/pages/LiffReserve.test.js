@@ -246,6 +246,37 @@ test('a changed price shows the message and offers a reload, then reserves at th
   expect(reserve.mock.calls[1][0].reserved_unit_price).toBe(85);
 });
 
+const ON_REQUEST = "This product's price is on request. Please contact the seller.";
+const ON_REQUEST_REFUSAL = "This product's price is on request; contact the seller";
+const onRequestProduct = { ...product, price: 0, price_on_request: true };
+
+test('a price-on-request product shows no price and no form', async () => {
+  const deps = makeDeps({ api: { product: jest.fn(async () => onRequestProduct) } });
+  const { container } = renderReserve(deps);
+  expect(await screen.findByText('Price on request')).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent(ON_REQUEST);
+  expect(container.textContent).not.toContain('฿');
+  expect(screen.queryByRole('button', { name: 'Reserve' })).toBeNull();
+  expect(screen.queryByLabelText('Quantity')).toBeNull();
+  expect(deps.api.reserve).not.toHaveBeenCalled();
+});
+
+test('a product that turns price-on-request while the form is open: refusal shown, reload removes the form', async () => {
+  const reserve = jest.fn().mockRejectedValue(failure(409, 'CONFLICT', ON_REQUEST_REFUSAL));
+  const productRead = jest.fn().mockResolvedValueOnce(product).mockResolvedValueOnce(onRequestProduct);
+  const deps = makeDeps({ api: { reserve, product: productRead } });
+  renderReserve(deps);
+  fireEvent.click(await screen.findByRole('button', { name: 'Reserve' }));
+  expect(await screen.findByText(ON_REQUEST_REFUSAL)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Reload product' }));
+  expect(await screen.findByText('Price on request')).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent(ON_REQUEST);
+  expect(screen.queryByText(ON_REQUEST_REFUSAL)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Reserve' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Reload product' })).toBeNull();
+  expect(reserve).toHaveBeenCalledTimes(1);
+});
+
 test('the five-pending refusal shows the server message', async () => {
   const message = 'You have 5 pending reservations. Cancel one or wait for the seller.';
   const deps = makeDeps({ api: { reserve: jest.fn().mockRejectedValue(failure(409, 'CONFLICT', message)) } });

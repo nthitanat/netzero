@@ -3,7 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import SignInGate, { Notice } from '../SignInGate';
 import { useLiffDeps } from '../liffDeps';
 import {
-  codeOf, isRateLimited, isUnknownResult, PRESS_AGAIN, PRICE_CHANGED, serverMessage, signInMessage,
+  codeOf, isRateLimited, isUnknownResult, PRESS_AGAIN, PRICE_CHANGED, PRICE_ON_REQUEST, PRICE_ON_REQUEST_REFUSED,
+  serverMessage, signInMessage,
   SOMETHING_WRONG, statusOf, TICKET_EXPIRED, TICKET_NOT_YOURS, TOO_MANY_ATTEMPTS, UNKNOWN_RESERVATION
 } from '../liffMessages';
 
@@ -73,7 +74,8 @@ function reserveFailure(error) {
   if (code === 'ORDER_TICKET_NOT_YOURS') return { final: TICKET_NOT_YOURS };
   if (statusOf(error) === 401 || code === 'REAUTHENTICATION_REQUIRED') return { message: PRESS_AGAIN };
   const message = serverMessage(error);
-  if (message === PRICE_CHANGED) return { message, reloadable: true };
+  // Either refusal means the product changed under the form: a reload shows its new state.
+  if (message === PRICE_CHANGED || message === PRICE_ON_REQUEST_REFUSED) return { message, reloadable: true };
   return { message: message || SOMETHING_WRONG };
 }
 
@@ -208,14 +210,16 @@ function ReserveForm({ ticketId, ticket }) {
   };
 
   const stock = productStock(product);
-  const reservable = product.type === 'market' && stock > 0;
+  const onRequest = product.price_on_request === true;
+  const reservable = product.type === 'market' && stock > 0 && !onRequest;
   return (
     <main className="liff-page" data-testid="liff-reserve">
       <h1>{product.title}</h1>
       {product.description && <p>{product.description}</p>}
-      <p><span>{formatPrice(product.price)}</span> · <span>{stock} in stock</span></p>
+      <p><span>{onRequest ? 'Price on request' : formatPrice(product.price)}</span> · <span>{stock} in stock</span></p>
       {product.type !== 'market' && <p role="alert">Only market products can be reserved from LINE.</p>}
-      {product.type === 'market' && stock === 0 && <p role="alert">This product is out of stock.</p>}
+      {product.type === 'market' && onRequest && <p role="alert">{PRICE_ON_REQUEST}</p>}
+      {product.type === 'market' && !onRequest && stock === 0 && <p role="alert">This product is out of stock.</p>}
       {reservable && (
         <form onSubmit={event => { event.preventDefault(); reserve(); }}>
           <fieldset disabled={Boolean(result.busy)} className="liff-form-fields">

@@ -68,6 +68,21 @@ describe('buildProductCarousel', () => {
     expect(bubble.footer.contents[0].style).toBe('primary');
   });
 
+  test('a price-on-request product shows no price, no unit price and no Reserve button', () => {
+    const ticketForSpy = jest.fn(ticketFor);
+    const msg = buildProductCarousel(
+      [product(1, { price: null, priceOnRequest: true }), product(2)],
+      { liffBase: LIFF, ticketFor: ticketForSpy }
+    );
+    const [requested, priced] = msg.contents.contents;
+    const text = JSON.stringify(requested.body);
+    expect(text).toContain('Price on request');
+    expect(text).not.toContain('฿');
+    expect(requested).not.toHaveProperty('footer');
+    expect(ticketForSpy).not.toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
+    expect(priced.footer.contents[0].action.label).toBe('Reserve');
+  });
+
   test('hero is omitted without a public https image', () => {
     const msg = buildProductCarousel(
       [

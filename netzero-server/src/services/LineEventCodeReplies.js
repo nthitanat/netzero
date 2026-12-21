@@ -16,6 +16,7 @@ const TEXT = Object.freeze({
   unsupported: 'Sorry, I could not show that. Please try again.',
   noProducts: 'There are no products to show right now.',
   unavailable: "That product isn't available to reserve.",
+  priceOnRequest: "This product's price is on request. Please contact the seller.",
   reserve: 'Tap Reserve to review your order. The button works for you only.',
   welcome:
     'Welcome to NetZero! Ask me about our products, or use the menu below. ' +
@@ -44,6 +45,7 @@ function createCodeReplies({ reads, tickets, liffBase, log }) {
     const ticketIds = new Map();
     if (!USER_ID.test(item.userId)) return ticketIds;
     for (const product of products) {
+      if (product?.priceOnRequest === true) continue; // never reserved, so no ticket
       const productId = product?.productId ?? product?.id;
       if (!isPositiveInteger(productId) || !isPositiveInteger(quantity)) continue;
       if (quantity > MAX_QUANTITY) continue;
@@ -85,6 +87,7 @@ function createCodeReplies({ reads, tickets, liffBase, log }) {
     if (!product || (product.type !== undefined && product.type !== 'market')) {
       return [TEXT.unavailable];
     }
+    if (product.priceOnRequest === true) return [TEXT.priceOnRequest];
     const ticketIds = await ticketsFor(item, [product], clampQuantity(result.quantity));
     if (ticketIds.size === 0) return [TEXT.unsupported];
     const card = buildProductCarousel([product], {

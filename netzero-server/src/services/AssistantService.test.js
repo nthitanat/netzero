@@ -250,6 +250,32 @@ describe('AssistantService.runTurn', () => {
     expect(outputs[1].output).toMatch(/not found/i);
   });
 
+  test('get_product tells the model a price-on-request price is on request, never 0', async () => {
+    const read = fakeRead({
+      getProduct: jest.fn(async () => ({
+        ...PRODUCT,
+        price: null,
+        priceOnRequest: true,
+        description: 'Handmade.'
+      }))
+    });
+    let output;
+    const client = fakeClient(async (call) => {
+      output = await tool(call, 'get_product').execute({ productId: 4 });
+      return { finalOutput: 'Ask the seller.' };
+    });
+    await make(client, read).runTurn({ text: 'how much', sender: PRIVATE });
+    const facts = JSON.parse(output.output);
+    expect(facts.price).toBe('on request');
+    expect(output.output).not.toMatch(/"price":\s*(0|null)/);
+  });
+
+  test('the instructions say never to offer a price-on-request product for reservation', async () => {
+    const client = fakeClient(() => ({ finalOutput: 'ok' }));
+    await make(client).runTurn({ text: 'hi', sender: PRIVATE });
+    expect(client.calls[0].instructions).toMatch(/price is on request/i);
+  });
+
   test('a read failure fails the turn with its own code', async () => {
     const failure = Object.assign(new Error('busy'), { code: 'SERVICE_BUSY' });
     const read = fakeRead({ searchProducts: jest.fn(async () => Promise.reject(failure)) });

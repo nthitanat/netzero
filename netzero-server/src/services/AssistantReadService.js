@@ -51,14 +51,18 @@ function createAssistantReadService({
     return isId(image?.version) ? `${url}?v=${image.version}` : url;
   }
 
-  // The product shape the Flex builders read. The Product model has no unit, so none is given.
+  // The product shape the Flex builders read. The Product model now has a Thai unit (`unitTh`),
+  // but the assistant replies in English and shows no unit, so none is given. A price-on-request
+  // product is stored at price 0; the card carries `priceOnRequest` and no price instead.
   function toCard(product) {
+    const onRequest = product.priceOnRequest === true;
     const card = {
       productId: product.productId,
       name: capText(String(product.title ?? ''), 200),
-      price: money(product.price),
+      price: onRequest ? null : money(product.price),
       stockQuantity: Number.isSafeInteger(product.stockQuantity) ? product.stockQuantity : 0
     };
+    if (onRequest) card.priceOnRequest = true;
     const community = communityName(product.community);
     if (community) Object.assign(card, { communityName: community, community });
     const url = imageUrl(product);

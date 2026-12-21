@@ -911,6 +911,38 @@ test('open_reservation for a missing or non-market product creates no ticket', a
   expect(tickets.createTicket).not.toHaveBeenCalled();
 });
 
+test('open_reservation for a price-on-request product creates no ticket and no button', async () => {
+  const { service, messaging, assistant, read, tickets } = setup();
+  read.getProduct.mockResolvedValueOnce({
+    productId: 7,
+    name: 'Handmade basket',
+    price: null,
+    priceOnRequest: true,
+    stockQuantity: 3
+  });
+  assistant.runTurn.mockResolvedValue({ kind: 'open_reservation', productId: 7, quantity: 2 });
+  service.accept([textEvent()]);
+  await service.idle();
+  expect(tickets.createTicket).not.toHaveBeenCalled();
+  expect(sentMessages(messaging, 0)).toEqual([
+    { type: 'text', text: "This product's price is on request. Please contact the seller." }
+  ]);
+});
+
+test('catalog cards for a price-on-request product get no ticket and no Reserve button', async () => {
+  const { service, messaging, read, tickets } = setup();
+  read.listCatalog.mockResolvedValue([
+    { productId: 7, name: 'Jasmine rice', price: 50, stockQuantity: 3 },
+    { productId: 8, name: 'Basket', price: null, priceOnRequest: true, stockQuantity: 9 }
+  ]);
+  service.accept([postbackEvent({ user: USER_B, data: 'action=catalog' })]);
+  await service.idle();
+  expect(tickets.createTicket.mock.calls.map(([input]) => input.productId)).toEqual([7]);
+  const carousel = sentMessages(messaging).find((message) => message.type === 'flex');
+  expect(flexUris(carousel)).toHaveLength(1);
+  expect(JSON.stringify(carousel)).toContain('Price on request');
+});
+
 test('createTicket is called only with validated input', async () => {
   const { service, read, tickets, logs } = setup();
   read.listCatalog.mockResolvedValue([
