@@ -1,6 +1,6 @@
 # One source for product facts: NetZero product holds the facts and Thai text, the Glocal listing holds the English copy
 
-**Status:** approved 2026-12-18; implemented on branch product-single-source (not yet released). Canonical cross-stack record, owned by NetZero server. Linked from the Glocal client plans index.
+**Status:** approved 2026-12-18; released to production 2026-12-22 ([result](../architecture-logs/code-changes/2026-12-18-product-single-source.md)). Canonical cross-stack record, owned by NetZero server. Linked from the Glocal client plans index.
 **Architecture:** general-architecture `277e2a31…` (persistence, contracts, transactions), [NetZero general architecture](../../GENERAL_ARCHITECTURE.md) sections 5 (database and schema changes), 6 (data contracts) and 8 (transactions).
 **Touches:** NetZero database, `netzero-server`, `netzero-client`, and Glocal's dashboard and public catalog pages (`glocal-project`).
 
