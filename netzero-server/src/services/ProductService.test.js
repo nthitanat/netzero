@@ -424,6 +424,18 @@ test('getMyProducts lists products the caller manages', async () => {
   expect(Product.findAll.mock.calls[0][0]).not.toHaveProperty('ownerId');
 });
 
+test('getMyProducts lists every product for an admin', async () => {
+  Product.findAll.mockResolvedValue([]);
+  await Service.getMyProducts({
+    actor: { userId: 7, role: 'admin' },
+    filters: { type: 'market', offset: 50 }
+  });
+  const [filters] = Product.findAll.mock.calls[0];
+  expect(filters).toMatchObject({ type: 'market', offset: 50 });
+  expect(filters).not.toHaveProperty('managedBy');
+  expect(filters).not.toHaveProperty('ownerId');
+});
+
 test('createProduct in a community requires membership', async () => {
   Product.insert.mockResolvedValue(2);
   await Service.createProduct({ actor, data: { title: 'New', communityId: 4 } });

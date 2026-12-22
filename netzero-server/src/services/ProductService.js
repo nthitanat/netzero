@@ -5,7 +5,8 @@ const ProductGlocalListing = require('../models/ProductGlocalListing');
 const {
   assertCanManageProduct,
   assertCanUseCommunity,
-  getCommunityRole
+  getCommunityRole,
+  isAdmin
 } = require('./CommunityAccessService');
 const imageStorage = require('../adapters/productImageStorage');
 const { recordImageRetirement } = require('./ImageRetirementService');
@@ -209,8 +210,11 @@ async function deleteProduct({ actor, productId }, context) {
   );
 }
 
+// The products the caller may manage: every product for an admin (only an admin can pin a Glocal
+// listing), otherwise the caller's own and those of the communities they head.
 async function getMyProducts({ actor, filters = {} }, context) {
-  return listProducts({ filters: { ...filters, managedBy: actorId(actor) } }, context);
+  const scope = isAdmin(actor) ? {} : { managedBy: actorId(actor) };
+  return listProducts({ filters: { ...filters, ...scope } }, context);
 }
 
 async function searchProducts({ searchTerm, filters = {} }, context) {

@@ -101,6 +101,7 @@ async function assertCanEditProfile({ actor, communityId }, { tx } = {}) {
 }
 
 module.exports = {
+  isAdmin,
   getCommunityRole,
   listHeadCommunityIds,
   isProductManager,
