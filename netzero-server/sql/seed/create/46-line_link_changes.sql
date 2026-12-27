@@ -7,6 +7,7 @@ CREATE TABLE line_link_changes (
   created_at BIGINT UNSIGNED NOT NULL,
   expires_at BIGINT UNSIGNED NOT NULL,
   undone_at BIGINT UNSIGNED NULL,
+  copied_contact_fields JSON NULL,
   PRIMARY KEY (id),
   KEY idx_line_link_changes_line_user (line_user_id, created_at),
   KEY idx_line_link_changes_expires (expires_at),

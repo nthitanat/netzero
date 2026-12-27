@@ -61,7 +61,9 @@ const REQUIRED_COLUMNS = Object.freeze({
     'user_id',
     'is_line_only',
     'credential_generation',
-    'linked_at'
+    'linked_at',
+    'display_name',
+    'contact_line_id'
   ],
   line_link_changes: [
     'id',
@@ -71,7 +73,8 @@ const REQUIRED_COLUMNS = Object.freeze({
     'moved_reservation_ids',
     'created_at',
     'expires_at',
-    'undone_at'
+    'undone_at',
+    'copied_contact_fields'
   ],
   line_order_tickets: ['id', 'line_user_id', 'product_id', 'quantity', 'expires_at', 'used_at'],
   line_webhook_events: ['event_id', 'received_at'],

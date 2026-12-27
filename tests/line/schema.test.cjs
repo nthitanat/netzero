@@ -121,7 +121,8 @@ test(
         'moved_reservation_ids json not null',
         'created_at bigint unsigned not null',
         'expires_at bigint unsigned not null',
-        'undone_at bigint unsigned null'
+        'undone_at bigint unsigned null',
+        'copied_contact_fields json null'
       ]);
       assert.deepEqual(await shape('line_order_tickets'), [
         `id char(64) not null ${ascii}`,
@@ -280,6 +281,7 @@ test(
         "INSERT INTO users (id, email, password, firstName, lastName) VALUES (1, 'a@example.test', 'x', 'A', 'A')"
       );
       await connection.query("INSERT INTO line_account_links VALUES ('U1', 1, 1, 0, 5)");
+      await connection.query("INSERT INTO line_link_changes VALUES (REPEAT('a', 64), 'U1', NULL, 1, '[]', 5, 6, NULL)");
       await connection.query(await sqlFile(CONTACT_UPGRADE));
       const [[link]] = await connection.query('SELECT * FROM line_account_links');
       assert.deepEqual({ ...link }, {
@@ -291,9 +293,11 @@ test(
         display_name: null,
         contact_line_id: null
       });
+      const [[change]] = await connection.query('SELECT copied_contact_fields FROM line_link_changes');
+      assert.equal(change.copied_contact_fields, null, 'an earlier connect records no copied details');
       const compared = [...LINE_TABLES, 'handoff_attempts'];
       const afterFirst = await describeTables(pool, 'upgraded', compared);
-      assert.equal(afterFirst.columns.length, 48, 'the comparison reads real tables');
+      assert.equal(afterFirst.columns.length, 49, 'the comparison reads real tables');
       assert.deepEqual(afterFirst, await describeTables(pool, 'netzero_fixture', compared));
       const target = afterFirst.columns.find((column) => column.COLUMN_NAME === 'return_target');
       assert.equal(target.COLUMN_TYPE, "enum('home','netzero-market','liff-link')");
@@ -318,15 +322,20 @@ test(
       await connection.query('USE upgraded');
       const ready = () => verifyPipelineReadiness({ tx: connection, imageRetirementEnabled: false });
       await ready();
-      await connection.query('ALTER TABLE line_account_links DROP COLUMN contact_line_id');
-      await assert.rejects(ready(), (error) => {
-        assert.equal(error.code, 'PIPELINE_SCHEMA_NOT_READY');
-        assert.match(error.cause.message, /contact_line_id/);
-        return true;
-      });
-      // A half-applied upgrade is completed by running the file again.
-      await connection.query(await sqlFile(CONTACT_UPGRADE));
-      await ready();
+      for (const [table, column] of [
+        ['line_account_links', 'contact_line_id'],
+        ['line_link_changes', 'copied_contact_fields']
+      ]) {
+        await connection.query(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+        await assert.rejects(ready(), (error) => {
+          assert.equal(error.code, 'PIPELINE_SCHEMA_NOT_READY');
+          assert.match(error.cause.message, new RegExp(column));
+          return true;
+        });
+        // A half-applied upgrade is completed by running the file again.
+        await connection.query(await sqlFile(CONTACT_UPGRADE));
+        await ready();
+      }
     });
   }
 );

@@ -9,6 +9,10 @@ function ids(value) {
   const list = typeof value === 'string' ? JSON.parse(value) : value;
   return Array.isArray(list) ? list.map(Number) : [];
 }
+function names(value) {
+  const list = typeof value === 'string' ? JSON.parse(value) : value;
+  return Array.isArray(list) ? list.map(String) : [];
+}
 function map(row) {
   if (!row) return null;
   return {
@@ -19,17 +23,27 @@ function map(row) {
     movedReservationIds: ids(row.moved_reservation_ids),
     createdAt: Number(row.created_at),
     expiresAt: Number(row.expires_at),
-    undoneAt: row.undone_at === null ? null : Number(row.undone_at)
+    undoneAt: row.undone_at === null ? null : Number(row.undone_at),
+    copiedContactFields: names(row.copied_contact_fields)
   };
 }
 async function insert(
-  { id, lineUserId, fromUserId, toUserId, movedReservationIds, createdAt, expiresAt },
+  {
+    id,
+    lineUserId,
+    fromUserId,
+    toUserId,
+    movedReservationIds,
+    createdAt,
+    expiresAt,
+    copiedContactFields = []
+  },
   { tx }
 ) {
   await connection(tx).execute(
     `INSERT INTO line_link_changes
-    (id,line_user_id,from_user_id,to_user_id,moved_reservation_ids,created_at,expires_at)
-    VALUES (?,?,?,?,?,?,?)`,
+    (id,line_user_id,from_user_id,to_user_id,moved_reservation_ids,created_at,expires_at,copied_contact_fields)
+    VALUES (?,?,?,?,?,?,?,?)`,
     [
       id,
       lineUserId,
@@ -37,7 +51,8 @@ async function insert(
       toUserId,
       JSON.stringify(movedReservationIds),
       createdAt,
-      expiresAt
+      expiresAt,
+      JSON.stringify(copiedContactFields)
     ]
   );
 }

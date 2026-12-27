@@ -458,7 +458,9 @@ test(
       await settle();
       const undo = () =>
         accounts.undo({ undoId: lastNotice(id).undoId, idToken: `good:${id}` });
-      return { id, autoId: user.userId, targetId, undo };
+      const unlink = async () =>
+        accounts.unlink({ actor: await webActor(targetId), password: PASSWORD });
+      return { id, autoId: user.userId, targetId, undo, unlink };
     };
 
     await t.test('connect fills only blank contact details', async () => {
@@ -494,6 +496,41 @@ test(
       await pool.query("UPDATE users SET address = 'B' WHERE id = ?", [state.targetId]);
       await state.undo();
       assert.deepEqual(await contactOf(state.targetId), { phone: null, address: 'B' });
+    });
+
+    await t.test('undo and unlink keep details the connected account already had', async () => {
+      for (const leave of ['undo', 'unlink']) {
+        const same = { phone: '0811111111', address: 'Home' };
+        const state = await connectedWithContact({ auto: same, target: same });
+        await state[leave]();
+        assert.deepEqual(await contactOf(state.targetId), same, leave);
+      }
+    });
+
+    await t.test('unlink removes copied details unless they were changed', async () => {
+      const state = await connectedWithContact({
+        auto: { phone: '0811111111', address: 'A' },
+        target: { phone: null, address: null }
+      });
+      await pool.query("UPDATE users SET address = 'B' WHERE id = ?", [state.targetId]);
+      assert.deepEqual(await state.unlink(), { unlinked: true });
+      assert.deepEqual(await contactOf(state.targetId), { phone: null, address: 'B' });
+      assert.deepEqual(await contactOf(state.autoId), { phone: '0811111111', address: 'A' });
+    });
+
+    await t.test('undo and unlink clear nothing for a connect made before copies were recorded', async () => {
+      for (const leave of ['undo', 'unlink']) {
+        const state = await connectedWithContact({
+          auto: { phone: '0811111111', address: 'A' },
+          target: { phone: null, address: null }
+        });
+        await pool.query(
+          'UPDATE line_link_changes SET copied_contact_fields = NULL WHERE line_user_id = ?',
+          [state.id]
+        );
+        await state[leave]();
+        assert.deepEqual(await contactOf(state.targetId), { phone: '0811111111', address: 'A' });
+      }
     });
 
     await t.test('a typed LINE ID survives connect and undo', async () => {

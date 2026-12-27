@@ -5,12 +5,12 @@
 
 ## What changed
 
-- **Schema:** `line_account_links` gains nullable `display_name` (the LINE name) and `contact_line_id` (the LINE ID the person typed). Upgrade: `netzero-server/sql/upgrades/2026-12-27-line-buyer-contact.sql`, safe to run twice. The API refuses to start without the columns (`PIPELINE_SCHEMA_NOT_READY`), because every reservation read uses them.
+- **Schema:** `line_account_links` gains nullable `display_name` (the LINE name) and `contact_line_id` (the LINE ID the person typed). `line_link_changes` gains nullable `copied_contact_fields`, the fields a connect filled in. Upgrade: `netzero-server/sql/upgrades/2026-12-27-line-buyer-contact.sql`, safe to run twice. The API refuses to start without the columns (`PIPELINE_SCHEMA_NOT_READY`), because every reservation read uses them.
 - **Creating a LINE account:** optional phone number, address and LINE ID. All may be blank.
 - **LINE name:** refreshed on every LINE sign-in and on connect. A blank name from LINE keeps the stored one.
-- **Connect and undo:** connect copies the automatic account's phone number and address only into blank fields of the connected account. Undo clears a field that still equals the automatic account's value.
+- **Connect and undo:** connect copies the automatic account's phone number and address only into blank fields of the connected account. Undo and unlink clear only a recorded copy that nobody has changed since.
 - **Sellers:** reservations carry `customer.lineName` and `customer.lineContactId`; the placeholder `@line-users.invalid` email is returned as `null`. LINE's internal user id is not returned.
-- **LIFF:** contact fields on the account notice, the LINE ID on the Reserve form, and "Continue with LINE only" on the connect page.
+- **LIFF:** contact fields on the account notice, the LINE ID on the Reserve form, and "Continue with LINE only" on the connect page, and a connect link on My reservations for someone using LINE only.
 - **Glocal:** the Sales tab shows the LINE name and LINE ID as plain text.
 
 ## API contract
@@ -24,8 +24,7 @@
 
 ## Known limits
 
-- If both accounts already held the identical phone number or address before a connect, undo clears it from the connected account too.
-- Unlinking on the website keeps any phone number or address that the connect copied. Only undo removes them.
+- Undo and unlink clear only phone and address values that the connect copied and nobody changed since. The connect record is deleted after 30 days, so a later unlink keeps the copied values.
 - After a connect, sellers also see the LINE name on that account's earlier website orders. The confirm screen says so.
 - Contact details are optional when reserving, so a pickup order may give the seller only a LINE name.
 - A LINE ID is what the person typed. It is not checked with LINE.

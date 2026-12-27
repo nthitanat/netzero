@@ -58,3 +58,22 @@ test('a refused cancel shows the server message', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
   expect(await screen.findByText('Only pending reservations can be cancelled')).toBeInTheDocument();
 });
+
+test('someone with only a LINE account is offered to connect a NetZero account', async () => {
+  const deps = makeDeps({ api: { status: jest.fn(async () => ({ isLinked: true, maskedAccount: null, undoOffer: null })) } });
+  renderList(deps);
+  fireEvent.click(await screen.findByRole('link', { name: 'Connect it to this LINE' }));
+  expect(await screen.findByText('Link page')).toBeInTheDocument();
+});
+
+test.each([
+  ['is already connected', async () => ({ isLinked: true, maskedAccount: 'Somchai (s***@example.com)', undoOffer: null })],
+  ['could not be checked', async () => { throw networkFailure(); }]
+])('no connect offer when the LINE %s, and the list still shows', async (_, status) => {
+  const read = jest.fn(status);
+  renderList(makeDeps({ api: { status: read } }));
+  expect(await screen.findByText('You have no reservations yet.')).toBeInTheDocument();
+  await waitFor(() => expect(read).toHaveBeenCalled());
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(screen.queryByRole('link', { name: 'Connect it to this LINE' })).toBeNull();
+});

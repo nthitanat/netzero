@@ -10,7 +10,7 @@ export function Notice({ children, testId }) {
 
 // Signs in with LINE, shows the account notice to someone new, and renders `children` once
 // there is a session, under the connect banner (6.13). Nothing is retried automatically.
-export default function SignInGate({ children }) {
+export default function SignInGate({ children, offerConnect }) {
   const { signInWithLine, createLineAccount } = useLiffDeps();
   const [state, setState] = useState({ phase: 'loading' });
 
@@ -38,5 +38,5 @@ export default function SignInGate({ children }) {
   if (state.phase === 'needs-account') {
     return <AccountNotice onContinue={createAccount} busy={state.busy} message={state.message} />;
   }
-  return <><ConnectBanner />{children}</>;
+  return <><ConnectBanner offerConnect={offerConnect} />{children}</>;
 }

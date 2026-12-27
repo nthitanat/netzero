@@ -10,7 +10,7 @@ import {
 const STATUS_TEXT = { pending: 'Pending', confirmed: 'Confirmed', cancelled: 'Cancelled' };
 
 export default function LiffReservations() {
-  return <SignInGate><ReservationList /></SignInGate>;
+  return <SignInGate offerConnect><ReservationList /></SignInGate>;
 }
 
 function deliveryText(row) {

@@ -46,8 +46,9 @@ function maskAccount({ firstName, email } = {}) {
 }
 
 // Phone number and address follow the person when their automatic account is connected. The copy
-// fills only what the connected account has left blank; the undo takes back a value that is still
-// the automatic account's, so a mistaken connect leaves nobody's details in another account.
+// fills only what the connected account has left blank and is recorded with the connect. Undo and
+// unlink take back a recorded copy that nobody has changed since, so a mistaken connect leaves no
+// one's details in another account and an account's own details are never cleared.
 const CONTACT_FIELDS = ['phoneNumber', 'address'];
 function contactToCopy(from, target) {
   const fields = CONTACT_FIELDS.filter(
@@ -55,9 +56,9 @@ function contactToCopy(from, target) {
   );
   return Object.fromEntries(fields.map((field) => [field, from[field]]));
 }
-function contactToClear(from, target) {
+function contactToClear({ copiedContactFields }, from, target) {
   const fields = CONTACT_FIELDS.filter(
-    (field) => blankToNull(from[field]) && from[field] === target[field]
+    (field) => copiedContactFields.includes(field) && from[field] === target[field]
   );
   return Object.fromEntries(fields.map((field) => [field, null]));
 }
@@ -170,9 +171,11 @@ function createLineLinkService({
       else if (state !== 'stale') throw lineLinked();
     }
     let moved = { ids: [], count: 0 };
+    let copied = {};
     if (from) {
       moved = await moveAutomaticReservations({ from, target, tx });
-      await saveContactChanges(userId, contactToCopy(from, target), tx);
+      copied = contactToCopy(from, target);
+      await saveContactChanges(userId, copied, tx);
       await users.deactivate(from.userId, { tx });
       await revokeLine(from.userId, tx);
     }
@@ -206,7 +209,8 @@ function createLineLinkService({
         toUserId: userId,
         movedReservationIds: moved.ids,
         createdAt,
-        expiresAt: createdAt + UNDO_SECONDS
+        expiresAt: createdAt + UNDO_SECONDS,
+        copiedContactFields: Object.keys(copied)
       },
       { tx }
     );
@@ -274,7 +278,7 @@ function createLineLinkService({
       if (!from) throw undoDone();
       await users.reactivate(from.userId, { tx });
       const target = locked.get(change.toUserId);
-      await saveContactChanges(target.userId, contactToClear(from, target), tx);
+      await saveContactChanges(target.userId, contactToClear(change, from, target), tx);
       const restored = await links.repoint(
         {
           lineUserId,
@@ -334,12 +338,18 @@ function createLineLinkService({
     if (!observed.link) return { unlinked: false };
     return withTransaction(async (tx) => {
       const link = await links.findByLineUserId(observed.link.lineUserId, { tx, lock: true });
-      const user = await users.lockAuthState({ userId, tx });
+      // The connect that made this link, while its record is kept (LineCleanupService).
+      const newest = link && (await changes.findNewestByLineUserId(link.lineUserId, { tx }));
+      const change = newest?.toUserId === userId && newest.undoneAt === null ? newest : null;
+      const locked = await lockUsers([userId, change?.fromUserId], tx);
+      const user = locked.get(userId);
       if (!user?.isActive || user.credentialGeneration !== observed.user.credentialGeneration) {
         throw wrongPassword();
       }
       if (!link || link.userId !== userId) return { unlinked: false };
       if (link.isLineOnly) throw unlinkRefused();
+      const from = change && locked.get(change.fromUserId);
+      if (from) await saveContactChanges(userId, contactToClear(change, from, user), tx);
       await links.remove({ lineUserId: link.lineUserId }, { tx });
       await revokeLine(userId, tx);
       return { unlinked: true };
