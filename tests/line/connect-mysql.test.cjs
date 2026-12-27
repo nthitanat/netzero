@@ -429,6 +429,83 @@ test(
       assert.equal(await LineAccountLink.findByUserId(state.targetId, { tx: pool }), null);
     });
 
+    // An automatic account with contact details, connected to an account with its own.
+    const contactOf = async (userId) => {
+      const row = await one('SELECT phoneNumber AS phone, address FROM users WHERE id = ?', [
+        userId
+      ]);
+      return { ...row };
+    };
+    const contactLineIdOf = async (id) =>
+      (
+        await one('SELECT contact_line_id AS value FROM line_account_links WHERE line_user_id = ?', [
+          id
+        ])
+      ).value;
+    const connectedWithContact = async ({ auto, target }) => {
+      const id = lineId();
+      const { user } = await accounts.createAutomaticAccount({
+        idToken: `good:${id}:Auto`,
+        contact: { phoneNumber: auto.phone, address: auto.address, contactLineId: 'somchai.j' }
+      });
+      const targetId = await seedUser();
+      await pool.query('UPDATE users SET phoneNumber = ?, address = ? WHERE id = ?', [
+        target.phone,
+        target.address,
+        targetId
+      ]);
+      await connect(await webActor(targetId), id);
+      await settle();
+      const undo = () =>
+        accounts.undo({ undoId: lastNotice(id).undoId, idToken: `good:${id}` });
+      return { id, autoId: user.userId, targetId, undo };
+    };
+
+    await t.test('connect fills only blank contact details', async () => {
+      for (const blank of [null, '', '  ']) {
+        const state = await connectedWithContact({
+          auto: { phone: '0811111111', address: 'A' },
+          target: { phone: '0822222222', address: blank }
+        });
+        assert.deepEqual(await contactOf(state.targetId), { phone: '0822222222', address: 'A' });
+      }
+      const nothing = await connectedWithContact({
+        auto: { phone: '', address: '' },
+        target: { phone: null, address: 'Own' }
+      });
+      assert.deepEqual(await contactOf(nothing.targetId), { phone: null, address: 'Own' });
+    });
+
+    await t.test('undo removes the contact details the connect copied', async () => {
+      const state = await connectedWithContact({
+        auto: { phone: '0811111111', address: 'A' },
+        target: { phone: '0822222222', address: null }
+      });
+      await state.undo();
+      assert.deepEqual(await contactOf(state.targetId), { phone: '0822222222', address: null });
+      assert.deepEqual(await contactOf(state.autoId), { phone: '0811111111', address: 'A' });
+    });
+
+    await t.test('undo keeps contact details changed after the connect', async () => {
+      const state = await connectedWithContact({
+        auto: { phone: '0811111111', address: 'A' },
+        target: { phone: null, address: null }
+      });
+      await pool.query("UPDATE users SET address = 'B' WHERE id = ?", [state.targetId]);
+      await state.undo();
+      assert.deepEqual(await contactOf(state.targetId), { phone: null, address: 'B' });
+    });
+
+    await t.test('a typed LINE ID survives connect and undo', async () => {
+      const state = await connectedWithContact({
+        auto: { phone: null, address: null },
+        target: { phone: null, address: null }
+      });
+      assert.equal(await contactLineIdOf(state.id), 'somchai.j');
+      await state.undo();
+      assert.equal(await contactLineIdOf(state.id), 'somchai.j');
+    });
+
     await t.test('undo is refused while the connected account is deactivated', async () => {
       const state = await connectedAutomatic();
       await pool.query('UPDATE users SET isActive = FALSE WHERE id = ?', [state.targetId]);

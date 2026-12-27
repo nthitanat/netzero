@@ -45,6 +45,23 @@ function maskAccount({ firstName, email } = {}) {
   return name ? `${name} (${masked})` : masked;
 }
 
+// Phone number and address follow the person when their automatic account is connected. The copy
+// fills only what the connected account has left blank; the undo takes back a value that is still
+// the automatic account's, so a mistaken connect leaves nobody's details in another account.
+const CONTACT_FIELDS = ['phoneNumber', 'address'];
+function contactToCopy(from, target) {
+  const fields = CONTACT_FIELDS.filter(
+    (field) => blankToNull(from[field]) && !blankToNull(target[field])
+  );
+  return Object.fromEntries(fields.map((field) => [field, from[field]]));
+}
+function contactToClear(from, target) {
+  const fields = CONTACT_FIELDS.filter(
+    (field) => blankToNull(from[field]) && from[field] === target[field]
+  );
+  return Object.fromEntries(fields.map((field) => [field, null]));
+}
+
 // Connect an existing account, its notice and undo, password unlink and link status (design 6.4,
 // 6.13, 7.2). Built by createLineAccountService, which supplies the shared token check (`verify`),
 // the per LINE id quota (`takeQuota`, spent after verification) and link classification
@@ -95,6 +112,10 @@ function createLineLinkService({
     Promise.resolve()
       .then(() => notifier.connected(notice))
       .catch((error) => logError('LINE connect notice failed', error));
+  }
+
+  async function saveContactChanges(userId, changed, tx) {
+    if (Object.keys(changed).length > 0) await users.updateById(userId, changed, { tx });
   }
 
   async function moveAutomaticReservations({ from, target, tx }) {
@@ -151,6 +172,7 @@ function createLineLinkService({
     let moved = { ids: [], count: 0 };
     if (from) {
       moved = await moveAutomaticReservations({ from, target, tx });
+      await saveContactChanges(userId, contactToCopy(from, target), tx);
       await users.deactivate(from.userId, { tx });
       await revokeLine(from.userId, tx);
     }
@@ -251,6 +273,8 @@ function createLineLinkService({
       const from = locked.get(change.fromUserId);
       if (!from) throw undoDone();
       await users.reactivate(from.userId, { tx });
+      const target = locked.get(change.toUserId);
+      await saveContactChanges(target.userId, contactToClear(from, target), tx);
       const restored = await links.repoint(
         {
           lineUserId,
