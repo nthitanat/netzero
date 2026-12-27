@@ -35,7 +35,7 @@
 - Server Jest in CI mode, MySQL suites (schema, accounts, connect and undo, reservations, pipeline), API conventions and route inventory: passed.
 - Client Jest and production build, including the inline-script check: passed.
 - Glocal `npm test` and type check: passed; 16 tests that need a separate MySQL fixture were skipped, as before this change.
-- **Not verified:** a browser or phone walk-through with a real LINE account, and the upgrade on `netzero_dev`, which the API needs before it starts there.
+- **Not verified:** a browser or phone walk-through with a real LINE account, and the running API on `netzero_dev`, where the upgrade was applied on 2026-12-27 and the startup schema check passes.
 
 ## Production release, 2026-12-27
 
@@ -43,6 +43,10 @@
 - **NetZero:** `b83b6d6`, API and client together through the Jenkins runner (`deploy-all`).
 - **Glocal:** `79a3808`, promoted from loopback port 5095 to 5096. Rollback and previous assets: 5095.
 - **Checked live:** public pages, health, LIFF page policy, the new LIFF text in the published files, refusal of a bad LINE token and a bad LINE ID, seller and admin sign-in, `contactLineId` in link status, and `lineName` and `lineContactId` on reservation reads. All Glocal promotion checks passed.
+
+## LIFF page caching fix, 2026-12-27
+
+After the release a phone kept showing the previous LIFF page: `/netzero/liff/` had no `Cache-Control`, so LINE's browser reused its saved copy. `deploy/nginx/netzero-liff-http.conf` now sends `no-cache` for everything except the hashed files under `/netzero/liff/static/`. Installed on the production host the same day, with a backup in the operator's home folder, and checked live: the page answers `no-cache` and revalidates with 304, and the static files keep their one-year cache.
 
 ## Release order
 

@@ -176,7 +176,8 @@ test('the host candidate serves the published build and caches only /netzero/lif
   assert.doesNotMatch(hostBlock(), /\blocation\b/, 'no nested location: its add_header would drop the policy');
   const map = block(hostHttp, 'map $uri $netzero_liff_expires');
   assert.match(map, /~\^\/netzero\/liff\/static\/\s+1y\s*;/);
-  assert.match(map, /default\s+off\s*;/);
+  // Without no-cache, LINE's browser keeps showing the page saved before a release.
+  assert.match(map, /default\s+-1\s*;/);
 });
 
 test('production builds without the inline runtime and checks the page before publishing', () => {
