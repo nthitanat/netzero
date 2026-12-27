@@ -1,7 +1,7 @@
 # LINE bot replies in Thai
 
 **Date** 2026-12-27 Asia/Bangkok
-**Status** Built on branch `line-bot-thai`. Not merged, not released. The real-model evaluation has not been run.
+**Status** Released to production on 2026-12-27: API at `bfa5478` through the host runner's `deploy-backend`. The real-model evaluation and a phone check have not been run.
 
 ## Rule (user ruling 2026-12-27)
 
@@ -23,9 +23,19 @@
 | Architecture tests, API conventions | 30 / 30; passed (194 declarations) |
 | AI evaluation, mocked | passed |
 | AI evaluation, real model | not run: needs the operator's OpenAI key file |
-| MySQL suites, phone | not run |
+| MySQL, LINE (`tests/line`) | 77 passed, only the real-model case skipped |
+| Client, chat server, production build | 413 / 413; 30 / 30; passed |
+| Phone | not run |
+
+One full CI run on the Mac hit a 5 s timeout in `lineAuthRoutes.test.js` (unlink); the rerun passed 1,252 / 1,252.
+
+## Production
+
+- Unsigned webhook call 401, `/netzero/liff/` 200, products 200; the container log says "LINE assistant enabled" and its texts are Thai.
+- The bot had no rich menu before. `richmenu-a89da26ab5cc4edd6f72200fb2fc50a8` is now the default for all users.
+- `setupLineRichMenu.js` failed at its last step because it called `/user/all/richMenuId/`; LINE's path is `/user/all/richmenu/`. The default was set with the right path, and the script and its test are fixed.
 
 ## Open
 
 - LIFF order pages are still English. They wait for the [buyer contact details](../../implementation-plans/CURRENT.md) work on branch `line-buyer-contact`, which edits the same pages.
-- At release: deploy the API, then run `node scripts/setupLineRichMenu.js <token-file> scripts/assets/line-rich-menu-th.png` from `netzero-server`. The menu change is separate from the deploy.
+- Run the real-model evaluation (needs the operator's OpenAI key file) and check the bot on a phone.

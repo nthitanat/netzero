@@ -74,7 +74,7 @@ test('creates the menu, uploads the image and sets it as default, printing ids o
   expect(fetchImpl.mock.calls.map(([url, init]) => [init.method, url])).toEqual([
     ['POST', 'https://api.line.me/v2/bot/richmenu'],
     ['POST', `https://api-data.line.me/v2/bot/richmenu/${MENU_ID}/content`],
-    ['POST', `https://api.line.me/v2/bot/user/all/richMenuId/${MENU_ID}`]
+    ['POST', `https://api.line.me/v2/bot/user/all/richmenu/${MENU_ID}`]
   ]);
   for (const [, init] of fetchImpl.mock.calls) {
     expect(init.headers.Authorization).toBe('Bearer ' + TOKEN);

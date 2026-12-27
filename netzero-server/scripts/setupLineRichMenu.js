@@ -106,7 +106,7 @@ async function main(argv, { fetchImpl = fetch, log = console.log } = {}) {
     log(JSON.stringify({ richMenuId, step: 'image uploaded' }));
     await postProvider({
       fetchImpl,
-      url: API + '/user/all/richMenuId/' + richMenuId,
+      url: API + '/user/all/richmenu/' + richMenuId,
       headers: { ...headers, Accept: 'application/json' },
       timeoutMs: 5000,
       optionalBody: true
