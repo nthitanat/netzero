@@ -482,6 +482,59 @@ test(
       }
     );
 
+    await t.test(
+      'the seller sees LINE contact details and never the internal LINE id',
+      async () => {
+        const seller = await seedUser();
+        const product = await seedProduct(seller);
+        const buyer = await seedBuyer();
+        await pool.query(
+          `UPDATE line_account_links SET display_name = 'สมชาย 🌱', contact_line_id = 'somchai.j'
+           WHERE line_user_id = ?`,
+          [buyer.lineUserId]
+        );
+        const websiteBuyer = await seedUser();
+        await seedPending(buyer.userId, product, 1);
+        await seedPending(websiteBuyer, product, 1);
+        const orders = await ReservationService.getMyProductReservations({
+          actor: { userId: seller, role: 'user', client_id: PUBLIC_CLIENT }
+        });
+        assert.equal(orders.length, 2, 'each reservation appears once');
+        const fromLine = orders.find((order) => order.customerId === buyer.userId);
+        assert.equal(fromLine.customer.lineName, 'สมชาย 🌱');
+        assert.equal(fromLine.customer.lineContactId, 'somchai.j');
+        assert.equal(JSON.stringify(orders).includes(buyer.lineUserId), false);
+        const fromWebsite = orders.find((order) => order.customerId === websiteBuyer);
+        assert.equal(fromWebsite.customer.lineName, null);
+        assert.equal(fromWebsite.customer.lineContactId, null);
+      }
+    );
+
+    await t.test('an event manager without the product sees no LINE details', async () => {
+      const buyer = await seedBuyer();
+      await pool.query(
+        "UPDATE line_account_links SET display_name = 'Hidden', contact_line_id = 'hidden.id' WHERE user_id = ?",
+        [buyer.userId]
+      );
+      const organizerId = await seedUser();
+      const [event] = await pool.query(
+        "INSERT INTO events (title, event_date, organizer_user_id) VALUES ('Market', '2027-01-10 09:00:00', ?)",
+        [organizerId]
+      );
+      await seedPending(buyer.userId, market, 1);
+      await pool.query('UPDATE product_reservations SET event_id = ? WHERE user_id = ?', [
+        event.insertId,
+        buyer.userId
+      ]);
+      const orders = await ReservationService.getEventReservations({
+        actor: { userId: organizerId, role: 'user', client_id: PUBLIC_CLIENT },
+        eventId: event.insertId
+      });
+      assert.equal(orders.length, 1);
+      assert.equal(orders[0].customer, null);
+      assert.doesNotMatch(JSON.stringify(orders), /Hidden|hidden\.id/);
+    });
+
     await t.test('website sessions are unchanged', async () => {
       const buyerId = await seedUser();
       const web = { userId: buyerId, role: 'user', client_id: PUBLIC_CLIENT };

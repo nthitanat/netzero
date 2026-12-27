@@ -1,5 +1,6 @@
 const { pool } = require('../config/database');
 const CommunityMember = require('./CommunityMember');
+const { isPlaceholderEmail } = require('../utils/lineAccountEmail');
 
 const RESERVATION_COLUMNS = `
   pr.reservation_id, pr.user_id, pr.product_id, pr.event_id,
@@ -11,15 +12,18 @@ const RESERVATION_COLUMNS = `
   p.community_id AS product_community_id,
   u.firstName AS customer_firstName, u.lastName AS customer_lastName,
   u.email AS customer_email, u.phoneNumber AS customer_phone,
+  lal.display_name AS customer_line_name, lal.contact_line_id AS customer_line_contact_id,
   owner.firstName AS owner_firstName, owner.lastName AS owner_lastName,
   owner.email AS owner_email,
   e.title AS event_title, e.location AS event_location,
   e.event_date AS event_date
 `;
+// A user has at most one LINE link, so the join adds no rows. LINE's internal user id is never read.
 const RESERVATION_JOINS = `
   FROM product_reservations pr
   LEFT JOIN products p ON pr.product_id = p.id
   LEFT JOIN users u ON pr.user_id = u.id
+  LEFT JOIN line_account_links lal ON lal.user_id = pr.user_id
   LEFT JOIN users owner ON p.user_id = owner.id
   LEFT JOIN events e ON pr.event_id = e.id
 `;
@@ -61,8 +65,10 @@ function mapReservation(row) {
     customer: {
       firstName: row.customer_firstName,
       lastName: row.customer_lastName,
-      email: row.customer_email,
-      phone: row.customer_phone
+      email: isPlaceholderEmail(row.customer_email) ? null : row.customer_email,
+      phone: row.customer_phone,
+      lineName: row.customer_line_name ?? null,
+      lineContactId: row.customer_line_contact_id ?? null
     },
     owner: {
       firstName: row.owner_firstName,
