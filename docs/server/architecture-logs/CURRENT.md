@@ -2,6 +2,8 @@
 
 **Updated:** 2026-12-18 Asia/Bangkok
 
+- LINE buyer contact details are built and tested on branch `line-buyer-contact` (2026-12-27), not merged or released: optional phone number, address and LINE ID for LINE-only buyers, shown to sellers. Needs a schema upgrade before the API. [Result](code-changes/2026-12-27-line-buyer-contact-details.md).
+
 - One source for product facts, released to production on 2026-12-22 (NetZero `aec51d1`, Glocal `fb447f7`): products hold the facts, Thai text and one of 7 category codes; listings hold the English copy, published and pinned (admin only). The six old listing columns are dropped, and the data matches the backup. [Canonical result](code-changes/2026-12-18-product-single-source.md).
 
 - LINE product assistant Phase 1 is built, tested and merged to `main` on 2026-12-18, switched off (`LINE_ASSISTANT_ENABLED=false`) and not released: signed webhook, read-only AI (real-model evaluation 20/20), LINE sign-in with buyer-only accounts, connect/undo, and LIFF order pages. Go-live (Task 25) needs the host nginx CSP and the LINE production channels. Open decision: whether deactivating a LINE-only account blocks a new one. [Canonical result](code-changes/2026-12-18-line-assistant-phase1.md).
