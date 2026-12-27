@@ -30,6 +30,7 @@ async function verifyPipelineReadiness({ tx, imageRetirementEnabled }) {
     await tx.execute('SELECT lesson_key FROM course_lessons LIMIT 0');
     await tx.execute('SELECT content_type FROM course_lesson_contents LIMIT 0');
     await tx.execute('SELECT video_key FROM course_mini_contents LIMIT 0');
+    await tx.execute('SELECT display_name, contact_line_id FROM line_account_links LIMIT 0');
     if (imageRetirementEnabled) {
       await tx.execute(
         'SELECT resource, resource_id, delete_after, needs_review FROM image_retirements LIMIT 0'

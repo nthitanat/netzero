@@ -17,6 +17,8 @@ const LINE_TABLES = [
 ];
 const LINE_FILE = /^(4[5-9]|50)-/;
 
+const CONTACT_UPGRADE = 'sql/upgrades/2026-12-27-line-buyer-contact.sql';
+
 const sqlFile = (relative) => readFile(path.join(server, relative), 'utf8');
 
 // Everything about the named tables that a SQL file can change, for an exact comparison.
@@ -107,7 +109,9 @@ test(
         'user_id int not null',
         'is_line_only tinyint(1) not null',
         'credential_generation int unsigned not null',
-        'linked_at bigint unsigned not null'
+        'linked_at bigint unsigned not null',
+        'display_name varchar(100) null',
+        `contact_line_id varchar(32) null ${ascii}`
       ]);
       assert.deepEqual(await shape('line_link_changes'), [
         `id char(64) not null ${ascii}`,
@@ -270,14 +274,30 @@ test(
       const parentsBefore = await parents();
       const upgrade = await sqlFile('sql/upgrades/2026-12-18-line-assistant.sql');
       await connection.query(upgrade);
+      assert.equal(await parents(), parentsBefore, 'the upgrade changes no table the LINE tables refer to');
+      // A link made before the 2026-12-27 columns existed.
+      await connection.query(
+        "INSERT INTO users (id, email, password, firstName, lastName) VALUES (1, 'a@example.test', 'x', 'A', 'A')"
+      );
+      await connection.query("INSERT INTO line_account_links VALUES ('U1', 1, 1, 0, 5)");
+      await connection.query(await sqlFile(CONTACT_UPGRADE));
+      const [[link]] = await connection.query('SELECT * FROM line_account_links');
+      assert.deepEqual({ ...link }, {
+        line_user_id: 'U1',
+        user_id: 1,
+        is_line_only: 1,
+        credential_generation: 0,
+        linked_at: 5,
+        display_name: null,
+        contact_line_id: null
+      });
       const compared = [...LINE_TABLES, 'handoff_attempts'];
       const afterFirst = await describeTables(pool, 'upgraded', compared);
-      assert.equal(afterFirst.columns.length, 46, 'the comparison reads real tables');
+      assert.equal(afterFirst.columns.length, 48, 'the comparison reads real tables');
       assert.deepEqual(afterFirst, await describeTables(pool, 'netzero_fixture', compared));
       const target = afterFirst.columns.find((column) => column.COLUMN_NAME === 'return_target');
       assert.equal(target.COLUMN_TYPE, "enum('home','netzero-market','liff-link')");
       assert.equal(target.IS_NULLABLE, 'NO');
-      assert.equal(await parents(), parentsBefore, 'the upgrade changes no table the LINE tables refer to');
     });
 
     await t.test('upgrade is safe to run twice', async () => {
@@ -287,7 +307,26 @@ test(
       const compared = [...LINE_TABLES, 'handoff_attempts'];
       const first = await describeTables(pool, 'upgraded', compared);
       await connection.query(await sqlFile('sql/upgrades/2026-12-18-line-assistant.sql'));
+      await connection.query(await sqlFile(CONTACT_UPGRADE));
       assert.deepEqual(await describeTables(pool, 'upgraded', compared), first);
+    });
+
+    await t.test('startup refuses a schema without the LINE contact columns', async () => {
+      const { verifyPipelineReadiness } = require('../../netzero-server/src/config/pipelineReadiness');
+      const connection = await pool.getConnection();
+      t.after(() => connection.release());
+      await connection.query('USE upgraded');
+      const ready = () => verifyPipelineReadiness({ tx: connection, imageRetirementEnabled: false });
+      await ready();
+      await connection.query('ALTER TABLE line_account_links DROP COLUMN contact_line_id');
+      await assert.rejects(ready(), (error) => {
+        assert.equal(error.code, 'PIPELINE_SCHEMA_NOT_READY');
+        assert.match(error.cause.message, /contact_line_id/);
+        return true;
+      });
+      // A half-applied upgrade is completed by running the file again.
+      await connection.query(await sqlFile(CONTACT_UPGRADE));
+      await ready();
     });
   }
 );
