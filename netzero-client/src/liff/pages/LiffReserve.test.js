@@ -368,3 +368,49 @@ test('Reload product does not re-enable Reserve while it is loading', async () =
   await waitFor(() => expect(screen.getByRole('button', { name: 'Reserve' })).toBeEnabled());
   expect(reserve).toHaveBeenCalledTimes(1);
 });
+
+describe('LINE ID', () => {
+  const LABEL = 'Your LINE ID (optional)';
+  const statusWith = contactLineId => jest.fn(async () => ({ isLinked: true, maskedAccount: null, contactLineId, undoOffer: null }));
+  const enter = async value => fireEvent.change(await screen.findByLabelText(LABEL), { target: { value } });
+  const reserve = async () => fireEvent.click(await screen.findByRole('button', { name: 'Reserve' }));
+
+  test('the saved LINE ID is shown and not saved again when unchanged', async () => {
+    const deps = makeDeps({ api: { status: statusWith('somchai.j') } });
+    renderReserve(deps);
+    expect(await screen.findByLabelText(LABEL)).toHaveValue('somchai.j');
+    expect(screen.getByText('Sellers you order from will see your LINE name and the contact details you provide.')).toBeInTheDocument();
+    await reserve();
+    await waitFor(() => expect(deps.api.reserve).toHaveBeenCalledTimes(1));
+    expect(deps.api.saveContact).not.toHaveBeenCalled();
+  });
+
+  test.each([['New.ID', 'new.id'], ['', '']])('changing it to %j is saved before reserving', async (typed, saved) => {
+    const deps = makeDeps({ api: { status: statusWith('somchai.j') } });
+    renderReserve(deps);
+    await enter(typed);
+    await reserve();
+    await waitFor(() => expect(deps.api.reserve).toHaveBeenCalledTimes(1));
+    expect(deps.api.saveContact.mock.calls).toEqual([[{ phoneNumber: me.phoneNumber, address: me.address, contactLineId: saved }]]);
+    expect(deps.api.saveContact.mock.invocationCallOrder[0]).toBeLessThan(deps.api.reserve.mock.invocationCallOrder[0]);
+  });
+
+  test('an invalid one is explained and nothing is sent', async () => {
+    const deps = makeDeps();
+    renderReserve(deps);
+    await enter('https://line.me/x');
+    await reserve();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a LINE ID using letters, numbers, dots, dashes or underscores.');
+    expect(deps.api.saveContact).not.toHaveBeenCalled();
+    expect(deps.api.reserve).not.toHaveBeenCalled();
+  });
+
+  test('when the saved one cannot be read, saving another field leaves it alone', async () => {
+    const deps = makeDeps({ api: { status: jest.fn(async () => { throw networkFailure(); }) } });
+    renderReserve(deps);
+    fireEvent.change(await screen.findByLabelText('Phone number'), { target: { value: '0899999999' } });
+    await reserve();
+    await waitFor(() => expect(deps.api.reserve).toHaveBeenCalledTimes(1));
+    expect(deps.api.saveContact.mock.calls).toEqual([[{ phoneNumber: '0899999999', address: me.address }]]);
+  });
+});

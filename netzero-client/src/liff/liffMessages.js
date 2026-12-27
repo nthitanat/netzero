@@ -14,6 +14,10 @@ export const UNKNOWN_CANCEL = "We couldn't confirm the cancellation. Reload to c
 export const ACCOUNT_BLOCKED = "This LINE account can't place orders. Please contact NetZero.";
 export const PRESS_AGAIN = 'Your LINE sign-in was renewed. Please press the button again.';
 
+export const SELLERS_SEE = 'Sellers you order from will see your LINE name and the contact details you provide.';
+export const INVALID_LINE_ID = 'Enter a LINE ID using letters, numbers, dots, dashes or underscores.';
+export const PHONE_TOO_LONG = 'Enter a phone number of at most 20 characters.';
+
 export const LINKED_ALREADY = masked => `This LINE is already connected to ${masked}.`;
 export const NOTHING_MOVES = 'No orders will move.';
 export const UNKNOWN_CONNECT = "We couldn't confirm the connection. Close this page and open it again from LINE to check.";

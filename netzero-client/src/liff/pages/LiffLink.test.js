@@ -211,3 +211,28 @@ test('no ASEM button when ASEM sign-in is switched off', async () => {
   await screen.findByLabelText('Password');
   expect(screen.queryByRole('button', { name: 'Sign in with ASEM' })).toBeNull();
 });
+
+const LINE_ONLY = 'Continue with LINE only';
+for (const [entry, page] of [['/liff/link', 'Reservations page'], ['/liff/link?next=/liff/reserve?ticket=abc', 'Reserve page']]) {
+  test(`a person with no account can continue with LINE only from ${entry}`, async () => {
+    const deps = makeDeps({ signInWithLine: jest.fn(async () => ({ status: 'needs-account' })) });
+    renderLink(deps, entry);
+    fireEvent.click(await screen.findByRole('button', { name: LINE_ONLY }));
+    expect(await screen.findByText(page)).toBeInTheDocument();
+    // The account notice on that page is what creates an account.
+    expect(deps.createLineAccount).not.toHaveBeenCalled();
+  });
+}
+
+test.each([
+  ['is still being checked', () => new Promise(() => {})],
+  ['could not be checked', async () => { throw networkFailure(); }],
+  ['already has an account', async () => ({ status: 'signed-in' })]
+])('"Continue with LINE only" is not offered when the LINE %s', async (name, signInWithLine) => {
+  const deps = makeDeps({ signInWithLine: jest.fn(signInWithLine) });
+  renderLink(deps);
+  await screen.findByLabelText('Email');
+  await waitFor(() => expect(deps.signInWithLine).toHaveBeenCalled());
+  await new Promise(resolve => setTimeout(resolve, 30));
+  expect(screen.queryByRole('button', { name: LINE_ONLY })).toBeNull();
+});

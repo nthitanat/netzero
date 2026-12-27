@@ -32,6 +32,8 @@ test('LINE api sends each documented body and returns data', async () => {
   await api.unlink('pw');
   await api.checkTicket('t'.repeat(43), 'id-6');
   await api.saveContact({ phoneNumber: '0800000000', address: 'Somewhere', extra: 'ignored' });
+  await api.account('id-7', { contactLineId: 'somchai.j' });
+  await api.saveContact({ phoneNumber: '1', address: 'x', contactLineId: '' });
   expect(http.calls).toEqual([
     ['post', LINE.SESSION, { idToken: 'id-1' }],
     ['post', LINE.ACCOUNT, { idToken: 'id-2' }],
@@ -41,6 +43,8 @@ test('LINE api sends each documented body and returns data', async () => {
     ['get', LINE.LINK, undefined],
     ['post', LINE.UNLINK, { password: 'pw' }],
     ['post', LINE.ORDER_TICKET_CHECK, { ticketId: 't'.repeat(43), idToken: 'id-6' }],
-    ['put', LINE.CONTACT, { phoneNumber: '0800000000', address: 'Somewhere' }]
+    ['put', LINE.CONTACT, { phoneNumber: '0800000000', address: 'Somewhere' }],
+    ['post', LINE.ACCOUNT, { idToken: 'id-7', contact: { contactLineId: 'somchai.j' } }],
+    ['put', LINE.CONTACT, { phoneNumber: '1', address: 'x', contactLineId: '' }]
   ]);
 });

@@ -26,7 +26,9 @@ export function useWhatMoves() {
     (async () => {
       try {
         const signIn = await signInWithLine();
-        if (signIn.status !== 'signed-in') return { phase: 'ready', orders: [] };
+        if (signIn.status !== 'signed-in') {
+          return { phase: 'ready', orders: [], needsAccount: signIn.status === 'needs-account' };
+        }
         const status = await api.status();
         if (status?.maskedAccount) return { phase: 'connected', orders: [], connectedTo: status.maskedAccount };
         const orders = await api.myReservations();
@@ -132,6 +134,7 @@ export function ConnectSteps({ pair, moves, next, onCancel }) {
 
 export default function LiffLink() {
   const { connect, asem } = useLiffDeps();
+  const navigate = useNavigate();
   const [query] = useSearchParams();
   const next = safeNext(query.get('next'));
   const moves = useWhatMoves();
@@ -199,6 +202,14 @@ export default function LiffLink() {
             </fieldset>
           </form>
           {asem.enabled && <button type="button" onClick={startAsem} disabled={Boolean(state.busy)}>Sign in with ASEM</button>}
+        </>
+      )}
+      {/* The page it opens shows the account notice, which is what creates the account. */}
+      {moves.needsAccount && (
+        <>
+          <p>No NetZero or ASEM account?</p>
+          <button type="button" disabled={Boolean(state.busy)}
+            onClick={() => navigate(next || '/liff/reservations')}>Continue with LINE only</button>
         </>
       )}
     </main>

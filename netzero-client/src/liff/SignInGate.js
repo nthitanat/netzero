@@ -21,10 +21,10 @@ export default function SignInGate({ children }) {
     return () => { live = false; };
   }, [signInWithLine]);
 
-  const createAccount = async () => {
+  const createAccount = async contact => {
     setState({ phase: 'needs-account', busy: true });
     try {
-      await createLineAccount();
+      await createLineAccount(contact);
       setState({ phase: 'signed-in' });
     } catch (error) {
       // After a 429 or a refusal the buttons go away: pressing again cannot help.

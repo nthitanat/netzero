@@ -213,3 +213,16 @@ test('after a connect or undo the page forgets its LINE session without a logout
   expect((await liff.coordinator.current()).pair).toBeNull();
   expect(liff.server.count('POST /api/v1/auth/logout')).toBe(0);
 });
+
+test('creating an account sends only the contact details that were filled in', async () => {
+  const ACCOUNT = 'POST ' + LINE.ACCOUNT;
+  const bodyFor = async contact => {
+    const liff = setup({ [ACCOUNT]: () => ok(pair('first', 5000)) });
+    await expect(liff.createLineAccount(contact)).resolves.toEqual({ status: 'signed-in' });
+    return liff.server.calls[0].body;
+  };
+  expect(await bodyFor()).toEqual({ idToken: 'line-id-token' });
+  expect(await bodyFor({ phoneNumber: '', address: '', contactLineId: '' })).toEqual({ idToken: 'line-id-token' });
+  expect(await bodyFor({ phoneNumber: '081', address: '', contactLineId: '' }))
+    .toEqual({ idToken: 'line-id-token', contact: { phoneNumber: '081' } });
+});

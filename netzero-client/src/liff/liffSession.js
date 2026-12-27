@@ -86,9 +86,11 @@ export function createLiffSession({ sdk = liffSdk, baseURL = process.env.REACT_A
     return signingIn;
   }
 
-  async function createLineAccount() {
+  // `contact` holds the optional details from the account notice; only filled-in ones are sent.
+  async function createLineAccount(contact = {}) {
+    const filled = Object.fromEntries(Object.entries(contact).filter(([, value]) => value));
     const idToken = await sdk.idToken();
-    return install(() => lineAuth.account(idToken));
+    return install(() => lineAuth.account(idToken, Object.keys(filled).length ? filled : undefined));
   }
 
   // R-12: when the session needs a new sign-in and refresh has failed, sign in with LINE

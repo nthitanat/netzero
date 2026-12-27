@@ -2,16 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import SignInGate, { Notice } from '../SignInGate';
 import { useLiffDeps } from '../liffDeps';
+import LineIdField from '../LineIdField';
+import { ADDRESS_MAX, contactProblem, normalizeContact, PHONE_MAX } from '../contactFields';
 import {
   codeOf, isRateLimited, isUnknownResult, PRESS_AGAIN, PRICE_CHANGED, PRICE_ON_REQUEST, PRICE_ON_REQUEST_REFUSED,
-  serverMessage, signInMessage,
+  SELLERS_SEE, serverMessage, signInMessage,
   SOMETHING_WRONG, statusOf, TICKET_EXPIRED, TICKET_NOT_YOURS, TOO_MANY_ATTEMPTS, UNKNOWN_RESERVATION
 } from '../liffMessages';
 
 // #/liff/reserve?ticket= (design 6.10, 7.4). The order ticket is checked before LINE sign-in;
 // product and seller text render as text only.
 const TICKET_ID = /^[A-Za-z0-9_-]{43}$/;
-const CONTACT_FAILED = "We couldn't save your phone number and address. Please try again.";
+const CONTACT_FAILED = "We couldn't save your contact details. Please try again.";
 
 function ticketMessage(error) {
   const code = codeOf(error);
@@ -94,13 +96,16 @@ function ReserveForm({ ticketId, ticket }) {
   useEffect(() => {
     let live = true;
     Promise.all([api.product(ticket.productId), api.me(),
-      api.productEvents(ticket.productId).catch(() => [])])
-      .then(([product, me, events]) => {
+      api.productEvents(ticket.productId).catch(() => []), api.status().catch(() => null)])
+      .then(([product, me, events, status]) => {
         if (!live) return;
-        setLoad({ phase: 'ready', product, me: me || {},
+        // null: the saved LINE ID could not be read, so it is only written if the person types one.
+        const savedLineId = status ? status.contactLineId || '' : null;
+        setLoad({ phase: 'ready', product, me: me || {}, savedLineId,
           events: (Array.isArray(events) ? events : []).filter(event => event.event_product_status === 'confirmed') });
         setForm({ quantity: clamp(ticket.quantity, productStock(product)), option: 'delivery', eventId: '',
-          pickupDate: '', address: me?.address || '', phone: me?.phoneNumber || '' });
+          pickupDate: '', address: me?.address || '', phone: me?.phoneNumber || '',
+          lineId: savedLineId || '' });
       }, error => { if (live) setLoad({ phase: 'error', message: signInMessage(error) }); });
     return () => { live = false; };
   }, [api, ticket]);
@@ -117,7 +122,7 @@ function ReserveForm({ ticketId, ticket }) {
   }
   if (result.final) return <Notice testId="liff-refused">{result.final}</Notice>;
 
-  const { product, me, events } = load;
+  const { product, me, events, savedLineId } = load;
   const event = events.find(item => String(item.event_id) === form.eventId) || null;
   const max = form.option === 'event' && event ? Math.max(0, Number(event.stock_quantity) || 0) : productStock(product);
   // Editing clears only a plain message: never a pending, locked or finished state.
@@ -142,6 +147,9 @@ function ReserveForm({ ticketId, ticket }) {
     }
   };
 
+  const contactOf = values =>
+    normalizeContact({ phoneNumber: values.phone, address: values.address, contactLineId: values.lineId });
+
   const invalid = () => {
     const quantity = toInt(form.quantity);
     if (form.option === 'event' && !event) return 'Choose an event.';
@@ -149,7 +157,7 @@ function ReserveForm({ ticketId, ticket }) {
     if (form.option === 'pickup' && !form.pickupDate) return 'Choose a pickup date.';
     if (form.option === 'pickup' && form.pickupDate < today()) return 'Choose a pickup date from today on.';
     if (form.option === 'delivery' && !form.address.trim()) return 'Enter a delivery address.';
-    return null;
+    return contactProblem(contactOf(form));
   };
 
   const reserve = async () => {
@@ -167,12 +175,14 @@ function ReserveForm({ ticketId, ticket }) {
   const submit = async () => {
     setResult({ busy: true });
     const quantity = toInt(form.quantity);
-    const phoneNumber = form.phone.trim();
-    const address = form.option === 'delivery' ? form.address.trim() : (me.address || '');
-    if (phoneNumber !== (me.phoneNumber || '') || address !== (me.address || '')) {
+    const { phoneNumber, address: typedAddress, contactLineId } = contactOf(form);
+    const address = form.option === 'delivery' ? typedAddress : (me.address || '');
+    const lineIdChanged = contactLineId !== (savedLineId || '');
+    if (phoneNumber !== (me.phoneNumber || '') || address !== (me.address || '') || lineIdChanged) {
       try {
-        await api.saveContact({ phoneNumber, address });
-        setLoad(current => ({ ...current, me: { ...current.me, phoneNumber, address } }));
+        await api.saveContact({ phoneNumber, address, ...(lineIdChanged && { contactLineId }) });
+        setLoad(current => ({ ...current, me: { ...current.me, phoneNumber, address },
+          ...(lineIdChanged && { savedLineId: contactLineId }) }));
       } catch (error) {
         if (isRateLimited(error)) show({ message: TOO_MANY_ATTEMPTS, locked: true });
         else if (statusOf(error) === 401) show({ message: PRESS_AGAIN });
@@ -265,14 +275,17 @@ function ReserveForm({ ticketId, ticket }) {
           {form.option === 'delivery' && (
             <>
               <label htmlFor="liff-address">Delivery address</label>
-              <textarea id="liff-address" rows={3} maxLength={500} value={form.address}
+              <textarea id="liff-address" rows={3} maxLength={ADDRESS_MAX} value={form.address}
                 onChange={event => change({ address: event.target.value })} />
             </>
           )}
 
           <label htmlFor="liff-phone">Phone number</label>
-          <input id="liff-phone" type="tel" maxLength={20} value={form.phone}
+          <input id="liff-phone" type="tel" maxLength={PHONE_MAX} value={form.phone}
             onChange={event => change({ phone: event.target.value })} />
+
+          <LineIdField id="liff-line-id" value={form.lineId} onChange={lineId => change({ lineId })} />
+          <p>{SELLERS_SEE}</p>
 
           </fieldset>
           {result.message && <p role="alert">{result.message}</p>}
