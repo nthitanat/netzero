@@ -8,6 +8,7 @@ const { asyncHandler } = require('../middleware/errorHandler');
 const { validateRequest } = require('../middleware/validateRequest');
 const {
   idTokenBody,
+  accountBody,
   connectBody,
   undoBody,
   unlinkBody
@@ -27,7 +28,7 @@ router.post(
   '/account',
   requireAuthJson,
   lineAuthLimiter,
-  validateRequest({ body: idTokenBody }),
+  validateRequest({ body: accountBody }),
   asyncHandler(LineAuthController.account)
 );
 router.post(

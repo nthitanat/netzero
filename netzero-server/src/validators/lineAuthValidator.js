@@ -1,11 +1,21 @@
 const Joi = require('joi');
-const { idTokenField, capabilityIdField } = require('../utils/lineFields');
+const { phoneNumberField, addressField } = require('../utils/contactFields');
+const { idTokenField, capabilityIdField, contactLineIdField } = require('../utils/lineFields');
 
 const idToken = idTokenField.required();
 // 32 random bytes as base64url (design 6.13); a refusal never echoes the value.
 const undoId = capabilityIdField;
 
 const idTokenBody = Joi.object({ idToken }).required();
+// The contact details a person may leave when their account is created; every one is optional.
+const accountBody = Joi.object({
+  idToken,
+  contact: Joi.object({
+    phoneNumber: phoneNumberField.max(20),
+    address: addressField,
+    contactLineId: contactLineIdField
+  })
+}).required();
 const connectBody = Joi.object({
   idToken,
   confirm: Joi.boolean().strict().valid(true).required()
@@ -14,4 +24,4 @@ const connectBody = Joi.object({
 const undoBody = Joi.object({ idToken, undoId }).required();
 const unlinkBody = Joi.object({ password: Joi.string().min(1).max(100).required() }).required();
 
-module.exports = { idTokenBody, connectBody, undoBody, unlinkBody };
+module.exports = { idTokenBody, accountBody, connectBody, undoBody, unlinkBody };

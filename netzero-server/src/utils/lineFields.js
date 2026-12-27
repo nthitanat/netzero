@@ -12,4 +12,15 @@ const capabilityIdField = Joi.string()
   .pattern(/^[A-Za-z0-9_-]{43}$/)
   .messages({ 'string.pattern.base': '{{#label}} is not a valid id' });
 
-module.exports = { idTokenField, capabilityIdField };
+// The LINE ID a person types so sellers can find them. It is not LINE's internal user id. The
+// refusal never repeats the value.
+const contactLineIdField = Joi.string()
+  .trim()
+  .lowercase()
+  .pattern(/^@?[a-z0-9._-]{1,20}$/)
+  .allow('', null)
+  .messages({
+    'string.pattern.base': 'Enter a LINE ID using letters, numbers, dots, dashes or underscores'
+  });
+
+module.exports = { idTokenField, capabilityIdField, contactLineIdField };

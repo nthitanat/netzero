@@ -38,6 +38,11 @@ function setup({
       linkRows.set(link.lineUserId, { ...link });
       return true;
     }),
+    updateDisplayName: jest.fn(async ({ lineUserId, displayName }) => {
+      events.push('links.updateDisplayName');
+      linkRows.get(lineUserId).displayName = displayName;
+      return true;
+    }),
     remove: jest.fn(async ({ lineUserId }) => {
       events.push('links.remove');
       return linkRows.delete(lineUserId);
@@ -475,7 +480,83 @@ describe('signIn', () => {
   });
 });
 
+describe('the stored LINE name', () => {
+  const signInAs = async (displayName, stored = 'Somchai') => {
+    const fixture = setup({
+      links: [linkTo(7, { displayName: stored })],
+      users: [buyer()],
+      identity: { displayName }
+    });
+    await fixture.service.signIn({ idToken: 'token' });
+    return fixture;
+  };
+
+  test('sign-in refreshes a changed LINE name', async () => {
+    const fixture = await signInAs('  สมชาย 🌱 ');
+    expect(fixture.links.updateDisplayName.mock.calls).toEqual([
+      [{ lineUserId: LINE_ID, displayName: 'สมชาย 🌱' }, { tx: fixture.tx }]
+    ]);
+    expect(fixture.sessions.issue).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(['', '   ', 'Somchai'])(
+    'sign-in keeps the stored name when LINE sends %j',
+    async (displayName) => {
+      const fixture = await signInAs(displayName);
+      expect(fixture.links.updateDisplayName).not.toHaveBeenCalled();
+      expect(fixture.sessions.issue).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  test('a refused sign-in does not change the name', async () => {
+    const fixture = setup({
+      links: [linkTo(7, { displayName: 'Old' })],
+      users: [buyer({ isActive: false })]
+    });
+    await expect(fixture.service.signIn({ idToken: 'token' })).rejects.toMatchObject({
+      code: 'FORBIDDEN'
+    });
+    expect(fixture.links.updateDisplayName).not.toHaveBeenCalled();
+  });
+});
+
 describe('createAutomaticAccount', () => {
+  test('optional contact details are saved with the new account', async () => {
+    const fixture = setup();
+    await fixture.service.createAutomaticAccount({
+      idToken: 'token',
+      contact: { phoneNumber: ' 0812345678 ', address: '1 Main Road', contactLineId: 'somchai.j' }
+    });
+    expect(fixture.users.insert.mock.calls[0][0]).toMatchObject({
+      phoneNumber: '0812345678',
+      address: '1 Main Road'
+    });
+    expect(fixture.links.insert.mock.calls[0][0]).toMatchObject({
+      displayName: 'Somchai',
+      contactLineId: 'somchai.j'
+    });
+  });
+
+  test.each([undefined, {}, { phoneNumber: '', address: '  ', contactLineId: '' }])(
+    'an account is created with no contact details (%j)',
+    async (contact) => {
+      const fixture = setup();
+      await fixture.service.createAutomaticAccount({ idToken: 'token', contact });
+      expect(fixture.users.insert.mock.calls[0][0]).toMatchObject({
+        phoneNumber: null,
+        address: null
+      });
+      expect(fixture.links.insert.mock.calls[0][0]).toMatchObject({ contactLineId: null });
+    }
+  );
+
+  test('a missing LINE name is stored as none, not as the fallback name', async () => {
+    const fixture = setup({ identity: { displayName: ' ' } });
+    await fixture.service.createAutomaticAccount({ idToken: 'token' });
+    expect(fixture.users.insert.mock.calls[0][0].firstName).toBe('LINE user');
+    expect(fixture.links.insert.mock.calls[0][0].displayName).toBeNull();
+  });
+
   test('automatic account email never contains the LINE id', async () => {
     const fixture = setup();
     await fixture.service.createAutomaticAccount({ idToken: 'token' });
@@ -507,7 +588,9 @@ describe('createAutomaticAccount', () => {
         userId: 500,
         isLineOnly: true,
         credentialGeneration: 0,
-        linkedAt: NOW
+        linkedAt: NOW,
+        displayName: 'Somchai',
+        contactLineId: null
       },
       { tx: fixture.tx }
     );
@@ -579,7 +662,9 @@ describe('createAutomaticAccount', () => {
           userId: 500,
           isLineOnly: true,
           credentialGeneration: 0,
-          linkedAt: NOW
+          linkedAt: NOW,
+          displayName: 'Somchai',
+          contactLineId: null
         },
         { tx: fixture.tx }
       );

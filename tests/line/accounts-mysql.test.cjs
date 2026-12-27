@@ -170,6 +170,58 @@ test(
       assert.equal((await linkFor(id)).userId, userId);
     });
 
+    await t.test('contact details and the LINE name are stored and refreshed', async () => {
+      const contactOf = async (id) => ({
+        ...(
+          await rows(
+            `SELECT u.phoneNumber AS phone, u.address, l.display_name AS name,
+                    l.contact_line_id AS contactLineId
+             FROM line_account_links l JOIN users u ON u.id = l.user_id WHERE l.line_user_id = ?`,
+            [id]
+          )
+        )[0]
+      });
+      const id = lineId();
+      await accounts.createAutomaticAccount({
+        idToken: `good:${id}:Somchai`,
+        contact: { phoneNumber: '0812345678', address: '1 ถนนสุขุมวิท', contactLineId: 'somchai.j' }
+      });
+      const saved = { phone: '0812345678', address: '1 ถนนสุขุมวิท', contactLineId: 'somchai.j' };
+      assert.deepEqual(await contactOf(id), { ...saved, name: 'Somchai' });
+      await accounts.signIn({ idToken: `good:${id}:สมชาย 🌱` });
+      assert.deepEqual(await contactOf(id), { ...saved, name: 'สมชาย 🌱' });
+      await accounts.signIn({ idToken: `good:${id}` });
+      assert.deepEqual(await contactOf(id), { ...saved, name: 'สมชาย 🌱' });
+
+      const { createLineService } = fromMain('src/services/LineService');
+      const line = createLineService();
+      const { userId } = await linkFor(id);
+      const updated = await line.updateContact({
+        actor: { userId },
+        phoneNumber: '02',
+        address: '',
+        contactLineId: '@shop'
+      });
+      assert.equal(updated.contactLineId, '@shop');
+      assert.deepEqual(await contactOf(id), {
+        phone: '02',
+        address: '',
+        contactLineId: '@shop',
+        name: 'สมชาย 🌱'
+      });
+      // Saving the same LINE ID again is not a missing link.
+      await line.updateContact({ actor: { userId }, phoneNumber: '02', address: '', contactLineId: '@shop' });
+
+      const blank = lineId();
+      await accounts.createAutomaticAccount({ idToken: `good:${blank}` });
+      assert.deepEqual(await contactOf(blank), {
+        phone: null,
+        address: null,
+        name: null,
+        contactLineId: null
+      });
+    });
+
     await t.test('concurrent account creation yields one account', async (sub) => {
       const outcomes = { bothSessions: 0, conflictThenSignIn: 0 };
       for (let round = 0; round < 6; round += 1) {

@@ -13,7 +13,8 @@ async function session(req, res) {
 }
 
 async function account(req, res) {
-  const result = await accounts().createAutomaticAccount({ idToken: req.validated.body.idToken });
+  const { idToken, contact } = req.validated.body;
+  const result = await accounts().createAutomaticAccount({ idToken, contact });
   return sendSuccess(res, {
     message: 'LINE account created',
     data: serializeSession(result),

@@ -11,12 +11,18 @@ function serializeLinkStatus(status) {
     isLinked: status.isLinked === true,
     linkedAt: toIso(status.linkedAt),
     maskedAccount: status.maskedAccount ?? null,
+    contactLineId: status.contactLineId ?? null,
     undoOffer: status.undoOffer ? { expiresAt: toIso(status.undoOffer.expiresAt) } : null
   };
 }
 
+// `contactLineId` is present only when the request saved it.
 function serializeContact(user) {
-  return { phoneNumber: user.phoneNumber ?? null, address: user.address ?? null };
+  return {
+    phoneNumber: user.phoneNumber ?? null,
+    address: user.address ?? null,
+    ...(user.contactLineId !== undefined && { contactLineId: user.contactLineId })
+  };
 }
 
 function serializeOrderTicket(ticket) {

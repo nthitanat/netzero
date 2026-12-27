@@ -11,6 +11,8 @@ jest.mock('../middleware/lineRateLimits', () => ({
 }));
 jest.mock('../config/lineRuntime', () => ({ requireLineRuntime: jest.fn() }));
 jest.mock('../services/UserService', () => ({ updateContact: jest.fn() }));
+jest.mock('../config/database', () => ({ withTransaction: jest.fn((work) => work('tx')) }));
+jest.mock('../models/LineAccountLink', () => ({ updateContactLineId: jest.fn() }));
 
 const { generateKeyPairSync } = require('node:crypto');
 const express = require('express');
@@ -18,6 +20,7 @@ const request = require('supertest');
 const { requireLineRuntime } = require('../config/lineRuntime');
 const { lineTicketLimiter } = require('../middleware/lineRateLimits');
 const UserService = require('../services/UserService');
+const LineAccountLink = require('../models/LineAccountLink');
 const { createClientScope } = require('../middleware/clientScope');
 const { createJwtProfile, issueAccessToken, verifyAccessToken } = require('../security/jwtProfile');
 const { errorHandler } = require('../middleware/errorHandler');
@@ -57,6 +60,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.spyOn(console, 'error').mockImplementation(() => {});
   UserService.updateContact.mockResolvedValue(user);
+  LineAccountLink.updateContactLineId.mockResolvedValue(true);
 });
 
 afterEach(() => console.error.mockRestore?.());
@@ -82,6 +86,31 @@ describe('PUT /line/me/contact', () => {
       phoneNumber: '0812345678',
       address: '1 Main Road'
     });
+  });
+
+  test('a LINE ID is saved on the caller link and returned', async () => {
+    const response = await put({ phoneNumber: '1', address: 'x', contactLineId: ' @Shop ' });
+    expect(response.status).toBe(200);
+    expect(LineAccountLink.updateContactLineId).toHaveBeenCalledWith(
+      { userId: 9, contactLineId: '@shop' },
+      { tx: 'tx' }
+    );
+    expect(response.body.data).toEqual({
+      phoneNumber: '0812345678',
+      address: '1 Main Road',
+      contactLineId: '@shop'
+    });
+  });
+
+  test('a body without a LINE ID leaves the saved one alone', async () => {
+    await put({ phoneNumber: '1', address: 'x' }).expect(200);
+    expect(LineAccountLink.updateContactLineId).not.toHaveBeenCalled();
+  });
+
+  test('an invalid LINE ID saves nothing', async () => {
+    await put({ phoneNumber: '1', address: 'x', contactLineId: 'สมชาย' }).expect(400);
+    expect(UserService.updateContact).not.toHaveBeenCalled();
+    expect(LineAccountLink.updateContactLineId).not.toHaveBeenCalled();
   });
 
   test('a person can clear a field', async () => {

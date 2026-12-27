@@ -246,6 +246,7 @@ test(
         isLinked: true,
         linkedAt: result.linkedAt,
         maskedAccount: notice.maskedAccount,
+        contactLineId: null,
         undoOffer: null
       });
       const liff = await accounts.readStatus({ actor: await lineActor(id) });
@@ -547,6 +548,7 @@ test(
           isLinked: false,
           linkedAt: null,
           maskedAccount: null,
+          contactLineId: null,
           undoOffer: null
         });
 

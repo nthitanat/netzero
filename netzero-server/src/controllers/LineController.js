@@ -4,8 +4,13 @@ const { sendSuccess } = require('../middleware/response');
 const { serializeContact, serializeOrderTicket } = require('./lineSerializer');
 
 async function updateContact(req, res) {
-  const { phoneNumber, address } = req.validated.body;
-  const user = await LineService.updateContact({ actor: req.user, phoneNumber, address });
+  const { phoneNumber, address, contactLineId } = req.validated.body;
+  const user = await LineService.updateContact({
+    actor: req.user,
+    phoneNumber,
+    address,
+    contactLineId
+  });
   return sendSuccess(res, { message: 'Contact details saved', data: serializeContact(user) });
 }
 

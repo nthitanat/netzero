@@ -5,4 +5,7 @@ const Joi = require('joi');
 const phoneNumberField = Joi.string().allow('', null);
 const addressField = Joi.string().max(500).allow('', null);
 
-module.exports = { phoneNumberField, addressField };
+// A field left blank is stored as no value.
+const blankToNull = (value) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+
+module.exports = { phoneNumberField, addressField, blankToNull };

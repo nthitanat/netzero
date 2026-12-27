@@ -12,7 +12,9 @@ function map(row) {
     userId: row.user_id,
     isLineOnly: Number(row.is_line_only) === 1,
     credentialGeneration: Number(row.credential_generation),
-    linkedAt: Number(row.linked_at)
+    linkedAt: Number(row.linked_at),
+    displayName: row.display_name ?? null,
+    contactLineId: row.contact_line_id ?? null
   };
 }
 async function findByLineUserId(lineUserId, { tx, lock = false } = {}) {
@@ -29,19 +31,54 @@ async function findByUserId(userId, { tx, lock = false } = {}) {
   );
   return map(rows[0]);
 }
-async function insert({ lineUserId, userId, isLineOnly, credentialGeneration, linkedAt }, { tx }) {
+async function insert(link, { tx }) {
+  const { lineUserId, userId, isLineOnly, credentialGeneration, linkedAt } = link;
   await connection(tx).execute(
     `INSERT INTO line_account_links
-    (line_user_id,user_id,is_line_only,credential_generation,linked_at) VALUES (?,?,?,?,?)`,
-    [lineUserId, userId, isLineOnly ? 1 : 0, credentialGeneration, linkedAt]
+    (line_user_id,user_id,is_line_only,credential_generation,linked_at,display_name,contact_line_id)
+    VALUES (?,?,?,?,?,?,?)`,
+    [
+      lineUserId,
+      userId,
+      isLineOnly ? 1 : 0,
+      credentialGeneration,
+      linkedAt,
+      link.displayName ?? null,
+      link.contactLineId ?? null
+    ]
   );
 }
-// Points an existing link at another account. False when no link row was changed.
-async function repoint({ lineUserId, userId, isLineOnly, credentialGeneration, linkedAt }, { tx }) {
+// Points an existing link at another account. False when no link row was changed. The LINE name
+// and typed LINE ID describe the LINE person, so they stay unless a new value is given.
+async function repoint(link, { tx }) {
+  const { lineUserId, userId, isLineOnly, credentialGeneration, linkedAt } = link;
   const [result] = await connection(tx).execute(
-    `UPDATE line_account_links SET user_id=?,is_line_only=?,credential_generation=?,linked_at=?
+    `UPDATE line_account_links SET user_id=?,is_line_only=?,credential_generation=?,linked_at=?,
+    display_name=COALESCE(?,display_name),contact_line_id=COALESCE(?,contact_line_id)
     WHERE line_user_id=?`,
-    [userId, isLineOnly ? 1 : 0, credentialGeneration, linkedAt, lineUserId]
+    [
+      userId,
+      isLineOnly ? 1 : 0,
+      credentialGeneration,
+      linkedAt,
+      link.displayName ?? null,
+      link.contactLineId ?? null,
+      lineUserId
+    ]
+  );
+  return result.affectedRows === 1;
+}
+async function updateDisplayName({ lineUserId, displayName }, { tx }) {
+  const [result] = await connection(tx).execute(
+    'UPDATE line_account_links SET display_name=? WHERE line_user_id=?',
+    [displayName, lineUserId]
+  );
+  return result.affectedRows === 1;
+}
+async function updateContactLineId({ userId, contactLineId }, { tx }) {
+  const [result] = await connection(tx).execute(
+    'UPDATE line_account_links SET contact_line_id=? WHERE user_id=?',
+    [contactLineId, userId]
   );
   return result.affectedRows === 1;
 }
@@ -66,4 +103,13 @@ async function isLineOnlyUser(userId, { tx } = {}) {
   }
   return Number(rows[0]?.is_line_only) === 1;
 }
-module.exports = { findByLineUserId, findByUserId, insert, repoint, remove, isLineOnlyUser };
+module.exports = {
+  findByLineUserId,
+  findByUserId,
+  insert,
+  repoint,
+  updateDisplayName,
+  updateContactLineId,
+  remove,
+  isLineOnlyUser
+};

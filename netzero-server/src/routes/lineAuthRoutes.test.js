@@ -101,6 +101,7 @@ beforeEach(() => {
     isLinked: true,
     linkedAt: 1800000000,
     maskedAccount: 'Somchai (s***@example.com)',
+    contactLineId: 'somchai.j',
     undoOffer: { expiresAt: 1800604800 }
   });
 });
@@ -150,6 +151,39 @@ describe('POST /auth/line/session and /auth/line/account', () => {
     expect(accounts.createAutomaticAccount).toHaveBeenCalledWith({ idToken: ID_TOKEN });
     await json('post', '/account').send({}).expect(400);
     expect(accounts.createAutomaticAccount).toHaveBeenCalledTimes(1);
+  });
+
+  test('account passes optional contact details, with the LINE ID normalised', async () => {
+    const contact = { phoneNumber: '0812345678', address: '1 Main Road' };
+    await json('post', '/account')
+      .send({ idToken: ID_TOKEN, contact: { ...contact, contactLineId: ' Somchai.J ' } })
+      .expect(201);
+    expect(accounts.createAutomaticAccount).toHaveBeenCalledWith({
+      idToken: ID_TOKEN,
+      contact: { ...contact, contactLineId: 'somchai.j' }
+    });
+  });
+
+  test.each([{}, { contactLineId: '' }, { contactLineId: null }, { contactLineId: '@shop' }])(
+    'account accepts contact %j',
+    async (contact) => {
+      await json('post', '/account').send({ idToken: ID_TOKEN, contact }).expect(201);
+      expect(accounts.createAutomaticAccount).toHaveBeenCalledWith({ idToken: ID_TOKEN, contact });
+    }
+  );
+
+  test.each([
+    ['a Thai LINE ID', { contactLineId: 'สมชาย' }],
+    ['a URL as LINE ID', { contactLineId: 'https://line.me/x' }],
+    ['a LINE ID with a space inside', { contactLineId: 'a b' }],
+    ['a LINE ID over 20 characters', { contactLineId: 'a'.repeat(21) }],
+    ['a phone number over 20 characters', { phoneNumber: '1'.repeat(21) }],
+    ['an address over 500 characters', { address: 'x'.repeat(501) }]
+  ])('account refuses %s and never repeats it', async (name, contact) => {
+    const response = await json('post', '/account').send({ idToken: ID_TOKEN, contact });
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(response.body)).not.toContain(Object.values(contact)[0]);
+    expect(accounts.createAutomaticAccount).not.toHaveBeenCalled();
   });
 
   test('both use JSON only, then lineAuthLimiter, before the service', async () => {
@@ -280,6 +314,7 @@ describe('GET /auth/line/link', () => {
       isLinked: true,
       linkedAt: '2027-01-15T08:00:00.000Z',
       maskedAccount: 'Somchai (s***@example.com)',
+      contactLineId: 'somchai.j',
       undoOffer: { expiresAt: '2027-01-22T08:00:00.000Z' }
     });
     expect(accounts.readStatus).toHaveBeenCalledWith({ actor: mockActor });
@@ -298,6 +333,7 @@ describe('GET /auth/line/link', () => {
       isLinked: false,
       linkedAt: null,
       maskedAccount: null,
+      contactLineId: null,
       undoOffer: null
     });
   });

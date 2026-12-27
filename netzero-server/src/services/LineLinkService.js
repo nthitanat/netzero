@@ -1,6 +1,7 @@
 const crypto = require('node:crypto');
 const { applicationError } = require('../errors/applicationError');
 const { CLIENT_IDS } = require('../security/clientPolicy');
+const { blankToNull } = require('../utils/contactFields');
 
 const UNDO_SECONDS = 7 * 24 * 60 * 60;
 const ID_TOKEN_MAX_AGE = 300;
@@ -12,6 +13,7 @@ const notLinked = Object.freeze({
   isLinked: false,
   linkedAt: null,
   maskedAccount: null,
+  contactLineId: null,
   undoOffer: null
 });
 
@@ -126,7 +128,7 @@ function createLineLinkService({
     }
   }
 
-  async function connectLocked({ lineUserId, actor, undoId, tx }) {
+  async function connectLocked({ lineUserId, displayName, actor, undoId, tx }) {
     const now = clock();
     const userId = actor.userId;
     const link = await lockLinkOfLine(lineUserId, tx);
@@ -160,7 +162,8 @@ function createLineLinkService({
       userId,
       isLineOnly: false,
       credentialGeneration: target.credentialGeneration,
-      linkedAt: now
+      linkedAt: now,
+      displayName: blankToNull(displayName)
     };
     if (link) {
       if (!(await links.repoint(next, { tx }))) throw lineLinked();
@@ -200,7 +203,7 @@ function createLineLinkService({
     if (actor.role === 'admin') throw adminRefused();
     // A cheap refusal before calling LINE; checked again under the account lock.
     await withTransaction((tx) => requireFreshSession(actor, tx));
-    const { lineUserId, issuedAt } = await verify(idToken);
+    const { lineUserId, displayName, issuedAt } = await verify(idToken);
     takeQuota(lineUserId);
     if (!Number.isSafeInteger(issuedAt) || clock() - issuedAt > ID_TOKEN_MAX_AGE) {
       throw staleToken();
@@ -208,7 +211,9 @@ function createLineLinkService({
     const undoId = crypto.randomBytes(32).toString('base64url');
     let outcome;
     try {
-      outcome = await withTransaction((tx) => connectLocked({ lineUserId, actor, undoId, tx }));
+      outcome = await withTransaction((tx) =>
+        connectLocked({ lineUserId, displayName, actor, undoId, tx })
+      );
     } catch (error) {
       // Another request linked this LINE id or this account first; this one rolled back.
       if (error?.code === 'ER_DUP_ENTRY') throw lineLinked();
@@ -341,6 +346,7 @@ function createLineLinkService({
         isLinked: true,
         linkedAt: link.linkedAt,
         maskedAccount: link.isLineOnly ? null : maskAccount(user),
+        contactLineId: link.contactLineId ?? null,
         undoOffer
       };
     });

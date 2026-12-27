@@ -13,6 +13,8 @@ const { createLineLinkService, maskAccount } = require('./LineLinkService');
 const { applicationError } = require('../errors/applicationError');
 const { CLIENT_IDS } = require('../security/clientPolicy');
 const { createKeyedQuota } = require('../config/keyedQuota');
+const { blankToNull } = require('../utils/contactFields');
+const { LINE_EMAIL_DOMAIN } = require('../utils/lineAccountEmail');
 
 // Sign-ins, automatic accounts, connects and undos allowed per verified LINE id in the window
 // (design 6.6, 6.9): one shared budget.
@@ -20,7 +22,6 @@ const SIGN_IN_LIMIT = 10;
 const SIGN_IN_WINDOW_MS = 10 * 60 * 1000;
 const DEFAULT_NAME = 'LINE user';
 const MAX_NAME = 100;
-const EMAIL_DOMAIN = 'line-users.invalid';
 // Provider failures the caller should see as they are; any other refusal is INVALID_GRANT.
 const PASS_THROUGH = new Set(['PROVIDER_UNAVAILABLE', 'AUTH_OVERLOADED']);
 const REFUSED = new Set(['INVALID_GRANT', 'VALIDATION']);
@@ -148,13 +149,18 @@ function createLineAccountService({
     return tx ? read(tx) : withTransaction(read);
   }
 
-  async function signInVerified(lineUserId) {
+  // Every sign-in also refreshes the stored LINE name; a blank one never erases it.
+  async function signInVerified({ lineUserId, displayName: lineName }) {
     return withTransaction(async (tx) => {
       const link = await links.findByLineUserId(lineUserId, { tx, lock: true });
       const user = link && (await users.lockAuthState({ userId: link.userId, tx }));
       const state = classify(link, user);
       if (state === 'admin' || state === 'blocked') throw forbidden();
       if (state !== 'live') throw linkRequired();
+      const currentName = blankToNull(lineName);
+      if (currentName && currentName !== link.displayName) {
+        await links.updateDisplayName({ lineUserId, displayName: currentName }, { tx });
+      }
       return startLineSession(user.userId, user.credentialGeneration, tx);
     });
   }
@@ -167,9 +173,9 @@ function createLineAccountService({
   }
 
   async function signIn({ idToken }) {
-    const { lineUserId } = await verify(idToken);
-    takeSignIn(lineUserId);
-    return signInVerified(lineUserId);
+    const identity = await verify(idToken);
+    takeSignIn(identity.lineUserId);
+    return signInVerified(identity);
   }
 
   // A cheap read before the password hash, so a refused call does not cost a bcrypt hash.
@@ -182,7 +188,8 @@ function createLineAccountService({
     });
   }
 
-  async function createAutomaticAccount({ idToken }) {
+  // `contact` holds the optional details from the account notice; any of them may be missing.
+  async function createAutomaticAccount({ idToken, contact = {} }) {
     const identity = await verify(idToken);
     const { lineUserId } = identity;
     takeSignIn(lineUserId);
@@ -194,7 +201,7 @@ function createLineAccountService({
       crypto.randomBytes(32).toString('hex'),
       bcryptRounds
     );
-    const email = `line-${crypto.randomBytes(16).toString('hex')}@${EMAIL_DOMAIN}`;
+    const email = `line-${crypto.randomBytes(16).toString('hex')}@${LINE_EMAIL_DOMAIN}`;
     try {
       return await withTransaction(async (tx) => {
         // A plain read first: a locking read of a missing row would take a gap lock, and two
@@ -215,7 +222,9 @@ function createLineAccountService({
             passwordHash,
             firstName: displayName(identity.displayName),
             lastName: '',
-            role: 'user'
+            role: 'user',
+            phoneNumber: blankToNull(contact.phoneNumber),
+            address: blankToNull(contact.address)
           },
           { tx }
         );
@@ -225,7 +234,9 @@ function createLineAccountService({
           userId,
           isLineOnly: true,
           credentialGeneration: created.credentialGeneration,
-          linkedAt: clock()
+          linkedAt: clock(),
+          displayName: blankToNull(identity.displayName),
+          contactLineId: blankToNull(contact.contactLineId)
         };
         if (stale) {
           if (!(await links.repoint(link, { tx }))) throw conflict();
@@ -238,7 +249,7 @@ function createLineAccountService({
       // Another request linked this LINE id first; this transaction rolled back, so no account
       // was left behind. Sign in to the winner's account instead.
       if (error?.code !== 'ER_DUP_ENTRY' && error?.code !== RACE_LOST) throw error;
-      return signInVerified(lineUserId);
+      return signInVerified(identity);
     }
   }
 

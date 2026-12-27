@@ -37,7 +37,7 @@ netzero-server
   GET /api/v1/connection/status | src/routes/connectionRoutes.js | privateNoStore -> asyncHandler(ConnectionController.getSystemStatus)
   ALL /api/v1/connection/echo | src/routes/connectionRoutes.js | privateNoStore -> authenticateToken -> authorizeRoles('admin') -> asyncHandler(ConnectionController.echo)
   POST /api/v1/auth/line/session | src/routes/lineAuthRoutes.js | noStore -> requireAuthJson -> lineAuthLimiter -> validateRequest({ body: idTokenBody }) -> asyncHandler(LineAuthController.session)
-  POST /api/v1/auth/line/account | src/routes/lineAuthRoutes.js | noStore -> requireAuthJson -> lineAuthLimiter -> validateRequest({ body: idTokenBody }) -> asyncHandler(LineAuthController.account)
+  POST /api/v1/auth/line/account | src/routes/lineAuthRoutes.js | noStore -> requireAuthJson -> lineAuthLimiter -> validateRequest({ body: accountBody }) -> asyncHandler(LineAuthController.account)
   POST /api/v1/auth/line/link | src/routes/lineAuthRoutes.js | noStore -> requireAuthJson -> lineAuthLimiter -> authenticateToken -> validateRequest({ body: connectBody }) -> asyncHandler(LineAuthController.connect)
   POST /api/v1/auth/line/link/undo | src/routes/lineAuthRoutes.js | noStore -> requireAuthJson -> lineAuthLimiter -> validateRequest({ body: undoBody }) -> asyncHandler(LineAuthController.undo)
   GET /api/v1/auth/line/link | src/routes/lineAuthRoutes.js | noStore -> authenticateToken -> asyncHandler(LineAuthController.status)

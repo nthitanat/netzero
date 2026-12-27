@@ -62,12 +62,12 @@ async function updateUser({ actor, userId, updates }) {
 
 // Saves a phone number and address on the caller's own record; nothing else can change here.
 function createContactUpdater({ users = User } = {}) {
-  return async function updateContact({ actor, phoneNumber, address }) {
+  return async function updateContact({ actor, phoneNumber, address }, { tx } = {}) {
     const userId = actorId(actor);
-    if (!(await users.updateById(userId, { phoneNumber, address }))) {
+    if (!(await users.updateById(userId, { phoneNumber, address }, { tx }))) {
       throw applicationError('NOT_FOUND', 'User not found');
     }
-    const user = await users.findById(userId);
+    const user = await users.findById(userId, { tx });
     if (!user) throw applicationError('NOT_FOUND', 'User not found');
     return user;
   };

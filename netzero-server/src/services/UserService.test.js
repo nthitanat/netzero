@@ -61,27 +61,36 @@ describe('updateContact', () => {
 
   test('updates only phoneNumber and address for the actor and returns the user', async () => {
     const { users, updateContact, row } = contactFixture();
-    const result = await updateContact({
-      actor: { userId: 7, role: 'user', client_id: 'netzero-line-liff' },
-      phoneNumber: '0812345678',
-      address: 'Bangkok',
-      userId: 99,
-      firstName: 'Mallory',
-      role: 'admin'
-    });
+    const tx = { execute: jest.fn() };
+    const result = await updateContact(
+      {
+        actor: { userId: 7, role: 'user', client_id: 'netzero-line-liff' },
+        phoneNumber: '0812345678',
+        address: 'Bangkok',
+        userId: 99,
+        firstName: 'Mallory',
+        role: 'admin'
+      },
+      { tx }
+    );
     expect(users.updateById).toHaveBeenCalledTimes(1);
-    expect(users.updateById).toHaveBeenCalledWith(7, {
-      phoneNumber: '0812345678',
-      address: 'Bangkok'
-    });
-    expect(users.findById).toHaveBeenCalledWith(7);
+    expect(users.updateById).toHaveBeenCalledWith(
+      7,
+      { phoneNumber: '0812345678', address: 'Bangkok' },
+      { tx }
+    );
+    expect(users.findById).toHaveBeenCalledWith(7, { tx });
     expect(result).toBe(row);
   });
 
   test('accepts the id from either token field', async () => {
     const { users, updateContact } = contactFixture();
     await updateContact({ actor: { id: 5 }, phoneNumber: null, address: '' });
-    expect(users.updateById).toHaveBeenCalledWith(5, { phoneNumber: null, address: '' });
+    expect(users.updateById).toHaveBeenCalledWith(
+      5,
+      { phoneNumber: null, address: '' },
+      { tx: undefined }
+    );
   });
 
   test('an account that is gone is NOT_FOUND and nothing is read back', async () => {
