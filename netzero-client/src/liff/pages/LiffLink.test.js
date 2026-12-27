@@ -35,6 +35,16 @@ test('connect sends confirm and a fresh ID token', async () => {
   expect(deps.sdk.idToken).not.toHaveBeenCalled();
 });
 
+test('the confirm screen says sellers of earlier orders will see the LINE name, before connecting', async () => {
+  const deps = makeDeps();
+  renderLink(deps);
+  await signIn();
+  expect(await screen.findByRole('button', { name: 'Connect' })).toBeInTheDocument();
+  expect(screen.getByText('Sellers you order from, including on this account\'s earlier orders, will see your LINE name and contact details.'))
+    .toBeInTheDocument();
+  expect(deps.connect.link).not.toHaveBeenCalled();
+});
+
 test('temporary website session is signed out after connect', async () => {
   const deps = makeDeps();
   renderLink(deps);

@@ -4,7 +4,8 @@ import ConnectBanner from '../ConnectBanner';
 import { useLiffDeps } from '../liffDeps';
 import { safeNext } from '../liffPaths';
 import {
-  ASEM_UNAVAILABLE, connectMessage, isRateLimited, isUnknownResult, LINKED_ALREADY, NOTHING_MOVES, passwordSignInMessage
+  ASEM_UNAVAILABLE, connectMessage, isRateLimited, isUnknownResult, LINKED_ALREADY, NOTHING_MOVES, passwordSignInMessage,
+  SELLERS_SEE_AFTER_CONNECT
 } from '../liffMessages';
 
 // #/liff/link (design 6.4, 7.4): connect an existing NetZero or ASEM account to this LINE.
@@ -126,6 +127,7 @@ export function ConnectSteps({ pair, moves, next, onCancel }) {
       <h1>Connect LINE to this account?</h1>
       <p>{accountText(pair.user)}</p>
       <MovesList moves={moves} />
+      <p>{SELLERS_SEE_AFTER_CONNECT}</p>
       <button type="button" onClick={confirm} disabled={connecting || moves.phase === 'loading'}>Connect</button>
       <button type="button" onClick={cancel} disabled={connecting}>Cancel</button>
     </main>

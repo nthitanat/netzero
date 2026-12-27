@@ -25,6 +25,8 @@
 ## Known limits
 
 - If both accounts already held the identical phone number or address before a connect, undo clears it from the connected account too.
+- Unlinking on the website keeps any phone number or address that the connect copied. Only undo removes them.
+- After a connect, sellers also see the LINE name on that account's earlier website orders. The confirm screen says so.
 - Contact details are optional when reserving, so a pickup order may give the seller only a LINE name.
 - A LINE ID is what the person typed. It is not checked with LINE.
 - Administrators still see placeholder emails in the user list.

@@ -15,6 +15,9 @@ export const ACCOUNT_BLOCKED = "This LINE account can't place orders. Please con
 export const PRESS_AGAIN = 'Your LINE sign-in was renewed. Please press the button again.';
 
 export const SELLERS_SEE = 'Sellers you order from will see your LINE name and the contact details you provide.';
+// Sellers find the LINE name by account, so connecting also shows it on orders already placed.
+export const SELLERS_SEE_AFTER_CONNECT =
+  "Sellers you order from, including on this account's earlier orders, will see your LINE name and contact details.";
 export const INVALID_LINE_ID = 'Enter a LINE ID using letters, numbers, dots, dashes or underscores.';
 export const PHONE_TOO_LONG = 'Enter a phone number of at most 20 characters.';
 
