@@ -1,12 +1,14 @@
 # NetZero server architecture handoff
 
-**Updated:** 2026-12-18 Asia/Bangkok
+**Updated:** 2026-12-27 Asia/Bangkok
+
+- LINE bot messages, cards, menu and AI replies are Thai only: released to production on 2026-12-27 (API `bfa5478`), with the bot's first rich menu. The LIFF order pages are still English. [Result](code-changes/2026-12-27-line-bot-thai.md).
 
 - LINE buyer contact details are built and tested on branch `line-buyer-contact` (2026-12-27), not merged or released: optional phone number, address and LINE ID for LINE-only buyers, shown to sellers. Needs a schema upgrade before the API. [Result](code-changes/2026-12-27-line-buyer-contact-details.md).
 
 - One source for product facts, released to production on 2026-12-22 (NetZero `aec51d1`, Glocal `fb447f7`): products hold the facts, Thai text and one of 7 category codes; listings hold the English copy, published and pinned (admin only). The six old listing columns are dropped, and the data matches the backup. [Canonical result](code-changes/2026-12-18-product-single-source.md).
 
-- LINE product assistant Phase 1 is built, tested and merged to `main` on 2026-12-18, switched off (`LINE_ASSISTANT_ENABLED=false`) and not released: signed webhook, read-only AI (real-model evaluation 20/20), LINE sign-in with buyer-only accounts, connect/undo, and LIFF order pages. Go-live (Task 25) needs the host nginx CSP and the LINE production channels. Open decision: whether deactivating a LINE-only account blocks a new one. [Canonical result](code-changes/2026-12-18-line-assistant-phase1.md).
+- LINE product assistant Phase 1 is built, tested and merged to `main` on 2026-12-18, and is on in production (`LINE_ASSISTANT_ENABLED=true`): signed webhook, read-only AI (real-model evaluation 20/20), LINE sign-in with buyer-only accounts, connect/undo, and LIFF order pages. The host nginx block for `/netzero/liff/` is installed. Open decision: whether deactivating a LINE-only account blocks a new one. [Canonical result](code-changes/2026-12-18-line-assistant-phase1.md).
 
 - Glocal dashboard phase 2, NetZero part, released to production on 2026-12-18: API at `3430b43` through the host runner's `deploy-backend` (free products: a `willing` product may be created at price 0). Product photo gate: after a verified backup, `PRODUCT_IMAGE_METADATA_READS_ENABLED`, `PRODUCT_IMAGE_METADATA_UPLOADS_ENABLED` and `PRODUCT_IMAGE_RETIREMENT_ENABLED` are true; the global image switches stay false. Glocal `cbe4ed1` followed; through it a production product with a shrunk phone photo and a gallery photo was created, edited and deleted, and an 886 KiB photo reached NetZero (404 for a missing product, no 413). Retired files wait for a manual `scripts/cleanupImages.js` run (no cron). Open item: the `/netzero-api/` proxy keeps nginx's 1 MB body limit. [Canonical Glocal-owned result](../../../../glocal-project/docs/client/architecture-logs/code-changes/2026-12-18-glocal-dashboard-phase2.md#production).
 

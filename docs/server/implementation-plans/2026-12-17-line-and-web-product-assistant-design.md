@@ -596,7 +596,7 @@ Everything else goes to the AI. The webhook returns 200 quickly, the work runs i
 
 **Tagging the asker.** In groups, the reply's first message is a text message with a mention of the sender, for example "@Somchai here are 3 rice products". The bot adds the tag in code, never through the AI.
 
-**Agent.** The `@openai/agents` library, with the model from `ASSISTANT_MODEL`: the cheapest tool-calling model that passes the evaluation set. It replies in the user's language (Thai or English).
+**Agent.** The `@openai/agents` library, with the model from `ASSISTANT_MODEL`: the cheapest tool-calling model that passes the evaluation set. It always replies in Thai (user ruling 2026-12-27, [record](../architecture-logs/code-changes/2026-12-27-line-bot-thai.md)).
 
 **Token budget.** Every model call re-sends the system prompt, the tool definitions, the history and earlier tool results.
 

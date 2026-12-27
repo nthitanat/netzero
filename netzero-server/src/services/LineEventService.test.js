@@ -315,7 +315,7 @@ test("one sender's messages stay in order", async () => {
   expect(replyTexts(messaging)).toEqual([['first'], ['second']]);
 });
 
-test('more than 3 waiting messages get "Still answering your last message."', async () => {
+test('more than 3 waiting messages get "กำลังตอบข้อความก่อนหน้าอยู่ค่ะ"', async () => {
   const { service, assistant, messaging } = setup();
   const first = deferred();
   assistant.runTurn.mockReturnValueOnce(first.promise);
@@ -323,7 +323,7 @@ test('more than 3 waiting messages get "Still answering your last message."', as
   await flush();
   service.accept([textEvent(), textEvent(), textEvent(), textEvent()]);
   await flush();
-  expect(replyTexts(messaging)).toEqual([['Still answering your last message.']]);
+  expect(replyTexts(messaging)).toEqual([['กำลังตอบข้อความก่อนหน้าอยู่ค่ะ']]);
   first.resolve({ kind: 'text', text: 'done' });
   await service.idle();
   expect(assistant.runTurn).toHaveBeenCalledTimes(4);
@@ -365,7 +365,7 @@ test('room sources and non-text group messages get nothing; private non-text get
   ]);
   await service.idle();
   expect(assistant.runTurn).not.toHaveBeenCalled();
-  expect(replyTexts(messaging)).toEqual([['I can read text messages only.']]);
+  expect(replyTexts(messaging)).toEqual([['อ่านได้เฉพาะข้อความตัวอักษรค่ะ']]);
 });
 
 test('rejected background task leaves the process running', async () => {
@@ -417,7 +417,7 @@ test('late AI result is never sent', async () => {
   await clock.advance(19999);
   expect(messaging.reply).not.toHaveBeenCalled();
   await clock.advance(1);
-  expect(replyTexts(messaging)).toEqual([['The assistant is busy right now. Please try again.']]);
+  expect(replyTexts(messaging)).toEqual([['ขณะนี้ระบบไม่ว่าง กรุณาลองใหม่อีกครั้งค่ะ']]);
   slow.resolve({ kind: 'text', text: 'too late', usage: { inputTokens: 1 } });
   await clock.advance(60000);
   await service.idle();
@@ -440,8 +440,8 @@ test('admission full gives the busy reply', async () => {
   await clock.advance(1000);
   // A's held AI turn reaches its own cutoff too; B never got a slot.
   expect(replyTexts(messaging)).toEqual([
-    ['The assistant is busy right now. Please try again.'],
-    ['The assistant is busy right now. Please try again.']
+    ['ขณะนี้ระบบไม่ว่าง กรุณาลองใหม่อีกครั้งค่ะ'],
+    ['ขณะนี้ระบบไม่ว่าง กรุณาลองใหม่อีกครั้งค่ะ']
   ]);
   const tokens = messaging.reply.mock.calls.map(([{ replyToken }]) => replyToken);
   expect(new Set(tokens).size).toBe(2);
@@ -476,7 +476,7 @@ test('breaker open sends the catalog without calling OpenAI', async () => {
   const [{ messages }] = messaging.reply.mock.calls[0];
   expect(messages[0]).toEqual({
     type: 'text',
-    text: 'The assistant is busy right now. Please try again.'
+    text: 'ขณะนี้ระบบไม่ว่าง กรุณาลองใหม่อีกครั้งค่ะ'
   });
   expect(messages[1].type).toBe('flex');
   expect(messages[1].contents.type).toBe('carousel');
@@ -493,20 +493,18 @@ test('a missing assistant gives the busy reply and catalog', async () => {
   const { service, messaging } = setup({ assistant: undefined });
   service.accept([textEvent()]);
   await service.idle();
-  expect(replyTexts(messaging)).toEqual([
-    ['The assistant is busy right now. Please try again.', 'flex']
-  ]);
+  expect(replyTexts(messaging)).toEqual([['ขณะนี้ระบบไม่ว่าง กรุณาลองใหม่อีกครั้งค่ะ', 'flex']]);
 });
 
-test('sender limit replies "Please wait a few minutes" once per window', async () => {
+test('sender limit replies with the wait text once per window', async () => {
   const { service, assistant, messaging, clock } = setup();
   for (let i = 0; i < 22; i += 1) {
     service.accept([textEvent({ at: clock.now() })]);
     await service.idle();
   }
   expect(assistant.runTurn).toHaveBeenCalledTimes(20);
-  const waits = replyTexts(messaging).filter(([text]) => text.startsWith('Please wait'));
-  expect(waits).toEqual([['Please wait a few minutes before asking again.']]);
+  const waits = replyTexts(messaging).filter(([text]) => text.startsWith('กรุณารอสักครู่'));
+  expect(waits).toEqual([['กรุณารอสักครู่แล้วค่อยสอบถามใหม่นะคะ']]);
   await clock.advance(600001);
   service.accept([textEvent({ at: clock.now() })]);
   await service.idle();
@@ -539,7 +537,7 @@ test('daily cap stops AI calls until midnight in Bangkok', async () => {
     await service.idle();
   }
   expect(assistant.runTurn).toHaveBeenCalledTimes(2);
-  expect(replyTexts(messaging)[2][0]).toBe('The assistant is busy right now. Please try again.');
+  expect(replyTexts(messaging)[2][0]).toBe('ขณะนี้ระบบไม่ว่าง กรุณาลองใหม่อีกครั้งค่ะ');
   await clock.advance(1000);
   service.accept([textEvent({ at: clock.now() })]);
   await service.idle();
@@ -717,7 +715,7 @@ test('a busy database at dedupe gives one busy reply, and a redelivery adds none
   const event = textEvent();
   service.accept([event]);
   await service.idle();
-  expect(replyTexts(messaging)).toEqual([['The assistant is busy right now. Please try again.']]);
+  expect(replyTexts(messaging)).toEqual([['ขณะนี้ระบบไม่ว่าง กรุณาลองใหม่อีกครั้งค่ะ']]);
   service.accept([{ ...event, deliveryContext: { isRedelivery: true } }]);
   await service.idle();
   expect(messaging.reply).toHaveBeenCalledTimes(1);
@@ -731,7 +729,7 @@ test('a busy database while loading history gives the busy reply', async () => {
   );
   service.accept([textEvent()]);
   await service.idle();
-  expect(replyTexts(messaging)).toEqual([['The assistant is busy right now. Please try again.']]);
+  expect(replyTexts(messaging)).toEqual([['ขณะนี้ระบบไม่ว่าง กรุณาลองใหม่อีกครั้งค่ะ']]);
   expect(assistant.runTurn).not.toHaveBeenCalled();
 });
 
@@ -791,11 +789,11 @@ test('rich-menu taps make no AI call', async () => {
   const byToken = new Map(
     messaging.reply.mock.calls.map(([{ replyToken, messages }]) => [replyToken, messages])
   );
-  const help = [...byToken.values()].find((messages) => /tag/i.test(messages[0].text || ''));
-  expect(help[0].text).toMatch(/Reply/);
+  const help = [...byToken.values()].find((messages) => /แท็ก/.test(messages[0].text || ''));
+  expect(help[0].text).toMatch(/ตอบกลับ/);
   const welcome = [...byToken.entries()].find(([token]) => token.startsWith('follow-token'))[1];
-  expect(welcome[0].text).toMatch(/AI service/);
-  expect(welcome[1].altText).toBe('Connect your NetZero account');
+  expect(welcome[0].text).toMatch(/ระบบ AI/);
+  expect(welcome[1].altText).toBe('เชื่อมต่อบัญชี');
   expect(welcome[1].contents.footer.contents[0].action.uri).toMatch(/#\/liff\/link$/);
 });
 
@@ -827,7 +825,7 @@ test('unlinked sender gets the Link button', async () => {
   service.accept([postbackEvent({ data: 'action=my_reservations' })]);
   await service.idle();
   const [message] = sentMessages(messaging);
-  expect(message.altText).toBe('Connect your NetZero account');
+  expect(message.altText).toBe('เชื่อมต่อบัญชี');
   expect(flexUris(message)).toEqual(['https://liff.line.me/2000000000-AbCdEfGh#/liff/link']);
 
   read.readOwnReservations.mockResolvedValueOnce([]);
@@ -835,12 +833,12 @@ test('unlinked sender gets the Link button', async () => {
   await service.idle();
   expect(sentMessages(messaging, 1)[0]).toEqual({
     type: 'text',
-    text: 'You have no reservations yet.'
+    text: 'คุณยังไม่มีรายการจองค่ะ'
   });
   service.accept([postbackEvent({ data: 'action=my_reservations' })]);
   await service.idle();
-  expect(sentMessages(messaging, 2)[0].altText).toBe('Your reservations');
-  expect(JSON.stringify(sentMessages(messaging, 2))).toContain('Jasmine rice x 2');
+  expect(sentMessages(messaging, 2)[0].altText).toBe('รายการจองของคุณ');
+  expect(JSON.stringify(sentMessages(messaging, 2))).toContain('Jasmine rice x 2 (รอยืนยัน)');
 });
 
 test('catalog carousel buttons carry fresh tickets for the tapper', async () => {
@@ -886,7 +884,7 @@ test('open_reservation makes a ticket and a one-product carousel', async () => {
 
 test('open_reservation for a missing or non-market product creates no ticket', async () => {
   const { service, messaging, assistant, read, tickets } = setup();
-  const unavailable = [{ type: 'text', text: "That product isn't available to reserve." }];
+  const unavailable = [{ type: 'text', text: 'สินค้านี้ไม่เปิดให้จองค่ะ' }];
   read.getProduct.mockResolvedValueOnce(null);
   assistant.runTurn.mockResolvedValue({ kind: 'open_reservation', productId: 99, quantity: 2 });
   service.accept([textEvent()]);
@@ -900,9 +898,7 @@ test('open_reservation for a missing or non-market product creates no ticket', a
   expect(tickets.createTicket).not.toHaveBeenCalled();
   expect(sentMessages(messaging, 0)).toEqual(unavailable);
   expect(sentMessages(messaging, 1)).toEqual(unavailable);
-  expect(sentMessages(messaging, 2)[0].text).toBe(
-    'Sorry, I could not show that. Please try again.'
-  );
+  expect(sentMessages(messaging, 2)[0].text).toBe('ขออภัยค่ะ แสดงข้อมูลไม่ได้ กรุณาลองใหม่อีกครั้ง');
   for (const bad of [-1, 0, 1.5, '7', null]) {
     assistant.runTurn.mockResolvedValueOnce({ kind: 'open_reservation', productId: bad });
     service.accept([textEvent()]);
@@ -925,7 +921,7 @@ test('open_reservation for a price-on-request product creates no ticket and no b
   await service.idle();
   expect(tickets.createTicket).not.toHaveBeenCalled();
   expect(sentMessages(messaging, 0)).toEqual([
-    { type: 'text', text: "This product's price is on request. Please contact the seller." }
+    { type: 'text', text: 'สินค้านี้ต้องสอบถามราคา กรุณาติดต่อผู้ขายค่ะ' }
   ]);
 });
 
@@ -940,7 +936,7 @@ test('catalog cards for a price-on-request product get no ticket and no Reserve 
   expect(tickets.createTicket.mock.calls.map(([input]) => input.productId)).toEqual([7]);
   const carousel = sentMessages(messaging).find((message) => message.type === 'flex');
   expect(flexUris(carousel)).toHaveLength(1);
-  expect(JSON.stringify(carousel)).toContain('Price on request');
+  expect(JSON.stringify(carousel)).toContain('สอบถามราคา');
 });
 
 test('createTicket is called only with validated input', async () => {
@@ -971,15 +967,15 @@ test('AI results my_reservations render a list, the Link button, or nothing in a
   });
   service.accept([textEvent({ text: 'my orders' })]);
   await service.idle();
-  expect(sentMessages(messaging, 0)[0].altText).toBe('Your reservations');
+  expect(sentMessages(messaging, 0)[0].altText).toBe('รายการจองของคุณ');
   assistant.runTurn.mockResolvedValueOnce({ kind: 'my_reservations', reservations: null });
   service.accept([textEvent({ text: 'my orders' })]);
   await service.idle();
-  expect(sentMessages(messaging, 1)[0].altText).toBe('Connect your NetZero account');
+  expect(sentMessages(messaging, 1)[0].altText).toBe('เชื่อมต่อบัญชี');
   assistant.runTurn.mockResolvedValueOnce({ kind: 'my_reservations', reservations: [] });
   service.accept([textEvent({ group: GROUP, mention: true, text: 'my orders' })]);
   await service.idle();
-  expect(JSON.stringify(sentMessages(messaging, 2))).not.toContain('Your reservations');
+  expect(JSON.stringify(sentMessages(messaging, 2))).not.toContain('รายการจองของคุณ');
 });
 
 test('code replies are limited per sender and send nothing over the quota', async () => {
@@ -1071,7 +1067,7 @@ test('the database-busy reply at dedupe is metered per sender', async () => {
   store.models.events.insertIfNew.mockRejectedValue(
     applicationError('SERVICE_BUSY', 'Database is temporarily busy')
   );
-  const busy = [['The assistant is busy right now. Please try again.']];
+  const busy = [['ขณะนี้ระบบไม่ว่าง กรุณาลองใหม่อีกครั้งค่ะ']];
   for (let i = 0; i < 25; i += 1) {
     service.accept([textEvent()]); // one at a time, so none waits behind another
     await service.idle();
@@ -1182,4 +1178,13 @@ test('a read still waiting at the deadline gives up and nothing is sent late', a
   // The three waiting reads never reached the pool; no reply is sent after the deadline.
   expect(pool.state.calls).toBe(3);
   expect(messaging.reply).not.toHaveBeenCalled();
+});
+
+test('every fixed text is Thai and names no brand', () => {
+  const { TEXT } = require('./LineEventReplies');
+  for (const text of Object.values(TEXT)) {
+    expect(text).toMatch(/[\u0e00-\u0e7f]/);
+    // "AI" is the only Latin word a customer may see in a fixed text.
+    expect(text.replace(/\bAI\b/g, '')).not.toMatch(/[A-Za-z]/);
+  }
 });

@@ -71,7 +71,7 @@ describe('AssistantService.runTurn', () => {
     const client = fakeClient(() => ({ finalOutput: long }));
     const { text } = await make(client).runTurn({ text: 'hi', history: [], sender: PRIVATE });
     expect(text).not.toContain('evil.test');
-    expect(text).toContain('[link removed]');
+    expect(text).toContain('[ลบลิงก์แล้ว]');
     expect(text).toContain('https://netzero.example/p/4');
     expect(Array.from(text).length).toBeLessThanOrEqual(1000);
     expect(text.endsWith('…')).toBe(true);
@@ -81,7 +81,7 @@ describe('AssistantService.runTurn', () => {
     const client = fakeClient(() => ({ finalOutput: '   ' }));
     const result = await make(client).runTurn({ text: 'hi', history: [], sender: PRIVATE });
     expect(result.kind).toBe('text');
-    expect(result.text.length).toBeGreaterThan(0);
+    expect(result.text).toBe('ขออภัยค่ะ ตอบคำถามนี้ไม่ได้ กรุณาถามใหม่อีกครั้ง');
   });
 
   test('display tools end the turn: search_products gives products', async () => {
@@ -319,7 +319,10 @@ describe('AssistantService.runTurn', () => {
         expect(JSON.stringify(t.parameters)).not.toMatch(/user/i);
       }
     }
-    expect(client.calls[0].instructions).toMatch(/language/i);
+    for (const { instructions } of client.calls) {
+      expect(instructions).toMatch(/Always reply in polite Thai/);
+      expect(instructions).not.toContain('NetZero');
+    }
     expect(client.calls[0].instructions).toMatch(/question/i);
   });
 

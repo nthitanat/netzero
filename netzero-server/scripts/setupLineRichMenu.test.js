@@ -46,6 +46,13 @@ test('the menu is 2x2 with the four postbacks and no displayText', () => {
     'action=link',
     'action=help'
   ]);
+  expect(menu.chatBarText).toBe('เมนู');
+  expect(menu.areas.map((area) => area.action.label)).toEqual([
+    'สินค้า',
+    'การจองของฉัน',
+    'เชื่อมต่อบัญชี',
+    'วิธีใช้'
+  ]);
   expect(menu.areas.map((area) => [area.bounds.x, area.bounds.y])).toEqual([
     [0, 0],
     [1250, 0],
@@ -67,7 +74,7 @@ test('creates the menu, uploads the image and sets it as default, printing ids o
   expect(fetchImpl.mock.calls.map(([url, init]) => [init.method, url])).toEqual([
     ['POST', 'https://api.line.me/v2/bot/richmenu'],
     ['POST', `https://api-data.line.me/v2/bot/richmenu/${MENU_ID}/content`],
-    ['POST', `https://api.line.me/v2/bot/user/all/richMenuId/${MENU_ID}`]
+    ['POST', `https://api.line.me/v2/bot/user/all/richmenu/${MENU_ID}`]
   ]);
   for (const [, init] of fetchImpl.mock.calls) {
     expect(init.headers.Authorization).toBe('Bearer ' + TOKEN);

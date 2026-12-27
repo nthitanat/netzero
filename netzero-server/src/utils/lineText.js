@@ -1,7 +1,7 @@
 // Pure text helpers for LINE messages. No I/O.
 
 const ELLIPSIS = '…';
-const REMOVED_LINK = '[link removed]';
+const REMOVED_LINK = '[ลบลิงก์แล้ว]';
 const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
 const LINK_BODY = '[^\\s<>"\'`)\\]]';
 // Schemes that LINE or the phone turn into tappable actions even without "//".

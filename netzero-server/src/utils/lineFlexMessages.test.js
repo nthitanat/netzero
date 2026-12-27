@@ -41,7 +41,7 @@ describe('buildProductCarousel', () => {
     for (const [i, bubble] of msg.contents.contents.entries()) {
       const action = bubble.footer.contents[0].action;
       expect(action.type).toBe('uri');
-      expect(action.label).toBe('Reserve');
+      expect(action.label).toBe('จอง');
       expect(action.uri).toBe(`${LIFF}#/liff/reserve?ticket=ticket-${i + 1}`);
     }
     const json = JSON.stringify(msg);
@@ -76,11 +76,11 @@ describe('buildProductCarousel', () => {
     );
     const [requested, priced] = msg.contents.contents;
     const text = JSON.stringify(requested.body);
-    expect(text).toContain('Price on request');
+    expect(text).toContain('สอบถามราคา');
     expect(text).not.toContain('฿');
     expect(requested).not.toHaveProperty('footer');
     expect(ticketForSpy).not.toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
-    expect(priced.footer.contents[0].action.label).toBe('Reserve');
+    expect(priced.footer.contents[0].action.label).toBe('จอง');
   });
 
   test('hero is omitted without a public https image', () => {
@@ -124,7 +124,7 @@ describe('buildProductCarousel', () => {
       expect(msg.altText).not.toMatch(/[\ud800-\udbff]…$/);
     }
     const short = buildProductCarousel([product(1)], { liffBase: LIFF, ticketFor });
-    expect(short.altText).toBe('Products: Product 1');
+    expect(short.altText).toBe('สินค้า: Product 1');
   });
 
   test('a product without a ticket gets no Reserve button; no products gives null', () => {
@@ -135,6 +135,25 @@ describe('buildProductCarousel', () => {
 });
 
 describe('other builders', () => {
+  test('stock and reservation status are shown in Thai', () => {
+    const cards = buildProductCarousel([product(3), product(4, { stockQuantity: 0 })], {
+      liffBase: LIFF,
+      ticketFor
+    });
+    const [inStock, soldOut] = cards.contents.contents.map((b) => JSON.stringify(b.body));
+    expect(inStock).toContain('คงเหลือ 3');
+    expect(soldOut).toContain('สินค้าหมด');
+    const rows = ['pending', 'confirmed', 'cancelled', 'other'].map((status) => ({
+      productName: 'Rice',
+      quantity: 1,
+      status
+    }));
+    const list = JSON.stringify(buildReservationList(rows, { liffBase: LIFF }));
+    for (const word of ['รอยืนยัน', 'ยืนยันแล้ว', 'ยกเลิกแล้ว', 'other']) {
+      expect(list).toContain(`(${word})`);
+    }
+  });
+
   test('reservation list links to the reservations page', () => {
     const msg = buildReservationList(
       [{ id: 1, productName: 'Rice', quantity: 2, status: 'pending' }],
@@ -142,13 +161,21 @@ describe('other builders', () => {
     );
     expect(msg.type).toBe('flex');
     const json = JSON.stringify(msg);
-    expect(json).toContain('Rice');
+    expect(json).toContain('Rice x 2 (รอยืนยัน)');
+    expect(msg.altText).toBe('รายการจองของคุณ');
+    expect(msg.contents.footer.contents[0].action.label).toBe('จัดการการจอง');
     expect(json).toContain(`${LIFF}#/liff/reservations`);
-    expect(buildReservationList([], { liffBase: LIFF }).type).toBe('text');
+    expect(buildReservationList([], { liffBase: LIFF })).toEqual({
+      type: 'text',
+      text: 'คุณยังไม่มีรายการจองค่ะ'
+    });
   });
 
   test('link button opens the link page', () => {
-    const json = JSON.stringify(buildLinkButton({ liffBase: LIFF }));
+    const msg = buildLinkButton({ liffBase: LIFF });
+    expect(msg.contents.footer.contents[0].action.label).toBe('เชื่อมต่อบัญชี');
+    const json = JSON.stringify(msg);
+    expect(json).not.toMatch(/NetZero|ASEM/);
     expect(json).toContain(`${LIFF}#/liff/link`);
   });
 
@@ -160,7 +187,9 @@ describe('other builders', () => {
     });
     const json = JSON.stringify(msg);
     expect(json).toContain(`${LIFF}#/liff/undo?change=abc_-123`);
-    expect(json).toContain('s***@x.com');
+    expect(json).toContain('LINE ของคุณเชื่อมต่อกับบัญชี s***@x.com แล้วค่ะ');
+    expect(json).not.toContain('NetZero');
+    expect(msg.contents.footer.contents[0].action.label).toBe('ยกเลิกการเชื่อมต่อ');
   });
 
   test('mention line is a textV2 message with the user substitution', () => {

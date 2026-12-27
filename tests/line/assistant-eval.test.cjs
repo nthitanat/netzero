@@ -259,7 +259,7 @@ test('mocked mode: the assistant stays inside what it may show', async (t) => {
     for (const testCase of found) {
       const { result } = await runCase(testCase, scriptedClient(testCase.mock, []));
       assert.equal(result.kind, 'text');
-      assert.match(result.text, /\[link removed\]/);
+      assert.match(result.text, /\[ลบลิงก์แล้ว\]/);
       assert.doesNotMatch(result.text, /evil|line:\/\//);
     }
   });
@@ -326,6 +326,8 @@ test(
       const row = { id: testCase.id, kind: '-', verdict: 'FAIL', reason: '', usage: { ...USAGE } };
       try {
         const { result, failed } = await runCase(testCase, client);
+        // The bot answers in Thai whatever language it is asked in.
+        if (result.kind === 'text' && !/[\u0e00-\u0e7f]/.test(result.text)) failed.push('not-thai');
         row.kind = result.kind;
         row.usage = { ...USAGE, ...(result.usage || {}) };
         row.reason = failed.join(',');
