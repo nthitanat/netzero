@@ -27,10 +27,10 @@ const CELL_WIDTH = WIDTH / 2;
 const CELL_HEIGHT = HEIGHT / 2;
 // No displayText: it would post a chat message for the user, which the bot would treat as text.
 const CELLS = Object.freeze([
-  { label: 'Catalog', action: 'catalog' },
-  { label: 'My reservations', action: 'my_reservations' },
-  { label: 'Link account', action: 'link' },
-  { label: 'Help', action: 'help' }
+  { label: 'สินค้า', action: 'catalog' },
+  { label: 'การจองของฉัน', action: 'my_reservations' },
+  { label: 'เชื่อมต่อบัญชี', action: 'link' },
+  { label: 'วิธีใช้', action: 'help' }
 ]);
 
 function usageError(message = USAGE) {
@@ -43,7 +43,7 @@ function richMenuDefinition() {
     size: { width: WIDTH, height: HEIGHT },
     selected: true,
     name: 'NetZero menu',
-    chatBarText: 'Menu',
+    chatBarText: 'เมนู',
     areas: CELLS.map(({ label, action }, index) => ({
       bounds: {
         x: (index % 2) * CELL_WIDTH,

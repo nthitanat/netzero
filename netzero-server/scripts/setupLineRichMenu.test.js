@@ -46,6 +46,13 @@ test('the menu is 2x2 with the four postbacks and no displayText', () => {
     'action=link',
     'action=help'
   ]);
+  expect(menu.chatBarText).toBe('เมนู');
+  expect(menu.areas.map((area) => area.action.label)).toEqual([
+    'สินค้า',
+    'การจองของฉัน',
+    'เชื่อมต่อบัญชี',
+    'วิธีใช้'
+  ]);
   expect(menu.areas.map((area) => [area.bounds.x, area.bounds.y])).toEqual([
     [0, 0],
     [1250, 0],

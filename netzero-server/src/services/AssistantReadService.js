@@ -22,7 +22,7 @@ function money(value) {
 
 function communityName(community) {
   if (!community || typeof community !== 'object') return undefined;
-  const name = [community.nameEn, community.nameTh].find((v) => typeof v === 'string' && v.trim());
+  const name = [community.nameTh, community.nameEn].find((v) => typeof v === 'string' && v.trim());
   return name ? name.trim() : undefined;
 }
 
@@ -52,7 +52,7 @@ function createAssistantReadService({
   }
 
   // The product shape the Flex builders read. The Product model now has a Thai unit (`unitTh`),
-  // but the assistant replies in English and shows no unit, so none is given. A price-on-request
+  // but the assistant shows no unit, so none is given. A price-on-request
   // product is stored at price 0; the card carries `priceOnRequest` and no price instead.
   function toCard(product) {
     const onRequest = product.priceOnRequest === true;

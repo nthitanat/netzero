@@ -9,6 +9,11 @@ const NAME_MAX = 40;
 const ALT_TEXT_MAX = 400;
 const IMAGE_URL_MAX = 2000;
 const RESERVATION_ROWS_MAX = 10;
+const STATUS_TEXT = Object.freeze({
+  pending: 'รอยืนยัน',
+  confirmed: 'ยืนยันแล้ว',
+  cancelled: 'ยกเลิกแล้ว'
+});
 
 function liffUri(liffBase, hashRoute) {
   if (typeof liffBase !== 'string' || !/^https:\/\//.test(liffBase)) {
@@ -51,7 +56,7 @@ function footerWith(button) {
 function communityName(product) {
   const community = product.community;
   if (typeof community === 'string') return community;
-  return community?.nameEn || community?.nameTh || '';
+  return community?.nameTh || community?.nameEn || '';
 }
 
 function productBubble(product, { liffBase, ticketFor }) {
@@ -62,8 +67,8 @@ function productBubble(product, { liffBase, ticketFor }) {
   const onRequest = product.priceOnRequest === true;
   const body = [
     textBlock(name, { weight: 'bold', size: 'md' }),
-    textBlock(onRequest ? 'Price on request' : `฿${product.price}${unit}`, { size: 'sm' }),
-    textBlock(stock > 0 ? `In stock: ${stock}` : 'Out of stock', { size: 'sm', color: '#666666' })
+    textBlock(onRequest ? 'สอบถามราคา' : `฿${product.price}${unit}`, { size: 'sm' }),
+    textBlock(stock > 0 ? `คงเหลือ ${stock}` : 'สินค้าหมด', { size: 'sm', color: '#666666' })
   ];
   if (community) body.push(textBlock(community, { size: 'xs', color: '#666666' }));
 
@@ -84,7 +89,7 @@ function productBubble(product, { liffBase, ticketFor }) {
   const ticketId = onRequest ? null : ticketFor(product);
   if (ticketId) {
     const uri = liffUri(liffBase, `reserve?ticket=${encodeURIComponent(ticketId)}`);
-    bubble.footer = footerWith(uriButton('Reserve', uri));
+    bubble.footer = footerWith(uriButton('จอง', uri));
   }
   return { bubble, name };
 }
@@ -98,7 +103,7 @@ function buildProductCarousel(products, { liffBase, ticketFor, max = SEARCH_CAP 
   const built = shown.map((product) => productBubble(product, { liffBase, ticketFor }));
   return {
     type: 'flex',
-    altText: capUnits(`Products: ${built.map((item) => item.name).join(', ')}`, ALT_TEXT_MAX),
+    altText: capUnits(`สินค้า: ${built.map((item) => item.name).join(', ')}`, ALT_TEXT_MAX),
     contents: { type: 'carousel', contents: built.map((item) => item.bubble) }
   };
 }
@@ -117,37 +122,39 @@ function singleBubbleMessage(altText, body, button) {
 
 function buildReservationList(reservations, { liffBase } = {}) {
   const rows = (Array.isArray(reservations) ? reservations : []).slice(0, RESERVATION_ROWS_MAX);
-  if (!rows.length) return { type: 'text', text: 'You have no reservations yet.' };
-  const body = [textBlock('Your reservations', { weight: 'bold', size: 'md' })];
+  if (!rows.length) return { type: 'text', text: 'คุณยังไม่มีรายการจองค่ะ' };
+  const body = [textBlock('รายการจองของคุณ', { weight: 'bold', size: 'md' })];
   for (const row of rows) {
     const name = capText(row.productName ?? row.title ?? row.name ?? '', NAME_MAX);
-    const status = row.status ? ` (${capText(String(row.status), NAME_MAX)})` : '';
+    const status = row.status
+      ? ` (${capText(STATUS_TEXT[row.status] || String(row.status), NAME_MAX)})`
+      : '';
     body.push(textBlock(`${name} x ${row.quantity}${status}`, { size: 'sm' }));
   }
   return singleBubbleMessage(
-    'Your reservations',
+    'รายการจองของคุณ',
     body,
-    uriButton('Manage', liffUri(liffBase, 'reservations'))
+    uriButton('จัดการการจอง', liffUri(liffBase, 'reservations'))
   );
 }
 
 function buildLinkButton({ liffBase } = {}) {
   return singleBubbleMessage(
-    'Connect your NetZero account',
-    [textBlock('Already have a NetZero or ASEM account? Connect it to this LINE.', { size: 'sm' })],
-    uriButton('Connect account', liffUri(liffBase, 'link'))
+    'เชื่อมต่อบัญชี',
+    [textBlock('มีบัญชีอยู่แล้วใช่ไหมคะ เชื่อมต่อกับ LINE นี้ได้เลยค่ะ', { size: 'sm' })],
+    uriButton('เชื่อมต่อบัญชี', liffUri(liffBase, 'link'))
   );
 }
 
 function buildUndoNotice({ liffBase, undoId, maskedAccount } = {}) {
   const account = capText(String(maskedAccount ?? ''), NAME_MAX);
   return singleBubbleMessage(
-    'Your LINE was connected. Not you? Tap Undo.',
+    'LINE ของคุณเชื่อมต่อบัญชีแล้วค่ะ ไม่ใช่คุณใช่ไหมคะ กด "ยกเลิกการเชื่อมต่อ"',
     [
-      textBlock(`Your LINE was connected to the NetZero account ${account}.`, { size: 'sm' }),
-      textBlock('Not you? Tap Undo.', { size: 'sm', weight: 'bold' })
+      textBlock(`LINE ของคุณเชื่อมต่อกับบัญชี ${account} แล้วค่ะ`, { size: 'sm' }),
+      textBlock('ไม่ใช่คุณใช่ไหมคะ กด "ยกเลิกการเชื่อมต่อ"', { size: 'sm', weight: 'bold' })
     ],
-    uriButton('Undo', liffUri(liffBase, `undo?change=${encodeURIComponent(undoId)}`))
+    uriButton('ยกเลิกการเชื่อมต่อ', liffUri(liffBase, `undo?change=${encodeURIComponent(undoId)}`))
   );
 }
 

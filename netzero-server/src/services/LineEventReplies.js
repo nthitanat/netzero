@@ -11,11 +11,11 @@ const SEARCH_MAX = 5;
 const CATALOG_MAX = 10;
 const TEXT = Object.freeze({
   ...CODE_TEXT,
-  busy: 'The assistant is busy right now. Please try again.',
-  stillAnswering: 'Still answering your last message.',
-  wait: 'Please wait a few minutes before asking again.',
-  textOnly: 'I can read text messages only.',
-  empty: 'Ask me about NetZero products.'
+  busy: 'ขณะนี้ระบบไม่ว่าง กรุณาลองใหม่อีกครั้งค่ะ',
+  stillAnswering: 'กำลังตอบข้อความก่อนหน้าอยู่ค่ะ',
+  wait: 'กรุณารอสักครู่แล้วค่อยสอบถามใหม่นะคะ',
+  textOnly: 'อ่านได้เฉพาะข้อความตัวอักษรค่ะ',
+  empty: 'สอบถามเรื่องสินค้าได้เลยค่ะ'
 });
 
 const toMessage = (message) =>

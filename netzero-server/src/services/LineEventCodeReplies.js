@@ -11,20 +11,20 @@ const { safeCode } = require('./LineEventRunner');
 const CATALOG_MAX = 10;
 const MAX_QUANTITY = 99;
 const USER_ID = /^U[0-9a-f]{32}$/;
+// Customer-facing texts are Thai only and do not name the brand (user ruling 2026-12-27).
 const TEXT = Object.freeze({
-  products: 'Here are some products.',
-  unsupported: 'Sorry, I could not show that. Please try again.',
-  noProducts: 'There are no products to show right now.',
-  unavailable: "That product isn't available to reserve.",
-  priceOnRequest: "This product's price is on request. Please contact the seller.",
-  reserve: 'Tap Reserve to review your order. The button works for you only.',
+  products: 'สินค้าที่แนะนำค่ะ',
+  unsupported: 'ขออภัยค่ะ แสดงข้อมูลไม่ได้ กรุณาลองใหม่อีกครั้ง',
+  noProducts: 'ขณะนี้ยังไม่มีสินค้าค่ะ',
+  unavailable: 'สินค้านี้ไม่เปิดให้จองค่ะ',
+  priceOnRequest: 'สินค้านี้ต้องสอบถามราคา กรุณาติดต่อผู้ขายค่ะ',
+  reserve: 'กด "จอง" เพื่อตรวจสอบรายการค่ะ ปุ่มนี้ใช้ได้เฉพาะคุณเท่านั้น',
   welcome:
-    'Welcome to NetZero! Ask me about our products, or use the menu below. ' +
-    'Your messages are processed by an AI service, so please do not send passwords or ' +
-    'other private details.',
+    'ยินดีต้อนรับค่ะ สอบถามเรื่องสินค้าได้เลย หรือเลือกจากเมนูด้านล่าง ' +
+    'ข้อความของคุณจะถูกประมวลผลด้วยระบบ AI กรุณาอย่าส่งรหัสผ่านหรือข้อมูลส่วนตัวอื่น ๆ นะคะ',
   help:
-    'Ask me about NetZero products, in Thai or English. In a private chat just type. ' +
-    'In a group, tag me or use Reply on my message, so I know you are talking to me.'
+    'สอบถามเรื่องสินค้าได้เลยค่ะ ในแชตส่วนตัวพิมพ์ข้อความได้ทันที ' +
+    'ส่วนในกลุ่ม กรุณาแท็กบอตหรือกดตอบกลับข้อความของบอตนะคะ'
 });
 
 const isPositiveInteger = (value) => Number.isSafeInteger(value) && value > 0;

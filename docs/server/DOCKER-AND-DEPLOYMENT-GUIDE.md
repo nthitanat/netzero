@@ -343,7 +343,7 @@ The API pins its OpenAI client to `api.openai.com` and turns its logging off. Do
 
 **LINE console.** Messaging API channel: webhook URL `https://<site>/netzero-api/api/v1/line/webhook`, "Use webhook" on, auto-reply and greeting messages off; Verify should answer 200. LINE Login channel: one LIFF app with endpoint `NETZERO_LIFF_APP_URL`, scopes `openid`, `profile` and `chat_message.write`. Both channels under one provider.
 
-**Rich menu.** Once per menu: `node scripts/setupLineRichMenu.js /absolute/path/to/line-channel-access-token <menu.png>` from `netzero-server` (2500×1686, at most 1 MB). It prints only ids.
+**Rich menu.** Once per menu: `node scripts/setupLineRichMenu.js /absolute/path/to/line-channel-access-token <menu.png>` from `netzero-server` (2500×1686, at most 1 MB). The current image is `scripts/assets/line-rich-menu-th.png`. It prints only ids.
 
 **LIFF pages and the proxy.** See [Remote deployment](#remote-deployment): the `/netzero/liff/` location needs the strict content security policy from the host nginx candidates. Check it with `curl -sI https://<site>/netzero/liff/` before turning the feature on.
 

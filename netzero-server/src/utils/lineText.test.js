@@ -82,7 +82,7 @@ describe('stripLinks', () => {
       const out = stripLinks(`before ${bad} after`, allowed);
       expect(out).toContain('before');
       expect(out).toContain('after');
-      expect(out).toContain('[link removed]');
+      expect(out).toContain('[ลบลิงก์แล้ว]');
       expect(out).not.toMatch(/evil|alert|66812345678|ti\/p|AAAA|open\?x/);
     }
     // an allowed host written with a malformed scheme is still removed
@@ -91,15 +91,15 @@ describe('stripLinks', () => {
 
   test('bare domains LINE would auto-link are removed unless allowed', () => {
     expect(stripLinks('evil.com/pay', allowed)).not.toContain('evil.com');
-    expect(stripLinks('Pay at EVIL.com now', allowed)).toBe('Pay at [link removed] now');
-    expect(stripLinks('Pay at a.b.evil.co.th:8080/x?y=1.', allowed)).toBe('Pay at [link removed].');
-    expect(stripLinks('ติดต่อ evil.com ได้เลย', allowed)).toBe('ติดต่อ [link removed] ได้เลย');
-    expect(stripLinks('ติดต่อevil.com', allowed)).toBe('ติดต่อ[link removed]');
+    expect(stripLinks('Pay at EVIL.com now', allowed)).toBe('Pay at [ลบลิงก์แล้ว] now');
+    expect(stripLinks('Pay at a.b.evil.co.th:8080/x?y=1.', allowed)).toBe('Pay at [ลบลิงก์แล้ว].');
+    expect(stripLinks('ติดต่อ evil.com ได้เลย', allowed)).toBe('ติดต่อ [ลบลิงก์แล้ว] ได้เลย');
+    expect(stripLinks('ติดต่อevil.com', allowed)).toBe('ติดต่อ[ลบลิงก์แล้ว]');
     expect(stripLinks('mail x@evil.com', allowed)).not.toContain('evil.com');
     expect(stripLinks('netzero.example/p/1 and NetZero.Example', allowed)).toBe(
       'netzero.example/p/1 and NetZero.Example'
     );
-    expect(stripLinks('x.netzero.example', allowed)).toBe('[link removed]');
+    expect(stripLinks('x.netzero.example', allowed)).toBe('[ลบลิงก์แล้ว]');
   });
 
   test('ordinary text is not mangled', () => {

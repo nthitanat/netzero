@@ -89,8 +89,8 @@ describe('AssistantReadService', () => {
         name: 'Brown rice',
         price: 120,
         stockQuantity: 8,
-        communityName: 'Ban Rak',
-        community: 'Ban Rak',
+        communityName: 'บ้านรัก',
+        community: 'บ้านรัก',
         imageUrl: BASE + '/products/4/thumbnail?v=3'
       }
     ]);

@@ -9,13 +9,14 @@ const MAX_TURNS = 3;
 const HISTORY_MAX = 6;
 const REPLY_CHARS = 1000;
 const NAME_CHARS = 40;
-const FALLBACK = 'Sorry, I could not do that. Please try again.';
-const EMPTY_REPLY = 'Sorry, I could not answer that. Please ask again.';
+const FALLBACK = 'ขออภัยค่ะ ทำรายการนี้ไม่ได้ กรุณาลองใหม่อีกครั้ง';
+const EMPTY_REPLY = 'ขออภัยค่ะ ตอบคำถามนี้ไม่ได้ กรุณาถามใหม่อีกครั้ง';
 
 const BASE_INSTRUCTIONS = [
-  'You are the NetZero product assistant in LINE. You help people find NetZero community',
-  'market products and reserve them.',
-  "Reply in the user's language (Thai or English). Keep replies short, plain text, no links.",
+  'You are a product assistant in LINE. You help people find community market products and',
+  'reserve them.',
+  'Always reply in polite Thai (ending with ค่ะ), even if the user writes in another language.',
+  'Keep replies short, plain text, no links.',
   'Use search_products to show products, get_product for details of one product, and',
   'open_reservation when the user wants to reserve a product (quantity 1 to 99).',
   'If a request is vague or matches several kinds of product, ask one short follow-up question',
