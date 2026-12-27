@@ -4,7 +4,7 @@
 
 - LINE bot messages, cards, menu and AI replies are Thai only: released to production on 2026-12-27 (API `bfa5478`), with the bot's first rich menu. The LIFF order pages are still English. [Result](code-changes/2026-12-27-line-bot-thai.md).
 
-- LINE buyer contact details are built and tested on branch `line-buyer-contact` (2026-12-27), not merged or released: optional phone number, address and LINE ID for LINE-only buyers, shown to sellers. Needs a schema upgrade before the API. [Result](code-changes/2026-12-27-line-buyer-contact-details.md).
+- LINE buyer contact details, released to production 2026-12-27 (NetZero `b83b6d6`, Glocal `79a3808`): optional phone number, address and LINE ID for LINE-only buyers, shown to sellers. The schema upgrade must be applied before the API. [Result](code-changes/2026-12-27-line-buyer-contact-details.md).
 
 - One source for product facts, released to production on 2026-12-22 (NetZero `aec51d1`, Glocal `fb447f7`): products hold the facts, Thai text and one of 7 category codes; listings hold the English copy, published and pinned (admin only). The six old listing columns are dropped, and the data matches the backup. [Canonical result](code-changes/2026-12-18-product-single-source.md).
 

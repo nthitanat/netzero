@@ -1,6 +1,6 @@
 # LINE buyer contact details
 
-**Date:** 2026-12-27. **Status:** built and tested on branch `line-buyer-contact` (NetZero and Glocal). Not merged, not released.
+**Date:** 2026-12-27. **Status:** released to production 2026-12-27 (NetZero `b83b6d6`, Glocal `79a3808`).
 **Plan:** [LINE buyer contact details](../../implementation-plans/2026-12-27-line-buyer-contact-details-implementation.md). This is the canonical record for both repositories.
 
 ## What changed
@@ -35,7 +35,14 @@
 - Server Jest in CI mode, MySQL suites (schema, accounts, connect and undo, reservations, pipeline), API conventions and route inventory: passed.
 - Client Jest and production build, including the inline-script check: passed.
 - Glocal `npm test` and type check: passed; 16 tests that need a separate MySQL fixture were skipped, as before this change.
-- **Not verified:** a browser or phone walk-through, and the upgrade on `netzero_dev` or production. Docker was not running.
+- **Not verified:** a browser or phone walk-through with a real LINE account, and the upgrade on `netzero_dev`, which the API needs before it starts there.
+
+## Production release, 2026-12-27
+
+- **Database:** backup restored into a separate MySQL 8.4.5 with matching row counts in all 52 tables, and the upgrade rehearsed there twice. Applied to production before the API; every row count unchanged.
+- **NetZero:** `b83b6d6`, API and client together through the Jenkins runner (`deploy-all`).
+- **Glocal:** `79a3808`, promoted from loopback port 5095 to 5096. Rollback and previous assets: 5095.
+- **Checked live:** public pages, health, LIFF page policy, the new LIFF text in the published files, refusal of a bad LINE token and a bad LINE ID, seller and admin sign-in, `contactLineId` in link status, and `lineName` and `lineContactId` on reservation reads. All Glocal promotion checks passed.
 
 ## Release order
 

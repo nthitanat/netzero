@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** approved by the user 2026-12-27; native execution on branch `line-buyer-contact`.
+**Status:** approved by the user and released to production 2026-12-27 (NetZero `b83b6d6`, Glocal `79a3808`). The release also added `line_link_changes.copied_contact_fields`; the [result](../architecture-logs/code-changes/2026-12-27-line-buyer-contact-details.md) describes what shipped.
 
 **Goal:** A person with neither a NetZero nor an ASEM account can buy through LINE, optionally leave a phone number, address and LINE ID, and the seller sees who ordered and how to reach them.
 

@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-18 Asia/Bangkok
 
-- LIFF contact fields and "Continue with LINE only" are built and tested on branch `line-buyer-contact` (2026-12-27), not merged or released. [Canonical server-owned result](../../server/architecture-logs/code-changes/2026-12-27-line-buyer-contact-details.md).
+- LIFF contact fields and "Continue with LINE only" and the connect link on My reservations: released to production 2026-12-27 (NetZero `b83b6d6`, Glocal `79a3808`). [Canonical server-owned result](../../server/architecture-logs/code-changes/2026-12-27-line-buyer-contact-details.md).
 
 - LIFF order pages under `/liff/` (in-memory session, no inline script) and the website's LINE link section are merged to `main` on 2026-12-18, not released. [Canonical server-owned result](../../server/architecture-logs/code-changes/2026-12-18-line-assistant-phase1.md).
 
