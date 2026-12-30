@@ -1,7 +1,8 @@
 # NetZero client implementation plans
 
-**Updated:** 2026-12-18 Asia/Bangkok
+**Updated:** 2026-12-30 Asia/Bangkok
 
+- LINE LIFF redesign: [design](2026-12-30-liff-redesign-design.md), [plan](2026-12-30-liff-redesign-implementation.md). In progress on branch `liff-redesign`; not released.
 - [LINE buyer contact details](../../server/implementation-plans/2026-12-27-line-buyer-contact-details-implementation.md) — released to production 2026-12-27 (NetZero `b83b6d6`, Glocal `79a3808`) (canonical cross-stack plan): optional phone, address and LINE ID for LINE-only buyers, shown to sellers.
 - Client part of the server-owned [LINE and web product assistant design](../../server/implementation-plans/2026-12-17-line-and-web-product-assistant-design.md): Phase 1 LIFF pages under `/liff/` (Reserve, My reservations, connect and undo) and the website's LINE link section are Tasks 20–24 of the server-owned [Phase 1 plan](../../server/implementation-plans/2026-12-18-line-assistant-phase1-implementation.md). Built and merged to `main` on 2026-12-18, not released. [Canonical server-owned result](../../server/architecture-logs/code-changes/2026-12-18-line-assistant-phase1.md). Phase 2 chat panel not started.
 - Community page editing (text, images, timeline, videos, links) and member profiles without accounts: [client plan](2026-12-17-community-profiles-client-implementation.md), [server-owned design](../../server/implementation-plans/2026-12-17-community-profiles-and-glocal-netzero-only-design.md). In progress.
