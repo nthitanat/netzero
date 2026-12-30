@@ -1,14 +1,12 @@
 @import "src/liff/styles/liff";
 
-// Under the connect banner the shell sets --liff-min-height, because the shell fills the phone.
 .Screen {
   display: flex;
   flex: 1 0 auto;
   flex-direction: column;
   width: 100%;
   max-width: 480px;
-  min-height: var(--liff-min-height, 100vh);
-  min-height: var(--liff-min-height, 100dvh);
+  @include liff-full-height;
   margin: 0 auto;
   background: var(--white);
   @include text-color-palette("text-primary");

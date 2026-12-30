@@ -7,8 +7,7 @@
   justify-content: center;
   width: 100%;
   max-width: 480px;
-  min-height: var(--liff-min-height, 100vh);
-  min-height: var(--liff-min-height, 100dvh);
+  @include liff-full-height;
   margin: 0 auto;
   padding: 24px $liff-gutter 48px;
   background: var(--white);
@@ -22,6 +21,7 @@
   justify-content: center;
   width: 64px;
   height: 64px;
+  overflow: hidden;
   margin: 0 auto 20px;
   border-radius: 50%;
 }

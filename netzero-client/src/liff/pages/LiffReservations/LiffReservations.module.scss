@@ -1,13 +1,16 @@
 @import "src/liff/styles/liff";
 
-.Notice {
-  display: grid;
-  gap: 12px;
-  margin-top: 16px;
-  padding: 14px 16px;
-  border-radius: $liff-radius;
-  @include bg-color-palette("error-light");
+.Alert {
   @include liff-error;
+}
+
+// Read out by screen readers only; everyone else sees the row change.
+.Announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .List {

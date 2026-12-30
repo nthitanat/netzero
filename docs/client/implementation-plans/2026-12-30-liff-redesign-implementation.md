@@ -27,9 +27,9 @@
 
 ## Tasks
 
-- [ ] **Task 1: Text and shared pieces.** `liffMessages.js` in Thai with `serverText(error)`; `components/` LiffScreen, LiffMessage, LiffButton, LiffLoading, LiffField, ConfirmSheet. Test: `liffMessages.test.js`.
-- [ ] **Task 2: First visit.** `components/AccountChoice`, `components/ContactForm`, `components/SignInGate`, `components/ConnectBanner`. Test: `SignInGate.test.js`, `ConnectBanner.test.js`.
-- [ ] **Task 3: Reserve.** `pages/LiffReserve/`. Test: `LiffReserve.test.js`.
-- [ ] **Task 4: My reservations.** `pages/LiffReservations/`. Test: `LiffReservations.test.js`.
-- [ ] **Task 5: Connect, ASEM return and undo.** `pages/LiffLink/`, `pages/LiffAsemComplete/`, `pages/LiffUndo/`. Tests beside them.
-- [ ] **Task 6: Checks and record.** Full client tests, production build, inline-script check, `tests/architecture/liffDelivery.test.cjs`, every screen at 375px and 320px, architecture record and indexes.
+- [x] **Task 1: Text and shared pieces.** `liffMessages.js` in Thai with `serverText(error)`; `components/` LiffScreen, LiffMessage, LiffButton, LiffLoading, LiffField, ConfirmSheet. Test: `liffMessages.test.js`.
+- [x] **Task 2: First visit.** `components/AccountChoice`, `components/ContactForm`, `components/SignInGate`, `components/ConnectBanner`. Test: `SignInGate.test.js`, `ConnectBanner.test.js`.
+- [x] **Task 3: Reserve.** `pages/LiffReserve/`. Test: `LiffReserve.test.js`.
+- [x] **Task 4: My reservations.** `pages/LiffReservations/`. Test: `LiffReservations.test.js`.
+- [x] **Task 5: Connect, ASEM return and undo.** `pages/LiffLink/`, `pages/LiffAsemComplete/`, `pages/LiffUndo/`. Tests beside them.
+- [x] **Task 6: Checks and record.** Full client tests, production build, inline-script check, `tests/architecture/liffDelivery.test.cjs`, every screen at 375px and 320px, architecture record and indexes.

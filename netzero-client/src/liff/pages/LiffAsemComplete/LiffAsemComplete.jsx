@@ -19,14 +19,21 @@ export default function LiffAsemComplete() {
   const moves = useWhatMoves();
   const state = useLiffAsemComplete();
 
+  const linkPage = state.next ? '/liff/link?next=' + encodeURIComponent(state.next) : '/liff/link';
+
   if (state.phase === 'completing') return <LiffLoading>กำลังเข้าสู่ระบบ ASEMLLLHUB…</LiffLoading>;
   if (state.phase === 'failed') {
     const isInLine = sdk.isInClient();
     return <LiffMessage tone="error" role="alert" testId="liff-asem-failed" message={isInLine ? ASEM_OPEN_IN_BROWSER : ASEM_START_AGAIN}
       actions={isInLine
-        ? <LiffButton onClick={() => sdk.openInBrowser(liffPageUrl('#/liff/link'))}>เปิดในเบราว์เซอร์</LiffButton>
-        : <LiffButton to="/liff/link" replace>เริ่มใหม่</LiffButton>} />;
+        ? (
+          <>
+            <LiffButton onClick={() => sdk.openInBrowser(liffPageUrl('#' + linkPage))}>เปิดในเบราว์เซอร์</LiffButton>
+            <LiffButton variant="text" to={linkPage} replace>เลือกวิธีอื่น</LiffButton>
+          </>
+        )
+        : <LiffButton to={linkPage} replace>เริ่มใหม่</LiffButton>} />;
   }
   return <ConnectSteps pair={state.pair} moves={moves} next={state.next}
-    onCancel={() => navigate(state.next ? '/liff/link?next=' + encodeURIComponent(state.next) : '/liff/link', { replace: true })} />;
+    onCancel={() => navigate(linkPage, { replace: true })} />;
 }

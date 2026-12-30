@@ -20,6 +20,18 @@ export default function useSignInGate() {
     return () => { live = false; };
   }, [signInWithLine]);
 
+  // The ASEM sign-in leaves the page with its choices disabled. A browser that kept the page shows it
+  // again as it was, so the choices are opened again.
+  useEffect(() => {
+    const onPageShow = event => {
+      if (!event.persisted) return;
+      inFlight.current = false;
+      setState(current => (current.phase === 'needs-account' ? { phase: 'needs-account' } : current));
+    };
+    window.addEventListener('pageshow', onPageShow);
+    return () => window.removeEventListener('pageshow', onPageShow);
+  }, []);
+
   const once = work => async (...args) => {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -29,7 +41,12 @@ export default function useSignInGate() {
   const handleCreate = once(async () => {
     setState({ phase: 'needs-account', busy: true });
     try {
-      await createLineAccount();
+      try {
+        await createLineAccount();
+      } catch (error) {
+        // The account exists already: an earlier press worked but its answer was lost.
+        if (codeOf(error) !== 'CONFLICT' || (await signInWithLine()).status !== 'signed-in') throw error;
+      }
       setState({ phase: 'details' });
     } catch (error) {
       // After a 429 or a refusal the choices go away: pressing again cannot help.

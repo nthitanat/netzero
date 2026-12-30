@@ -71,7 +71,9 @@
   border: 1px solid $liff-line;
   border-radius: $liff-radius;
 
+  // Plain characters, not icon-font words: they must be right even before the font loads.
   button {
+    @include font-size-palette("headline-4");
     @include text-color-palette("primary-color-2");
     width: 48px;
     min-height: 48px;
@@ -83,8 +85,8 @@
     }
 
     &:focus-visible {
-      @include bg-color-palette("success-light");
-      outline: none;
+      outline: 2px solid var(--primary-color-2);
+      outline-offset: -4px;
     }
   }
 
@@ -101,8 +103,8 @@
     appearance: textfield;
 
     &:focus-visible {
-      @include bg-color-palette("success-light");
-      outline: none;
+      outline: 2px solid var(--primary-color-2);
+      outline-offset: -4px;
     }
 
     &::-webkit-outer-spin-button,
@@ -159,7 +161,7 @@
   }
 
   input:focus-visible + span {
-    outline: 3px solid var(--primary-color-4);
+    outline: 3px solid var(--primary-color-2);
     outline-offset: 2px;
   }
 }

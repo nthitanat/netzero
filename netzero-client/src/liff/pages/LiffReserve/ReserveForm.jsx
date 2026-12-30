@@ -1,5 +1,4 @@
 import React from 'react';
-import GoogleIcon from '../../../components/common/GoogleIcon/GoogleIcon';
 import ContactForm from '../../components/ContactForm/ContactForm';
 import LiffButton from '../../components/LiffButton/LiffButton';
 import LiffField from '../../components/LiffField/LiffField';
@@ -79,12 +78,12 @@ export default function ReserveForm({ ticketId, ticket }) {
             <label htmlFor="liff-quantity" className={styles.Heading}>จำนวน</label>
             <div className={styles.Stepper}>
               <button type="button" aria-label="ลดจำนวน" disabled={!(quantity > 1)} onClick={() => reserve.handleStep(-1)}>
-                <span aria-hidden="true"><GoogleIcon iconType="remove" size="small" /></span>
+                <span aria-hidden="true">−</span>
               </button>
               <input id="liff-quantity" type="number" inputMode="numeric" min="1" max={max} value={form.quantity}
                 onChange={event => reserve.handleQuantity(event.target.value)} />
               <button type="button" aria-label="เพิ่มจำนวน" disabled={quantity >= max} onClick={() => reserve.handleStep(1)}>
-                <span aria-hidden="true"><GoogleIcon iconType="add" size="small" /></span>
+                <span aria-hidden="true">+</span>
               </button>
             </div>
           </div>

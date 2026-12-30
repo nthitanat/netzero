@@ -127,3 +127,23 @@ test('the ASEMLLLHUB choice is hidden while that sign-in is switched off', async
   await screen.findByRole('button', { name: CREATE });
   expect(screen.queryByRole('button', { name: /ASEMLLLHUB/ })).toBeNull();
 });
+
+test('coming back from ASEMLLLHUB to a page the browser kept lets the person choose again', async () => {
+  const deps = newPerson();
+  renderGate(deps);
+  await press('เป็นสมาชิก ASEMLLLHUB อยู่แล้ว');
+  expect(screen.getByRole('button', { name: CREATE })).toBeDisabled();
+  fireEvent(window, Object.assign(new Event('pageshow'), { persisted: true }));
+  await waitFor(() => expect(screen.getByRole('button', { name: CREATE })).toBeEnabled());
+});
+
+test('when the account was created but the answer was lost, pressing again signs in and asks for the details', async () => {
+  const signInWithLine = jest.fn().mockResolvedValueOnce({ status: 'needs-account' }).mockResolvedValue({ status: 'signed-in' });
+  const createLineAccount = jest.fn().mockRejectedValueOnce(new Error('timeout'))
+    .mockRejectedValue(failure(409, 'CONFLICT', 'This LINE account already has a NetZero account'));
+  renderGate(newPerson({ signInWithLine, createLineAccount }));
+  await press(CREATE);
+  await screen.findByRole('alert');
+  await press(CREATE);
+  expect(await screen.findByLabelText('ที่อยู่จัดส่ง (ไม่บังคับ)')).toBeInTheDocument();
+});

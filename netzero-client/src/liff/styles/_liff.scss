@@ -9,6 +9,16 @@ $liff-panel: #f5f8f5;
 $liff-radius: 12px;
 $liff-gutter: 20px;
 
+// A page fills the phone, except under the connect banner, where the shell fills it and sets
+// --liff-min-height to 0.
+@mixin liff-full-height {
+  min-height: var(--liff-min-height, 100vh);
+
+  @supports (min-height: 100dvh) {
+    min-height: var(--liff-min-height, 100dvh);
+  }
+}
+
 @mixin liff-title {
   @include font-size-palette("headline-4");
   @include text-color-palette("text-primary");
@@ -34,7 +44,7 @@ $liff-gutter: 20px;
 
 @mixin liff-focus {
   &:focus-visible {
-    outline: 3px solid var(--primary-color-4);
+    outline: 3px solid var(--primary-color-2);
     outline-offset: 2px;
   }
 }

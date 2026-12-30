@@ -44,7 +44,7 @@ export default function useLiffReservations() {
       const updated = await api.cancel(id);
       setList(current => ({ ...current, rows: current.rows.map(row => (row.reservation_id === id
         ? { ...row, ...(updated || {}), status: updated?.status || 'cancelled' } : row)) }));
-      setAction({});
+      setAction({ isCancelled: true });
     } catch (error) {
       setAction(cancelFailure(error));
     } finally {

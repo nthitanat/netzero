@@ -11,7 +11,8 @@ import { liffPageUrl } from './liffBase';
 // never written to IndexedDB, and the website's own ASEM key and fence are untouched.
 export const LIFF_ASEM_KEY = 'netzero:liff-asem';
 const TEN_MINUTES = 600000;
-const startAgain = () => new Error('Start ASEM sign-in again');
+// `next` goes with the failure, so the next try still returns to the page the person came from.
+const startAgain = next => Object.assign(new Error('Start ASEM sign-in again'), { next: safeNext(next) });
 
 export function createLiffAsem({ enabled = asemLoginEnabled, http = liffConnect.http,
   assign = url => window.location.assign(url), storage = () => window.sessionStorage } = {}) {
@@ -31,10 +32,10 @@ export function createLiffAsem({ enabled = asemLoginEnabled, http = liffConnect.
     try { pending = JSON.parse(storage().getItem(LIFF_ASEM_KEY) || 'null'); } catch { pending = null; }
     storage().removeItem(LIFF_ASEM_KEY);
     if (!enabled || !isRef(code) || !isRef(state) || !pending?.binding || pending.binding.state !== state ||
-      !(pending.expiresAt > Date.now())) throw startAgain();
+      !(pending.expiresAt > Date.now())) throw startAgain(pending?.next);
     const { binding, verifier, redirectUri, next } = pending;
     let pair;
-    try { pair = await exchangeCode({ http, code, verifier, redirectUri, binding }); } catch { throw startAgain(); }
+    try { pair = await exchangeCode({ http, code, verifier, redirectUri, binding }); } catch { throw startAgain(next); }
     return { pair, next: safeNext(next) };
   }
 

@@ -114,3 +114,13 @@ test('a double press on the confirmation sends one cancel', async () => {
   expect(await screen.findByText('ยกเลิกแล้ว')).toBeInTheDocument();
   expect(deps.api.cancel).toHaveBeenCalledTimes(1);
 });
+
+test('a failed cancel is explained in the bar at the bottom, in sight from any row', async () => {
+  const deps = makeDeps({ api: { myReservations: jest.fn(async () => [row(1, 'pending'), row(2, 'confirmed')]),
+    cancel: jest.fn().mockRejectedValue(networkFailure()) } });
+  renderList(deps);
+  fireEvent.click(await screen.findByRole('button', { name: CANCEL }));
+  confirmCancel();
+  const alert = await screen.findByRole('alert');
+  expect(screen.getByTestId('reservation-2').compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});

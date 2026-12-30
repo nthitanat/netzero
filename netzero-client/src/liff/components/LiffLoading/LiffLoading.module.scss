@@ -3,8 +3,7 @@
 .Container {
   width: 100%;
   max-width: 480px;
-  min-height: var(--liff-min-height, 100vh);
-  min-height: var(--liff-min-height, 100dvh);
+  @include liff-full-height;
   margin: 0 auto;
   padding: 20px $liff-gutter;
   background: var(--white);

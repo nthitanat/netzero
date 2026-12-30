@@ -13,7 +13,7 @@ export default function useLiffAsemComplete() {
     let live = true;
     completion.current ||= Promise.resolve().then(() => asem.complete({ code: query.get('code'), state: query.get('state') }));
     completion.current.then(({ pair, next }) => { if (live) setState({ phase: 'confirm', pair, next }); },
-      () => { if (live) setState({ phase: 'failed' }); });
+      error => { if (live) setState({ phase: 'failed', next: error?.next || null }); });
     return () => { live = false; };
   }, [asem, query]);
   return state;

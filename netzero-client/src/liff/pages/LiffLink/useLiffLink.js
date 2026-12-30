@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useLiffDeps } from '../../liffDeps';
 import { safeNext } from '../../liffPaths';
@@ -16,6 +16,17 @@ export default function useLiffLink() {
   const [form, setForm] = useState({ email: '', password: '' });
   const [state, setState] = useState({ phase: 'form' });
   const busy = useRef(false);
+
+  // As on the first visit: a page the browser kept while ASEM was open must not stay disabled.
+  useEffect(() => {
+    const onPageShow = event => {
+      if (!event.persisted) return;
+      busy.current = false;
+      setState(current => (current.busy ? { phase: 'form' } : current));
+    };
+    window.addEventListener('pageshow', onPageShow);
+    return () => window.removeEventListener('pageshow', onPageShow);
+  }, []);
 
   const handleChange = field => value => setForm(current => ({ ...current, [field]: value }));
   const handleSignIn = async event => {

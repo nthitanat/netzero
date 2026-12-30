@@ -106,3 +106,12 @@ test('outside LINE a failed completion asks to start again', async () => {
   fireEvent.click(screen.getByRole('link', { name: 'เริ่มใหม่' }));
   expect(await screen.findByText('Link page')).toBeInTheDocument();
 });
+
+test('a failed completion keeps the order form for the next try and offers another way inside LINE', async () => {
+  const next = '/liff/reserve?ticket=' + 'a'.repeat(43);
+  const deps = makeDeps({ asem: { complete: jest.fn(async () => { throw Object.assign(new Error('x'), { next }); }) } });
+  renderComplete(deps, `code=${CODE}&state=${'s'.repeat(43)}`);
+  fireEvent.click(await screen.findByRole('button', { name: 'เปิดในเบราว์เซอร์' }));
+  expect(deps.sdk.openInBrowser).toHaveBeenCalledWith(window.location.origin + '/liff/#/liff/link?next=' + encodeURIComponent(next));
+  expect(screen.getByRole('link', { name: 'เลือกวิธีอื่น' })).toHaveAttribute('href', '/liff/link?next=' + encodeURIComponent(next));
+});

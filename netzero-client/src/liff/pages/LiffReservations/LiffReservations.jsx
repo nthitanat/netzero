@@ -29,13 +29,14 @@ function ReservationList() {
     return <LiffMessage testId="liff-reservations" message={{ title: 'ยังไม่มีการจอง', text: 'ถามหาสินค้าในแชตแล้วกด “จอง” ได้เลย' }} />;
   }
   return (
-    <LiffScreen title="การจองของฉัน" testId="liff-reservations">
-      {action.message && (
-        <div className={styles.Notice}>
-          <p role="alert">{action.message}</p>
-          {action.canReload && <LiffButton variant="outline" onClick={handleReload}>โหลดใหม่</LiffButton>}
-        </div>
-      )}
+    // A failure shows in the bottom bar, which is in sight from any row.
+    <LiffScreen title="การจองของฉัน" testId="liff-reservations" footer={action.message && (
+      <>
+        <p role="alert" className={styles.Alert}>{action.message}</p>
+        {action.canReload && <LiffButton variant="outline" onClick={handleReload}>โหลดใหม่</LiffButton>}
+      </>
+    )}>
+      <p role="status" className={styles.Announcement}>{action.isCancelled ? 'ยกเลิกการจองแล้ว' : ''}</p>
       <ul className={styles.List}>
         {list.rows.map(row => (
           <li key={row.reservation_id} className={styles.Item} data-testid={`reservation-${row.reservation_id}`}>

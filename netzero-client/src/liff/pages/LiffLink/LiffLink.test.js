@@ -103,10 +103,10 @@ test('the password is cleared from the form after sign-in and there is no Unlink
   const deps = makeDeps();
   renderLink(deps);
   expect(await screen.findByLabelText('รหัสผ่าน')).toHaveAttribute('type', 'password');
-  expect(screen.queryByRole('button', { name: /unlink/i })).toBeNull();
+  expect(screen.queryByRole('button', { name: /ยกเลิกการเชื่อมต่อ/ })).toBeNull();
   await signIn();
   await screen.findByRole('button', { name: 'เชื่อมต่อ' });
-  expect(screen.queryByText(/unlink/i)).toBeNull();
+  expect(screen.queryByText(/ยกเลิกการเชื่อมต่อ/)).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'ไม่ใช่ตอนนี้' }));
   expect(await screen.findByLabelText('รหัสผ่าน')).toHaveValue('');
   expect(deps.connect.signOut).toHaveBeenCalledWith(tempPair);
