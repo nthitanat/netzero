@@ -1,0 +1,39 @@
+@import "src/liff/styles/liff";
+
+// Under the connect banner the shell sets --liff-min-height, because the shell fills the phone.
+.Screen {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  width: 100%;
+  max-width: 480px;
+  min-height: var(--liff-min-height, 100vh);
+  min-height: var(--liff-min-height, 100dvh);
+  margin: 0 auto;
+  background: var(--white);
+  @include text-color-palette("text-primary");
+}
+
+.Content {
+  flex: 1;
+  padding: 20px $liff-gutter 28px;
+}
+
+.Title {
+  @include liff-title;
+}
+
+.Lead {
+  margin-top: 8px;
+  color: $liff-muted;
+}
+
+.Footer {
+  position: sticky;
+  bottom: 0;
+  display: grid;
+  gap: 8px;
+  padding: 12px $liff-gutter calc(12px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid $liff-line-soft;
+  background: var(--white);
+}

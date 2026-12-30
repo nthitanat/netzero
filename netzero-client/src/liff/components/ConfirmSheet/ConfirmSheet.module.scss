@@ -1,0 +1,38 @@
+@import "src/liff/styles/liff";
+
+.Overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(6, 39, 8, 0.5);
+}
+
+.Sheet {
+  width: 100%;
+  max-width: 480px;
+  padding: 24px $liff-gutter calc(16px + env(safe-area-inset-bottom, 0px));
+  border-radius: 20px 20px 0 0;
+  background: var(--white);
+  outline: none;
+}
+
+.Title {
+  @include font-size-palette("headline-5");
+  @include text-color-palette("text-primary");
+  font-weight: 600;
+}
+
+.Text {
+  @include liff-muted;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+.Actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 20px;
+}

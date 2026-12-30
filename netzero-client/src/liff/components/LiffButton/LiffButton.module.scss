@@ -1,0 +1,48 @@
+@import "src/liff/styles/liff";
+
+.Button {
+  @include font-size-palette("body-1");
+  font-weight: 600;
+  @include liff-focus;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 50px;
+  padding: 8px 18px;
+  border: 1px solid transparent;
+  border-radius: $liff-radius;
+  background: none;
+  font-family: inherit;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+.primary {
+  @include bg-color-palette("primary-color-2");
+  @include text-color-palette("white");
+
+  &:active {
+    @include bg-color-palette("primary-color-1");
+  }
+}
+
+.outline {
+  @include text-color-palette("primary-color-2");
+  border-color: $liff-line;
+}
+
+.text {
+  @include text-color-palette("primary-color-2");
+}
+
+.danger {
+  @include bg-color-palette("error-dark");
+  @include text-color-palette("white");
+}

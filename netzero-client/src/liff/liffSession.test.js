@@ -128,7 +128,7 @@ test('429 AUTH_OVERLOADED is never retried and says to wait', async () => {
   const liff = setup({ [SESSION]: () => [429, { success: false, code: 'AUTH_OVERLOADED', message: 'busy' }] });
   const failure = await liff.signInWithLine().catch(error => error);
   expect(failure).toMatchObject({ code: 'AUTH_OVERLOADED', message: TOO_MANY_ATTEMPTS });
-  expect(TOO_MANY_ATTEMPTS).toBe('Too many attempts. Please try again in a few minutes.');
+  expect(TOO_MANY_ATTEMPTS).toBe('ลองหลายครั้งเกินไป กรุณารอสักครู่แล้วลองใหม่');
   expect(JSON.stringify(failure)).not.toContain('line-id-token');
   expect(failure.config).toBeUndefined();
   expect(liff.server.count(SESSION)).toBe(1);

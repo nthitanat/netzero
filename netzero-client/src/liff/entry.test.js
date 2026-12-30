@@ -38,7 +38,7 @@ test('liff path renders LiffApp without AuthProvider', async () => {
   jest.doMock('./liffSdk', () => ({ init: jest.fn(() => Promise.resolve()) }));
   jest.doMock('./liffSession', () => ({
     signInWithLine: jest.fn(() => Promise.resolve({ status: 'signed-in' })),
-    TOO_MANY_ATTEMPTS: 'Too many attempts. Please try again in a few minutes.'
+    TOO_MANY_ATTEMPTS: 'ลองหลายครั้งเกินไป กรุณารอสักครู่แล้วลองใหม่'
   }));
   await mountEntry('/liff/');
   expect(await screen.findByTestId('liff-signed-in')).toBeInTheDocument();
@@ -55,7 +55,7 @@ describe('under PUBLIC_URL /netzero (development, R-22)', () => {
     jest.doMock('./liffSdk', () => ({ init: jest.fn(() => Promise.resolve()) }));
     jest.doMock('./liffSession', () => ({
       signInWithLine: jest.fn(() => Promise.resolve({ status: 'signed-in' })),
-      TOO_MANY_ATTEMPTS: 'Too many attempts. Please try again in a few minutes.'
+      TOO_MANY_ATTEMPTS: 'ลองหลายครั้งเกินไป กรุณารอสักครู่แล้วลองใหม่'
     }));
     await mountEntry('/netzero/liff/');
     expect(await screen.findByTestId('liff-signed-in')).toBeInTheDocument();

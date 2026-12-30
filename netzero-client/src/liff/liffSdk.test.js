@@ -67,7 +67,7 @@ test('idToken rejects with LINE_SIGN_IN_UNFINISHED when login does not leave the
     const error = await outcome;
     expect(sdk.LOGIN_TIMEOUT_MS).toBe(10000);
     expect(error).toMatchObject({ code: 'LINE_SIGN_IN_UNFINISHED',
-      message: "LINE sign-in didn't finish. Close this page and open it again from LINE." });
+      message: 'เข้าสู่ระบบด้วย LINE ไม่สำเร็จ กรุณาปิดหน้านี้แล้วเปิดใหม่จาก LINE' });
   } finally { jest.useRealTimers(); }
 });
 

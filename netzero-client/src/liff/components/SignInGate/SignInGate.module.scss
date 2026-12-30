@@ -1,0 +1,9 @@
+@import "src/liff/styles/liff";
+
+.Shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  --liff-min-height: 0px;
+}

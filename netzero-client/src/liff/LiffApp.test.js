@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import LiffApp from './LiffApp';
 import * as liffSdk from './liffSdk';
 import { signInWithLine, TOO_MANY_ATTEMPTS } from './liffSession';
@@ -9,7 +9,7 @@ jest.mock('./liffApi', () => ({ liffApi: { checkTicket: jest.fn(), status: jest.
 jest.mock('./liffAsem', () => ({ liffAsem: { enabled: false, start: jest.fn(), complete: jest.fn() } }));
 jest.mock('./liffSession', () => ({
   signInWithLine: jest.fn(),
-  TOO_MANY_ATTEMPTS: 'Too many attempts. Please try again in a few minutes.'
+  TOO_MANY_ATTEMPTS: 'ลองหลายครั้งเกินไป กรุณารอสักครู่แล้วลองใหม่'
 }));
 
 beforeEach(() => {
@@ -24,7 +24,7 @@ test('the reserve route checks the order ticket before any LINE sign-in', async 
   liffApi.checkTicket.mockRejectedValue({ response: { status: 410, data: { code: 'ORDER_TICKET_EXPIRED' } } });
   window.history.pushState({}, '', '/liff/#/liff/reserve?ticket=' + 'a'.repeat(43));
   render(<LiffApp />);
-  expect(await screen.findByText('This order form has expired. Ask the bot again.')).toBeInTheDocument();
+  expect(await screen.findByText('แบบจองนี้หมดอายุแล้ว')).toBeInTheDocument();
   expect(liffApi.checkTicket).toHaveBeenCalledWith('a'.repeat(43), 'line-id-token');
   expect(signInWithLine).not.toHaveBeenCalled();
 });
@@ -32,7 +32,7 @@ test('the reserve route checks the order ticket before any LINE sign-in', async 
 test('refuses to start outside /liff/', async () => {
   window.history.pushState({}, '', '/');
   render(<LiffApp />);
-  expect(screen.getByText('Open this page from LINE')).toBeInTheDocument();
+  expect(screen.getByText('กรุณาเปิดหน้านี้จาก LINE')).toBeInTheDocument();
   expect(liffSdk.init).not.toHaveBeenCalled();
   expect(signInWithLine).not.toHaveBeenCalled();
 });
@@ -61,7 +61,7 @@ test('a 429 shows the wait message and is not retried', async () => {
 test('the undo route refuses a malformed change id before any sign-in', async () => {
   window.history.pushState({}, '', '/liff/#/liff/undo?change=bad');
   render(<LiffApp />);
-  expect(await screen.findByText('This undo link is not valid.')).toBeInTheDocument();
+  expect(await screen.findByText('ลิงก์ยกเลิกการเชื่อมต่อนี้ไม่ถูกต้อง')).toBeInTheDocument();
   expect(signInWithLine).not.toHaveBeenCalled();
 });
 
@@ -71,15 +71,15 @@ test('the ASEM return route completes ASEM sign-in inside LIFF', async () => {
   signInWithLine.mockResolvedValue({ status: 'needs-account' });
   window.history.pushState({}, '', '/liff/#/auth/asem-complete?code=' + 'c'.repeat(43) + '&state=' + 's'.repeat(43));
   render(<LiffApp />);
-  expect(await screen.findByText('Completing ASEM sign-in…')).toBeInTheDocument();
-  expect(liffAsem.complete).toHaveBeenCalledWith({ code: 'c'.repeat(43), state: 's'.repeat(43) });
+  expect(await screen.findByText('กำลังเข้าสู่ระบบ ASEMLLLHUB…')).toBeInTheDocument();
+  await waitFor(() => expect(liffAsem.complete).toHaveBeenCalledWith({ code: 'c'.repeat(43), state: 's'.repeat(43) }));
 });
 
 test('the link route shows the sign-in form', async () => {
   signInWithLine.mockResolvedValue({ status: 'needs-account' });
   window.history.pushState({}, '', '/liff/#/liff/link');
   render(<LiffApp />);
-  expect(await screen.findByLabelText('Password')).toBeInTheDocument();
+  expect(await screen.findByLabelText('รหัสผ่าน')).toBeInTheDocument();
 });
 
 test('starts under /netzero/liff/ when PUBLIC_URL is /netzero, and refuses /netzero/ (R-22)', async () => {
@@ -93,7 +93,7 @@ test('starts under /netzero/liff/ when PUBLIC_URL is /netzero, and refuses /netz
     unmount();
     window.history.pushState({}, '', '/netzero/');
     render(<LiffApp />);
-    expect(screen.getByText('Open this page from LINE')).toBeInTheDocument();
+    expect(screen.getByText('กรุณาเปิดหน้านี้จาก LINE')).toBeInTheDocument();
   } finally {
     process.env.PUBLIC_URL = saved;
   }
@@ -109,7 +109,7 @@ describe('landing on the hash route from a LIFF URL', () => {
     liffSdk.idToken.mockResolvedValue('line-id-token');
     liffApi.checkTicket.mockRejectedValue({ response: { status: 410, data: { code: 'ORDER_TICKET_EXPIRED' } } });
     render(<LiffApp />);
-    expect(await screen.findByText('This order form has expired. Ask the bot again.')).toBeInTheDocument();
+    expect(await screen.findByText('แบบจองนี้หมดอายุแล้ว')).toBeInTheDocument();
     expect(liffApi.checkTicket).toHaveBeenCalledWith(ticket, 'line-id-token');
   };
 

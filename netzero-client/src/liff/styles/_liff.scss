@@ -1,0 +1,91 @@
+// Shared look of the LIFF pages, on the client's colour and font tokens.
+@import "src/styles/main";
+
+// Neutral shades the client's palette does not have.
+$liff-line: #b9c7ba;
+$liff-line-soft: #dfe7df;
+$liff-muted: #4d6350;
+$liff-panel: #f5f8f5;
+$liff-radius: 12px;
+$liff-gutter: 20px;
+
+@mixin liff-title {
+  @include font-size-palette("headline-4");
+  @include text-color-palette("text-primary");
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+@mixin liff-heading {
+  @include font-size-palette("body-1");
+  @include text-color-palette("text-primary");
+  font-weight: 600;
+}
+
+@mixin liff-muted {
+  @include font-size-palette("body-2");
+  color: $liff-muted;
+}
+
+@mixin liff-error {
+  @include font-size-palette("body-2");
+  @include text-color-palette("error-dark");
+}
+
+@mixin liff-focus {
+  &:focus-visible {
+    outline: 3px solid var(--primary-color-4);
+    outline-offset: 2px;
+  }
+}
+
+// 16px text: a smaller size makes iPhones zoom in on focus.
+@mixin liff-input {
+  @include font-size-palette("body-1");
+  @include text-color-palette("text-primary");
+  @include liff-focus;
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 11px 14px;
+  border: 1px solid $liff-line;
+  border-radius: $liff-radius;
+  background: var(--white);
+  font-family: inherit;
+  line-height: 1.5;
+  appearance: none;
+
+  &:disabled {
+    opacity: 0.6;
+  }
+}
+
+// A label and value list on a pale panel.
+@mixin liff-summary {
+  padding: 4px 16px;
+  border-radius: $liff-radius;
+  background: $liff-panel;
+
+  > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 0;
+
+    + div {
+      border-top: 1px solid $liff-line-soft;
+    }
+  }
+
+  dt {
+    @include liff-muted;
+    flex: none;
+  }
+
+  dd {
+    @include text-color-palette("text-primary");
+    min-width: 0;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+}

@@ -1,0 +1,57 @@
+@import "src/liff/styles/liff";
+
+.Container {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  max-width: 480px;
+  min-height: var(--liff-min-height, 100vh);
+  min-height: var(--liff-min-height, 100dvh);
+  margin: 0 auto;
+  padding: 24px $liff-gutter 48px;
+  background: var(--white);
+  text-align: center;
+  @include text-color-palette("text-primary");
+}
+
+.Icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 20px;
+  border-radius: 50%;
+}
+
+.success,
+.person {
+  @include bg-color-palette("success-light");
+  @include text-color-palette("primary-color-2");
+}
+
+.info,
+.error {
+  background: $liff-panel;
+  color: $liff-muted;
+}
+
+.Title {
+  @include liff-title;
+}
+
+.Text {
+  color: $liff-muted;
+
+  .Title + & {
+    margin-top: 8px;
+  }
+}
+
+.Actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 28px;
+}

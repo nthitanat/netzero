@@ -1,0 +1,83 @@
+@import "src/liff/styles/liff";
+
+.Shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  --liff-min-height: 0px;
+}
+
+.Fields {
+  min-width: 0;
+  border: 0;
+}
+
+.Submit {
+  margin-top: 24px;
+}
+
+.Or {
+  @include liff-muted;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 0;
+
+  &::before,
+  &::after {
+    flex: 1;
+    height: 1px;
+    background: $liff-line-soft;
+    content: "";
+  }
+}
+
+.Back {
+  margin-top: 10px;
+}
+
+.Alert {
+  @include liff-error;
+  margin-top: 16px;
+}
+
+.Heading {
+  @include liff-heading;
+  margin-top: 24px;
+}
+
+.Muted {
+  @include liff-muted;
+}
+
+.Note {
+  @include liff-muted;
+  margin-top: 16px;
+}
+
+.Account {
+  margin: 20px 0;
+  padding: 14px 16px;
+  border-radius: $liff-radius;
+  background: $liff-panel;
+  overflow-wrap: anywhere;
+
+  strong {
+    font-weight: 600;
+  }
+}
+
+.Orders {
+  list-style: none;
+
+  li {
+    padding: 12px 0;
+    border-bottom: 1px solid $liff-line-soft;
+    overflow-wrap: anywhere;
+  }
+
+  strong {
+    font-weight: 600;
+  }
+}

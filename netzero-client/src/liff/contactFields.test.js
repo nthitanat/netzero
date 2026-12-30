@@ -1,7 +1,7 @@
 import { contactProblem, normalizeContact } from './contactFields';
+import { INVALID_LINE_ID, PHONE_TOO_LONG } from './liffMessages';
 
 const problem = values => contactProblem(normalizeContact(values));
-const LINE_ID = 'Enter a LINE ID using letters, numbers, dots, dashes or underscores.';
 
 test('contact details are trimmed and the LINE ID is lower-cased', () => {
   expect(normalizeContact({ phoneNumber: ' 081 ', address: ' 1 Main Road ', contactLineId: ' Somchai.J ' }))
@@ -14,10 +14,10 @@ test.each(['', '  ', 'somchai.j', '@Shop', 'a_b-c', 'a'.repeat(20)])('LINE ID %j
 });
 
 test.each(['สมชาย', 'https://line.me/x', 'a b', 'a'.repeat(21), '@'])('LINE ID %j is refused', contactLineId => {
-  expect(problem({ contactLineId })).toBe(LINE_ID);
+  expect(problem({ contactLineId })).toBe(INVALID_LINE_ID);
 });
 
 test('a phone number over 20 characters is refused', () => {
   expect(problem({ phoneNumber: '1'.repeat(20) })).toBeNull();
-  expect(problem({ phoneNumber: '1'.repeat(21) })).toBe('Enter a phone number of at most 20 characters.');
+  expect(problem({ phoneNumber: '1'.repeat(21) })).toBe(PHONE_TOO_LONG);
 });

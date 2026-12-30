@@ -1,0 +1,46 @@
+@import "src/liff/styles/liff";
+
+.Container {
+  width: 100%;
+  max-width: 480px;
+  min-height: var(--liff-min-height, 100vh);
+  min-height: var(--liff-min-height, 100dvh);
+  margin: 0 auto;
+  padding: 20px $liff-gutter;
+  background: var(--white);
+}
+
+.Text {
+  @include liff-muted;
+}
+
+.Row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 12px 0 32px;
+}
+
+.Picture,
+.Line,
+.Block {
+  display: block;
+  border-radius: $liff-radius;
+  background: $liff-line-soft;
+  opacity: 0.6;
+}
+
+.Picture {
+  width: 84px;
+  height: 84px;
+}
+
+.Line {
+  flex: 1;
+  height: 20px;
+}
+
+.Block {
+  height: 48px;
+  margin-top: 12px;
+}

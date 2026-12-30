@@ -1,0 +1,15 @@
+@import "src/liff/styles/liff";
+
+.Fields {
+  min-width: 0;
+  border: 0;
+}
+
+.Note {
+  @include liff-muted;
+  margin-top: 16px;
+}
+
+.Alert {
+  @include liff-error;
+}

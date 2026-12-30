@@ -1,0 +1,7 @@
+// The website's body is green; the LIFF pages are white. This file loads only with the LIFF bundle.
+:global(html) :global(body) {
+  background: var(--white);
+  // The website hides sideways overflow on html and body. On body that makes a second scroll
+  // container, and the pages' bottom bar would not stay at the bottom of the phone.
+  overflow-x: visible;
+}

@@ -1,0 +1,31 @@
+@import "src/liff/styles/liff";
+
+.Banner {
+  @include font-size-palette("body-2");
+  @include text-color-palette("text-primary");
+  @include bg-color-palette("success-light");
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: 4px $liff-gutter;
+
+  > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+.Action {
+  @include text-color-palette("primary-color-2");
+  font-weight: 600;
+  @include liff-focus;
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: none;
+}

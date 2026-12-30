@@ -1,0 +1,5 @@
+@import "src/liff/styles/liff";
+
+.Alert {
+  @include liff-error;
+}

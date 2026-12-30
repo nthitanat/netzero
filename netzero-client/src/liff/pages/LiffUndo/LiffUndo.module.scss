@@ -1,0 +1,17 @@
+@import "src/liff/styles/liff";
+
+.Effects {
+  margin-top: 24px;
+  padding: 4px 16px;
+  border-radius: $liff-radius;
+  background: $liff-panel;
+  list-style: none;
+
+  li {
+    padding: 10px 0;
+
+    + li {
+      border-top: 1px solid $liff-line-soft;
+    }
+  }
+}
