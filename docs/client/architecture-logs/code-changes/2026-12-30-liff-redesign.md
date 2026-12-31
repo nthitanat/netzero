@@ -1,6 +1,6 @@
 # LINE LIFF redesign
 
-**Date:** 2026-12-30 Asia/Bangkok. **Status:** built on branch `liff-redesign`, not merged and not released.
+**Date:** 2026-12-30 Asia/Bangkok. **Status:** released to production 2026-12-31 (NetZero `96628ab`, website only).
 [Design](../../implementation-plans/2026-12-30-liff-redesign-design.md), [plan](../../implementation-plans/2026-12-30-liff-redesign-implementation.md).
 
 ## What changed
@@ -35,3 +35,11 @@ The tests were updated after the views were written, not before; the review fixe
 
 - Icons come from Google's icon font, as on the website; if it is slow, part of an icon's English name can show briefly.
 - Some double-press tests press a button that is already disabled, so they do not prove the second guard on their own.
+
+## Production release, 2026-12-31
+
+- **Release:** `main` at `96628ab`, `deploy-frontend` through the host's Jenkins release runner, so there is no entry in the Jenkins build history. The API was not redeployed.
+- **Before release:** the full `scripts/jenkins-ci.sh` passed on the branch (server 1,285 and client 465 tests).
+- **Checked live:** website, LIFF page, API health and a product read answer 200; the LIFF page keeps its policy and `no-cache`; the new Thai text is in the published files; opened outside LINE, the page goes to LINE sign-in.
+- **Phone check:** not done before release. The "Not checked" list above still applies.
+- **Rollback:** the previous build is on the host in `.netzero-releases/20261231T092121Z-2936366` under the web root.

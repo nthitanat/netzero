@@ -1,6 +1,6 @@
 # LINE LIFF redesign: design
 
-**Date:** 2026-12-30 Asia/Bangkok. **Status:** design approved by the user on 2026-12-30; implementation on branch `liff-redesign`. Production needs a separate yes.
+**Date:** 2026-12-30 Asia/Bangkok. **Status:** design approved by the user on 2026-12-30; released to production 2026-12-31 with the user's yes.
 **Mockup:** https://claude.ai/artifact/QGST18NJXJvKdyLRhHCwHh (private to the user).
 
 ## Intent

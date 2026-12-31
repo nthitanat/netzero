@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-30 Asia/Bangkok
 
-- LINE LIFF redesign: built on branch `liff-redesign`, not merged and not released; needs a phone check. [Result](code-changes/2026-12-30-liff-redesign.md).
+- LINE LIFF redesign: released to production 2026-12-31 (NetZero `96628ab`); still needs a phone check. [Result](code-changes/2026-12-30-liff-redesign.md).
 
 - LIFF contact fields and "Continue with LINE only" and the connect link on My reservations: released to production 2026-12-27 (NetZero `b83b6d6`, Glocal `79a3808`). [Canonical server-owned result](../../server/architecture-logs/code-changes/2026-12-27-line-buyer-contact-details.md).
 
